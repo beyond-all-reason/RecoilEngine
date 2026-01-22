@@ -1,7 +1,6 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
-#ifndef _TEXTWRAP_H
-#define _TEXTWRAP_H
+#pragma once
 
 #include <string>
 #include <list>
@@ -49,7 +48,15 @@ public:
 	virtual void ScanForWantedGlyphs(const spring::u8string& str) = 0;
 private:
 	struct word {
-		word() : width(0.0f), text(""), isSpace(false), isLineBreak(false), isColorCode(false), numSpaces(0), pos(0) {};
+		word()
+			: width(0.0f)
+			, text("")
+			, isSpace(false)
+			, isLineBreak(false)
+			, isColorCode(false)
+			, numSpaces(0)
+			, pos(0)
+		{};
 
 		float width;
 		spring::u8string text;
@@ -60,7 +67,11 @@ private:
 		unsigned int pos; //! position in the original text (needed for remerging colorcodes after wrapping; in printable chars (linebreaks and space don't count))
 	};
 	struct line {
-		line() : width(0.0f), cost(0.0f), forceLineBreak(false) {};
+		line()
+			: width(0.0f)
+			, cost(0.0f)
+			, forceLineBreak(false)
+		{};
 
 		std::list<word>::iterator start, end;
 		float width;
@@ -90,5 +101,3 @@ std::string CTextWrap::Wrap(const std::string& text, float fontSize, float maxWi
 {
 	return Wrap(toustring(text), fontSize, maxWidth, maxHeight);
 }
-
-#endif /* _TEXTWRAP_H */

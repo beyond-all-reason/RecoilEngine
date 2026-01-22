@@ -78,7 +78,7 @@ void GameControllerTextInput::Draw() {
 	}
 
 	// setup the color
-	const float4* textColor = &defColor;
+	const auto* textColor = &defColor;
 
 	if (userInput.length() < 2) {
 		textColor = &defColor;

@@ -1,5 +1,6 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
-/// REMEMBER TO PORT BAR105 CHANGES!!!
+
+#include <cstdint>
 
 #include "TextWrap.h"
 #include "glFont.h"
@@ -122,7 +123,7 @@ static inline bool IsLowerCase(const char32_t& c)
  * @param strlen total length of the word
  * @return penalty (smaller is better) to split a word at that position
  */
-static inline float GetPenalty(const char32_t& c, unsigned int strpos, unsigned int strlen)
+static inline float GetPenalty(const char32_t& c, uint32_t strpos, uint32_t strlen)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	const float dist = strlen - strpos;
@@ -180,7 +181,7 @@ CTextWrap::word CTextWrap::SplitWord(CTextWrap::word& w, float wantedWidth, bool
 		float width = 0.0f;
 		int i = 0;
 		float min_penalty = 1e9;
-		unsigned int goodbreak = 0;
+		uint32_t goodbreak = 0;
 		char32_t c = utf8::GetNextChar(w.text,i);
 		const GlyphInfo* curGlyph = &GetGlyph(c);
 		const GlyphInfo* nextGlyph = curGlyph;
@@ -339,7 +340,7 @@ void CTextWrap::WrapTextConsole(std::list<word>& words, float maxWidth, float ma
 	if (words.empty() || (GetLineHeight()<=0.0f))
 		return;
 	const bool splitAllWords = false;
-	const unsigned int maxLines = (unsigned int)std::floor(std::max(0.0f, maxHeight / GetLineHeight()));
+	const uint32_t maxLines = (uint32_t)std::floor(std::max(0.0f, maxHeight / GetLineHeight()));
 
 	line* currLine;
 	word linebreak;
@@ -617,7 +618,7 @@ int CTextWrap::WrapInPlace(spring::u8string& text, float _fontSize, float maxWid
 	if (words.empty())
 		return 0;
 
-	unsigned int numlines = 1;
+	uint32_t numlines = 1;
 
 	for (const auto& w: words) {
 		if (w.isSpace) {
