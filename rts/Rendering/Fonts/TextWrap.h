@@ -6,6 +6,7 @@
 #include <list>
 #include <array>
 
+#include "TextIterator.hpp"
 #include "FontHandler.h"
 #include "CFontTexture.h"
 #include "ustring.h"
@@ -20,14 +21,7 @@ public:
 
 	static constexpr float MAX_HEIGHT_DEFAULT = 1e3;
 
-	static constexpr char8_t OldColorCodeIndicator   = 0xFF; // ÿ
-	static constexpr char8_t OldColorCodeIndicatorEx = 0xFE; // þ
-	static constexpr char8_t ColorCodeIndicator   = 0x11; // dc1
-	static constexpr char8_t ColorCodeIndicatorEx = 0x12; // dc2
-	static constexpr char8_t ColorResetIndicator  = 0x08; // =: '\\b'
 
-	static constexpr char8_t CR = '\r';
-	static constexpr char8_t LF = '\n';
 public:
 	struct ColorCodeText {
 		std::array<char8_t, 1 + 4 + 4 + 1> storage; // reserve for [I,R,G,B,A,R,G,B,A] + \0
