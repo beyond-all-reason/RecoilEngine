@@ -558,6 +558,37 @@ PacketType CBaseNetProtocol::SendClientData(uint8_t playerNum, const std::vector
 	return PacketType(packet);
 }
 
+PacketType CBaseNetProtocol::SendSavegameRequest(uint8_t joinerPlayerNum)
+{
+	PackPacket* packet = new PackPacket(sizeof(uint8_t) + sizeof(joinerPlayerNum), NETMSG_SAVEGAME_REQUEST);
+	*packet << joinerPlayerNum;
+	return PacketType(packet);
+}
+
+PacketType CBaseNetProtocol::SendSavegameStart(uint8_t joinerPlayerNum, int32_t frameNum, uint32_t chunkCount, uint32_t compressedSize, uint32_t uncompressedSize, uint32_t crc32)
+{
+	const uint32_t payloadSize = sizeof(joinerPlayerNum) + sizeof(frameNum) + sizeof(chunkCount) + sizeof(compressedSize) + sizeof(uncompressedSize) + sizeof(crc32);
+	PackPacket* packet = new PackPacket(sizeof(uint8_t) + payloadSize, NETMSG_SAVEGAME_START);
+	*packet << joinerPlayerNum;
+	*packet << frameNum;
+	*packet << chunkCount;
+	*packet << compressedSize;
+	*packet << uncompressedSize;
+	*packet << crc32;
+	return PacketType(packet);
+}
+
+PacketType CBaseNetProtocol::SendSavegameChunk(uint8_t joinerPlayerNum, uint32_t chunkIndex, const uint8_t* data, uint32_t dataSize)
+{
+	const uint32_t headerSize = sizeof(uint8_t) + sizeof(joinerPlayerNum) + sizeof(chunkIndex) + sizeof(dataSize);
+	PackPacket* packet = new PackPacket(headerSize + dataSize, NETMSG_SAVEGAME_CHUNK);
+	*packet << joinerPlayerNum;
+	*packet << chunkIndex;
+	*packet << dataSize;
+	std::memcpy(packet->GetWritingPos(), data, dataSize);
+	packet->pos += dataSize;
+	return PacketType(packet);
+}
 
 
 #ifdef SYNCDEBUG

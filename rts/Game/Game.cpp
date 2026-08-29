@@ -185,6 +185,10 @@ CR_REG_METADATA(CGame, (
 	CR_IGNORED(loadDone),
 	CR_IGNORED(gameOver),
 
+	// transient midgame join snapshot transfer state, never serialized
+	CR_IGNORED(snapshotProvider),
+	CR_IGNORED(snapshotJoiner),
+
 	CR_IGNORED(gameDrawMode),
 	CR_MEMBER(showFPS),
 	CR_MEMBER(showClock),
@@ -1200,6 +1204,7 @@ bool CGame::Update()
 	ENTER_SYNCED_CODE();
 	SendClientProcUsage();
 	ClientReadNet(); // issues new SimFrame()s
+	SendMidgameSnapshotChunks(); // streams a pending midgame join snapshot
 
 	if (!gameOver) {
 		if (clientNet->NeedsReconnect())

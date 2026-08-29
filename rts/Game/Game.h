@@ -4,6 +4,9 @@
 #define _GAME_H
 
 #include <atomic>
+#include <cstdint>
+#include <future>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -148,6 +151,16 @@ private:
 	void SimFrame();
 	void StartPlaying();
 
+	/// midgame join: this client was asked by the server to snapshot the
+	/// running game for a new joiner (serialize at the next frame boundary,
+	/// compress in a worker thread, stream the result through the server)
+	void HandleMidgameSnapshotRequest();
+	void SendMidgameSnapshotChunks();
+
+	/// midgame join: this client is receiving a snapshot, applied once the
+	/// final chunk has been received
+	void ApplyMidgameSnapshot();
+
 public:
 	GameDrawMode gameDrawMode = gameNotDrawing;
 
@@ -227,6 +240,36 @@ private:
 
 	std::atomic<bool> loadDone = {false};
 	std::atomic<bool> gameOver = {false};
+
+	// chunk size of the midgame snapshot stream (see MIDGAME_SNAPSHOT_CHUNK_SIZE)
+	static constexpr uint32_t MIDGAME_SNAPSHOT_CHUNK_SIZE = 256 * 1024;
+
+	// provider side of a midgame join snapshot transfer
+	struct MidgameSnapshotProvider {
+		bool requested = false;   ///< server asked for a snapshot
+		bool busy = false;        ///< serialization/compression in flight
+		int joinerPlayerNum = -1; ///< player the snapshot is being streamed to
+		int32_t frameNum = -1;    ///< frame the snapshot was taken at
+		std::shared_ptr<std::vector<uint8_t>> compressed; ///< filled by the worker
+		std::shared_future<void> compressFuture;
+		uint32_t uncompressedSize = 0;
+		uint32_t crc32 = 0;
+		uint32_t nextChunk = 0;
+	};
+	MidgameSnapshotProvider snapshotProvider;
+
+	// joiner side of a midgame join snapshot transfer
+	struct MidgameSnapshotJoiner {
+		bool active = false;
+		int32_t frameNum = -1;
+		uint32_t chunkCount = 0;
+		uint32_t compressedSize = 0;
+		uint32_t crc32 = 0;
+		std::vector<uint8_t> buffer;
+		std::vector<bool> chunkFilled;
+		uint32_t receivedChunks = 0;
+	};
+	MidgameSnapshotJoiner snapshotJoiner;
 };
 
 

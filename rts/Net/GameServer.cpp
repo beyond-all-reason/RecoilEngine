@@ -579,6 +579,11 @@ bool CGameServer::SendDemoData(int targetFrameNum)
 void CGameServer::Broadcast(std::shared_ptr<const netcode::RawPacket> packet)
 {
 	for (GameParticipant& p: players) {
+		// a midgame joiner is muted while the snapshot transfer is in flight:
+		// it receives the game state from the snapshot plus a contiguous tail
+		// of the packet cache instead of the full broadcast history
+		if (savegameTransfer.active && (p.id == savegameTransfer.joiner))
+			continue;
 		p.SendData(packet);
 	}
 
@@ -861,11 +866,25 @@ void CGameServer::Update()
 					case GameParticipant::DISCONNECTED: {
 						Broadcast(CBaseNetProtocol::Get().SendPlayerInfo(p.id, 0, 0)); // reset status
 					} break;
-					case GameParticipant::UNCONNECTED:
-					default: break;
+				case GameParticipant::UNCONNECTED:
+				default: break;
 				}
 			}
 		}
+	}
+
+	if (savegameTransfer.active) {
+		const bool providerDead = (savegameTransfer.provider < 0
+			|| savegameTransfer.provider >= (int) players.size())
+			|| (players[savegameTransfer.provider].clientLink == nullptr)
+			|| (players[savegameTransfer.provider].myState != GameParticipant::INGAME);
+		const bool joinerDead = (savegameTransfer.joiner < 0
+			|| savegameTransfer.joiner >= (int) players.size())
+			|| (players[savegameTransfer.joiner].clientLink == nullptr);
+
+		if (providerDead || joinerDead
+			|| ((spring_gettime() - savegameTransfer.started) > spring_msecs(30000)))
+			AbortMidgameTransfer(providerDead ? "provider left" : (joinerDead ? "joiner left" : "timeout"));
 	}
 
 	if (!gameHasStarted)
@@ -1096,6 +1115,44 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const 
 				netPingTimings[playerNum] = spring_now();
 			}
 		} break;
+
+		case NETMSG_SAVEGAME_START: {
+			// the provider finished snapshotting; validate and relay to the joiner
+			// layout: id, joiner, int32 frameNum, u32 chunkCount, u32 compSize, u32 uncompSize, u32 crc32
+			const unsigned minSize = 2u + sizeof(int32_t) + 3u * sizeof(uint32_t);
+			if (!savegameTransfer.active
+				|| (a != (unsigned) savegameTransfer.provider)
+				|| (inbuf[1] != (uint8_t) savegameTransfer.joiner)
+				|| (packet->length < minSize)) {
+				LOG_L(L_WARNING, "[GS::%s] invalid SAVEGAME_START from player %u", __func__, a);
+				break;
+			}
+
+			savegameTransfer.snapshotFrame = *(const int32_t*) &inbuf[2];
+			savegameTransfer.chunkCount = *(const uint32_t*) &inbuf[2 + sizeof(int32_t)];
+			savegameTransfer.receivedChunks = 0;
+
+			players[savegameTransfer.joiner].SendData(packet);
+			break;
+		}
+
+		case NETMSG_SAVEGAME_CHUNK: {
+			// layout: id, joiner, u32 chunkIndex, u32 dataSize, data[dataSize]
+			const unsigned minSize = 2u + 2u * sizeof(uint32_t);
+			if (!savegameTransfer.active
+				|| (a != (unsigned) savegameTransfer.provider)
+				|| (inbuf[1] != (uint8_t) savegameTransfer.joiner)
+				|| (savegameTransfer.snapshotFrame < 0)
+				|| (packet->length < minSize)) {
+				LOG_L(L_WARNING, "[GS::%s] invalid SAVEGAME_CHUNK from player %u", __func__, a);
+				break;
+			}
+
+			players[savegameTransfer.joiner].SendData(packet);
+			if (++savegameTransfer.receivedChunks == savegameTransfer.chunkCount)
+				CompleteMidgameTransfer(savegameTransfer.joiner, savegameTransfer.snapshotFrame);
+			break;
+		}
 
 		case NETMSG_PAUSE:
 			if (inbuf[1] != a) {
@@ -2267,8 +2324,10 @@ void CGameServer::StartGame(bool forced)
 	gameHasStarted = true;
 	startTime = gameTime;
 
-	if (!canReconnect && !allowSpecJoin)
+	if (!canReconnect && !allowSpecJoin) {
 		packetCache.clear(); // free memory
+		frameToCacheIndex.clear();
+	}
 
 	if (udpListener && !canReconnect && !allowSpecJoin)
 		udpListener->SetAcceptingConnections(false); // do not accept new connections
@@ -2748,6 +2807,12 @@ void CGameServer::CreateNewFrame(bool fromServerThread, bool fixedFrameTime)
 		for (unsigned int i = 0; i < numNewFrames; ++i) {
 			++serverFrameNum;
 
+			// remember where this frame's packet lands in the cache (the
+			// Broadcast below appends it at exactly this index) so a midgame
+			// joiner's catchup tail can start right after it
+			if (canReconnect || allowSpecJoin || !gameHasStarted)
+				frameToCacheIndex.push_back((uint32_t) packetCache.size());
+
 			// Send out new frame messages.
 			if ((serverFrameNum % serverKeyframeInterval) == 0) {
 				Broadcast(CBaseNetProtocol::Get().SendKeyFrame(serverFrameNum));
@@ -3091,9 +3156,40 @@ unsigned CGameServer::BindConnection(
 			hostif->SendPlayerLeft(newPlayerNumber, 0);
 	}
 
+	// a midgame joiner is handed a snapshot of the running game plus a trimmed
+	// tail of the packet cache instead of the full history; mute it for the
+	// whole transfer (see Broadcast) so the queue it receives stays contiguous
+	const bool useSnapshotJoin = newPlayer.isMidgameJoin && gameHasStarted
+		&& (canReconnect || allowSpecJoin) && !savegameTransfer.active;
+
+	if (useSnapshotJoin) {
+		savegameTransfer.active = true;
+		savegameTransfer.joiner = newPlayerNumber;
+		savegameTransfer.provider = -1;
+		savegameTransfer.snapshotFrame = -1;
+		savegameTransfer.chunkCount = 0;
+		savegameTransfer.receivedChunks = 0;
+		savegameTransfer.started = spring_gettime();
+	} else if (newPlayer.isMidgameJoin && gameHasStarted && (canReconnect || allowSpecJoin)) {
+		// another transfer is already in flight, this joiner gets the classic full replay
+		LOG_L(L_INFO, "[GS::%s] player %d: snapshot transfer already in flight, using full cache replay", __func__, (int) newPlayerNumber);
+	}
+
 	// inform the player about himself if it's a midgame join
 	if (newPlayer.isMidgameJoin)
 		clientLink->SendData(CBaseNetProtocol::Get().SendCreateNewPlayer(newPlayerNumber, newPlayer.spectator, newPlayer.team, newPlayer.name));
+
+	// a midgame joiner replaying from a trimmed tail never receives the
+	// CREATE_NEWPLAYER broadcasts of players that were in the game before it
+	// joined, so send the current roster directly (before the GAMEDATA packet
+	// below so the pregame validation sees a complete player list)
+	if (newPlayer.isMidgameJoin && gameHasStarted) {
+		for (const GameParticipant& p: players) {
+			if ((p.id == newPlayerNumber) || (p.myState == GameParticipant::UNCONNECTED))
+				continue;
+			clientLink->SendData(CBaseNetProtocol::Get().SendCreateNewPlayer((uint8_t) p.id, p.spectator, (uint8_t) p.team, p.name));
+		}
+	}
 
 	// there is an open link -> reconnect
 	if (newPlayer.clientLink != nullptr) {
@@ -3137,9 +3233,13 @@ unsigned CGameServer::BindConnection(
 		newPlayer.SendData(progressPacket);
 	}
 
-	// finally send player all packets he missed until now
-	for (const std::shared_ptr<const netcode::RawPacket>& p: packetCache)
-		newPlayer.SendData(p);
+	// finally send player all packets he missed until now (or ask a provider
+	// for a game snapshot when this is a midgame join)
+	if (useSnapshotJoin)
+		StartMidgameTransfer(newPlayerNumber);
+	else
+		for (const std::shared_ptr<const netcode::RawPacket>& p: packetCache)
+			newPlayer.SendData(p);
 
 	// new connection established
 	Message(spring::format(" -> Connection established (given id %i)", newPlayerNumber));
@@ -3196,5 +3296,116 @@ uint8_t CGameServer::ReserveSkirmishAIId()
 	const uint8_t id = freeSkirmishAIs.back();
 	freeSkirmishAIs.pop_back();
 	return id;
+}
+
+
+int CGameServer::SelectSnapshotProvider(int joinerPlayerNum) const
+{
+	// the provider has to run the sim itself, so it must be a connected
+	// client that already finished loading (INGAME); prefer the local client,
+	// then non-spectators, then spectators
+	auto eligible = [this, joinerPlayerNum](int playerNum, bool spectator) {
+		if ((playerNum == joinerPlayerNum) || (playerNum < 0) || (playerNum >= (int) players.size()))
+			return false;
+		const GameParticipant& p = players[playerNum];
+		return (p.myState == GameParticipant::INGAME)
+			&& (p.clientLink != nullptr)
+			&& (p.spectator == spectator);
+	};
+
+	#ifndef DEDICATED
+	if (HasLocalClient() && eligible((int) localClientNumber, false))
+		return (int) localClientNumber;
+	#endif
+
+	for (const GameParticipant& p: players)
+		if (eligible(p.id, false))
+			return p.id;
+
+	#ifndef DEDICATED
+	if (HasLocalClient() && eligible((int) localClientNumber, true))
+		return (int) localClientNumber;
+	#endif
+
+	for (const GameParticipant& p: players)
+		if (eligible(p.id, true))
+			return p.id;
+
+	return -1;
+}
+
+
+void CGameServer::StartMidgameTransfer(int joinerPlayerNum)
+{
+	const int providerNum = SelectSnapshotProvider(joinerPlayerNum);
+
+	if (providerNum < 0) {
+		// nobody can produce a snapshot, fall back to the classic full replay
+		AbortMidgameTransfer("no snapshot provider");
+		return;
+	}
+
+	savegameTransfer.provider = providerNum;
+	savegameTransfer.started = spring_gettime();
+
+	// the joiner stays muted (see Broadcast) until the transfer completes
+	players[providerNum].SendData(CBaseNetProtocol::Get().SendSavegameRequest((uint8_t) joinerPlayerNum));
+
+	LOG_L(L_INFO, "[GS::%s] player %d: requesting midgame snapshot from player %d", __func__, joinerPlayerNum, providerNum);
+}
+
+
+void CGameServer::CompleteMidgameTransfer(int joinerPlayerNum, int32_t snapshotFrame)
+{
+	const uint32_t frame = (uint32_t) snapshotFrame;
+
+	if ((frame >= frameToCacheIndex.size()) || (frameToCacheIndex[frame] >= packetCache.size())) {
+		// cannot locate a contiguous tail, fall back to the full replay
+		AbortMidgameTransfer("missing frame-to-cache mapping");
+		return;
+	}
+
+	GameParticipant& joiner = players[joinerPlayerNum];
+
+	// the snapshot holds the state right after client frame `frame`, whose
+	// NEWFRAME/KEYFRAME packet sits at frameToCacheIndex[frame] in the cache;
+	// the joiner must replay everything broadcast after that packet
+	const uint32_t tailStart = frameToCacheIndex[frame] + 1;
+
+	// the trimmed tail no longer contains the original STARTPLAYING
+	joiner.SendData(CBaseNetProtocol::Get().SendStartPlaying(0));
+
+	for (uint32_t i = tailStart; i < packetCache.size(); ++i)
+		joiner.SendData(packetCache[i]);
+
+	const uint32_t tailLen = packetCache.size() - tailStart;
+	savegameTransfer.active = false;
+	savegameTransfer.joiner = -1;
+	savegameTransfer.provider = -1;
+
+	LOG_L(L_INFO, "[GS::%s] player %d: midgame snapshot (frame %d) applied, flushed %u tail packets", __func__, joinerPlayerNum, (int) frame, tailLen);
+}
+
+
+void CGameServer::AbortMidgameTransfer(const char* reason)
+{
+	if (!savegameTransfer.active)
+		return;
+
+	const int joinerPlayerNum = savegameTransfer.joiner;
+
+	savegameTransfer.active = false;
+	savegameTransfer.joiner = -1;
+	savegameTransfer.provider = -1;
+
+	LOG_L(L_WARNING, "[GS::%s] player %d: midgame snapshot transfer aborted (%s), falling back to full cache replay", __func__, joinerPlayerNum, reason);
+
+	if ((joinerPlayerNum < 0) || (joinerPlayerNum >= (int) players.size())
+		|| (players[joinerPlayerNum].clientLink == nullptr))
+		return;
+
+	// the full cache contains the original STARTPLAYING and the whole history
+	for (const std::shared_ptr<const netcode::RawPacket>& p: packetCache)
+		players[joinerPlayerNum].SendData(p);
 }
 

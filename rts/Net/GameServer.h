@@ -198,6 +198,12 @@ private:
 
 	uint8_t ReserveSkirmishAIId();
 
+	// midgame join snapshot streaming
+	int SelectSnapshotProvider(int joinerPlayerNum) const;
+	void StartMidgameTransfer(int joinerPlayerNum);
+	void CompleteMidgameTransfer(int joinerPlayerNum, int32_t snapshotFrame);
+	void AbortMidgameTransfer(const char* reason);
+
 private:
 	/////////////////// game settings ///////////////////
 	std::shared_ptr<const ClientSetup> myClientSetup;
@@ -226,6 +232,22 @@ private:
 	std::pair<std::string, std::string> refClientVersion;
 
 	std::deque< std::shared_ptr<const netcode::RawPacket> > packetCache;
+	// frameToCacheIndex[f] = packetCache index of the NEWFRAME/KEYFRAME packet
+	// broadcast when serverFrameNum reached f (== client frame f), so the
+	// catchup tail of a midgame joiner can start right after it
+	std::vector<uint32_t> frameToCacheIndex;
+
+	// in-flight midgame join snapshot transfer (one at a time)
+	struct SavegameTransfer {
+		bool active = false;
+		int joiner = -1;
+		int provider = -1;
+		int32_t snapshotFrame = -1; // client frame number the snapshot holds the state after
+		uint32_t chunkCount = 0;
+		uint32_t receivedChunks = 0;
+		spring_time started = spring_notime;
+	};
+	SavegameTransfer savegameTransfer;
 
 	/////////////////// sync stuff ///////////////////
 #ifdef SYNCCHECK

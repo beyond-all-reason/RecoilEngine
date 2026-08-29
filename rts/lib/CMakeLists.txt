@@ -58,6 +58,7 @@ target_include_directories(monocypher PUBLIC
 set_target_properties(monocypher PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 ADD_SUBDIRECTORY(nowide)
+ADD_SUBDIRECTORY(zstd)
 ADD_SUBDIRECTORY(headlessStubs)
 if (ENABLE_STREFLOP)
 ADD_SUBDIRECTORY(streflop)

@@ -9,6 +9,7 @@
 #include "Map/ReadMap.h"
 #include "Game/Game.h"
 #include "Game/GameSetup.h"
+#include "Game/Players/PlayerHandler.h"
 #include "Game/GameVersion.h"
 #include "Game/GlobalUnsynced.h"
 #include "Game/WaitCommandsAI.h"
@@ -25,6 +26,7 @@
 #include "Sim/Units/UnitHandler.h"
 #include "Sim/Misc/BuildingMaskMap.h"
 #include "Sim/Misc/GroundBlockingObjectMap.h"
+#include "Sim/Misc/GlobalSynced.h"
 #include "Sim/Misc/InterceptHandler.h"
 #include "Sim/Misc/LosHandler.h"
 #include "Sim/Misc/QuadField.h"
@@ -252,6 +254,32 @@ static void LoadLuaState(CSplitLuaHandle* handle, creg::CInputStreamSerializer& 
 }
 
 
+void CCregLoadSaveHandler::SerializeGameStateCore(std::stringstream& oss)
+{
+	// write our own header. SavePackage() will add its own
+	WriteString(oss, SpringVersion::GetSync());
+	WriteString(oss, gameSetup->setupText);
+	WriteString(oss, modName);
+	WriteString(oss, mapName);
+
+	Sim::SaveComponents(oss);
+
+	creg::COutputStreamSerializer os;
+
+	// save lua state first as lua unit scripts depend on it
+	const int luaStart = oss.tellp();
+	SaveLuaState(luaGaia, os, oss);
+	SaveLuaState(luaRules, os, oss);
+	PrintSize("Lua", ((int)oss.tellp()) - luaStart);
+
+	// save creg state
+	const int gameStart = oss.tellp();
+	CGameStateCollector gsc;
+	os.SavePackage(&oss, &gsc, gsc.GetClass());
+	PrintSize("Game", ((int)oss.tellp()) - gameStart);
+}
+
+
 void CCregLoadSaveHandler::SaveGame(const std::string& path)
 {
 #ifdef USING_CREG
@@ -264,30 +292,8 @@ void CCregLoadSaveHandler::SaveGame(const std::string& path)
 	try {
 		std::stringstream oss;
 
-		// write our own header. SavePackage() will add its own
-		WriteString(oss, SpringVersion::GetSync());
-		WriteString(oss, gameSetup->setupText);
-		WriteString(oss, modName);
-		WriteString(oss, mapName);
-
-
 		{
-			Sim::SaveComponents(oss);
-
-			creg::COutputStreamSerializer os;
-
-			// save lua state first as lua unit scripts depend on it
-			const int luaStart = oss.tellp();
-			SaveLuaState(luaGaia, os, oss);
-			SaveLuaState(luaRules, os, oss);
-			PrintSize("Lua", ((int)oss.tellp()) - luaStart);
-
-			// save creg state
-			const int gameStart = oss.tellp();
-			CGameStateCollector gsc;
-			os.SavePackage(&oss, &gsc, gsc.GetClass());
-			PrintSize("Game", ((int)oss.tellp()) - gameStart);
-
+			SerializeGameStateCore(oss);
 
 			// save AI state
 			const int aiStart = oss.tellp();
@@ -452,5 +458,159 @@ void CCregLoadSaveHandler::PostLoad()
 	}
 
 	LEAVE_SYNCED_CODE();
+#else //USING_CREG
+	LOG_L(L_ERROR, "Load failed: creg is disabled");
+#endif //USING_CREG
+}
+
+// "MGSN" + format version 2 (v2 added the per-player net-selection trailer)
+static constexpr std::uint64_t MIDGAME_SNAPSHOT_MAGIC = 0x000000024953474DULL;
+
+void CCregLoadSaveHandler::SerializeMidgameSnapshot(std::stringstream& oss)
+{
+#ifdef USING_CREG
+	// NB: Selection leaves CObject reference as Unit's listener,
+	//     But isn't serialized - leak on load.
+	selectedUnitsHandler.ClearSelected();
+
+	ENTER_SYNCED_CODE();
+	{
+		SerializeGameStateCore(oss);
+
+		// snapshot trailer: identifies the stream and carries the synced RNG
+		// state. gsRNG is not part of any creg object, so the game state core
+		// does not capture it (file saves reseed it from the initial game
+		// seed on load, a midgame snapshot must continue the exact sequence)
+		creg::WriteUInt(&oss, MIDGAME_SNAPSHOT_MAGIC);
+		creg::WriteUInt(&oss, (std::uint64_t) gs->frameNum);
+		creg::WriteUInt(&oss, gsRNG.GetGenState());
+		creg::WriteUInt(&oss, gsRNG.GetGenSeq());
+		creg::WriteUInt(&oss, gsRNG.GetInitSeed());
+		creg::WriteUInt(&oss, gsRNG.GetLastSeed());
+
+		// per-player network selection state. It is synced (NETMSG_SELECT)
+		// and the sim interprets NETMSG_COMMAND packets through it, but it
+		// is not part of any creg object, so it must be carried explicitly
+		const auto& netSel = selectedUnitsHandler.netSelected;
+		creg::WriteUInt(&oss, netSel.size());
+		for (const auto& sel: netSel) {
+			creg::WriteUInt(&oss, sel.size());
+			for (const int unitID: sel)
+				creg::WriteUInt(&oss, (std::uint64_t) unitID);
+		}
+	}
+	LEAVE_SYNCED_CODE();
+#else //USING_CREG
+	LOG_L(L_ERROR, "[LSH::%s] creg is disabled", __func__);
+#endif //USING_CREG
+}
+
+void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
+{
+#ifdef USING_CREG
+	// consume the header strings, the joiner already has its own copies
+	// from the game setup sent over the network
+	std::string saveVersion, setupText, mod, map;
+	ReadString(iss, saveVersion);
+	ReadString(iss, setupText);
+	ReadString(iss, mod);
+	ReadString(iss, map);
+	(void)setupText;
+	(void)mod;
+	(void)map;
+
+	// capture the local identity before the snapshot's gu overwrites it
+	const int myPlayerNum = gu->myPlayerNum;
+
+	// the snapshot replaces the whole game state, it must be applied before
+	// the local sim ran its first frame
+	const int preLoadFrame = gs->frameNum;
+
+	ENTER_SYNCED_CODE();
+	{
+		Sim::LoadComponents(iss);
+
+		creg::CInputStreamSerializer inputStream;
+
+		// load lua state first, as lua unit scripts depend on it
+		LoadLuaState(luaGaia, inputStream, iss);
+		LoadLuaState(luaRules, inputStream, iss);
+
+		// load creg state
+		void* pGSC = nullptr;
+		creg::Class* gsccls = nullptr;
+
+		inputStream.LoadPackage(&iss, pGSC, gsccls);
+		assert(pGSC && gsccls == CGameStateCollector::StaticClass());
+
+		// the only job of gsc is to collect gamestate data
+		CGameStateCollector* gsc = static_cast<CGameStateCollector*>(pGSC);
+		spring::SafeDelete(gsc);
+
+		// read the snapshot trailer
+		std::uint64_t magic = 0;
+		std::uint64_t frameNum = 0;
+		std::uint64_t rngState = 0;
+		std::uint64_t rngSeq = 0;
+		std::uint64_t rngInitSeed = 0;
+		std::uint64_t rngLastSeed = 0;
+		creg::ReadUInt(&iss, &magic);
+		creg::ReadUInt(&iss, &frameNum);
+		creg::ReadUInt(&iss, &rngState);
+		creg::ReadUInt(&iss, &rngSeq);
+		creg::ReadUInt(&iss, &rngInitSeed);
+		creg::ReadUInt(&iss, &rngLastSeed);
+
+		if (magic != MIDGAME_SNAPSHOT_MAGIC)
+			throw content_error(std::string("[LSH::") + __func__ + "] bad snapshot magic " + std::to_string(magic));
+
+		// the joiner has not simulated a single frame yet, its gs->frameNum is
+		// still -1 (the loaded gs below carries the snapshot's own frameNum)
+		if (preLoadFrame != -1)
+			throw content_error(std::string("[LSH::") + __func__ + "] snapshot applied after simulation started (frame " + std::to_string(preLoadFrame) + ")");
+
+		(void)frameNum;
+
+		if (saveVersion != SpringVersion::GetSync())
+			LOG_L(L_WARNING, "[LSH::%s] snapshot from engine version \"%s\" incompatible with \"%s\"", __func__, saveVersion.c_str(), SpringVersion::GetSync().c_str());
+
+		gsRNG.RestoreGenState((CGlobalSyncedRNG::rng_val_type) rngState, (CGlobalSyncedRNG::rng_val_type) rngSeq, (CGlobalSyncedRNG::rng_val_type) rngInitSeed, (CGlobalSyncedRNG::rng_val_type) rngLastSeed);
+
+		// restore per-player network selection state (see the serializer)
+		std::uint64_t numPlayers = 0;
+		creg::ReadUInt(&iss, &numPlayers);
+		selectedUnitsHandler.netSelected.resize(numPlayers);
+		for (std::uint64_t p = 0; p < numPlayers; ++p) {
+			std::uint64_t numUnits = 0;
+			creg::ReadUInt(&iss, &numUnits);
+			selectedUnitsHandler.netSelected[p].resize(numUnits);
+			for (std::uint64_t u = 0; u < numUnits; ++u) {
+				std::uint64_t unitID = 0;
+				creg::ReadUInt(&iss, &unitID);
+				selectedUnitsHandler.netSelected[p][u] = (int) unitID;
+			}
+		}
+	}
+	LEAVE_SYNCED_CODE();
+
+	// re-assert the joining client's identity, the snapshot was taken by
+	// another client and carried its gu state
+	gu->myPlayerNum = myPlayerNum;
+	if (CPlayer* me = playerHandler.Player(myPlayerNum)) {
+		gu->myTeam = me->team;
+		gu->myAllyTeam = teamHandler.AllyTeam(me->team);
+		if (!me->IsSpectator() && me->IsReadyToStart()) {
+			gu->myPlayingTeam = me->team;
+			gu->myPlayingAllyTeam = teamHandler.AllyTeam(me->team);
+		} else {
+			gu->myPlayingTeam = -1;
+			gu->myPlayingAllyTeam = -1;
+		}
+		gu->spectating = me->IsSpectator();
+		gu->spectatingFullView = false;
+		gu->spectatingFullSelect = false;
+	}
+#else //USING_CREG
+	LOG_L(L_ERROR, "[LSH::%s] creg is disabled", __func__);
 #endif //USING_CREG
 }
