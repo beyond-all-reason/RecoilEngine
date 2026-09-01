@@ -9,6 +9,7 @@
 #include "Sim/Misc/CustomColorPalette.h"
 #include "Rendering/Fonts/FontHandler.h"
 #include "Rendering/Fonts/FontConstants.hpp"
+#include "Sim/Units/Unit.h"
 
 /******************************************************************************
  * Engine constants
@@ -37,6 +38,7 @@
  * @field modelVertexColor boolean Whether glTF `COLOR_0` is loaded into the models VBO (`color`, attribute 15; opaque white when absent)
  * @field liveConfigChanges integer Version of the set of springsettings that apply without a restart, bumped when more are added (1: those listed in the 2026.09 changelog)
  * @field selfDTimeInSeconds boolean Whether `Spring.GetUnitSelfDTime` returns seconds (half seconds if false)
+ * @field canReviveUnits boolean Whether the engine can bring a dead unit back, i.e. whether Spring.SetUnitDead accepts `false`
  */
 
 /***
@@ -78,7 +80,7 @@ bool LuaConstEngine::PushEntries(lua_State* L)
 	 *
 	 * will be compatible even on engines that don't yet know about the entry at all. */
 	lua_pushliteral(L, "FeatureSupport");
-	lua_createtable(L, 0, 17);
+	lua_createtable(L, 0, 18);
 		LuaPushNamedBool(L, "NegativeGetUnitCurrentCommand", true);
 		LuaPushNamedBool(L, "hasExitOnlyYardmaps", true);
 		LuaPushNamedBool(L, "isFactoryTag", true);
@@ -99,6 +101,7 @@ bool LuaConstEngine::PushEntries(lua_State* L)
 		LuaPushNamedBool(L, "modelVertexColor", true);
 		LuaPushNamedNumber(L, "liveConfigChanges", 1);
 		LuaPushNamedBool(L, "selfDTimeInSeconds", true);
+		LuaPushNamedBool(L, "canReviveUnits", CAN_REVIVE_UNITS);
 	lua_rawset(L, -3);
 
 	lua_pushliteral(L, "textColorCodes");
