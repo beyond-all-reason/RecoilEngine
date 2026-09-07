@@ -771,7 +771,7 @@ unsigned int CUnit::UpdateState()
 
 	if (beingBuilt)
 		return eventBits;
-	if (!IsSimulating())
+	if (IsDead())
 		return eventBits;
 
 	recentDamage *= 0.9f;
