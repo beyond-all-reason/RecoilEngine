@@ -111,8 +111,8 @@ public:
 	PacketType SendClientData(uint8_t playerNum, const std::vector<uint8_t>& data);
 
 	PacketType SendSavegameRequest(uint8_t joinerPlayerNum);
-	PacketType SendSavegameStart(uint8_t joinerPlayerNum, int32_t frameNum, uint32_t chunkCount, uint32_t compressedSize, uint32_t uncompressedSize, uint32_t crc32);
-	PacketType SendSavegameChunk(uint8_t joinerPlayerNum, uint32_t chunkIndex, const uint8_t* data, uint32_t dataSize);
+	PacketType SendSavegameReady(uint8_t joinerPlayerNum, int32_t frameNum, uint32_t compressedSize, uint32_t uncompressedSize, uint32_t crc32);
+	PacketType SendSavegameApplied(uint8_t joinerPlayerNum);
 
 #ifdef SYNCDEBUG
 	PacketType SendSdCheckrequest(int32_t frameNum);

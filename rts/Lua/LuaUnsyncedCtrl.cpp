@@ -5631,7 +5631,11 @@ int LuaUnsyncedCtrl::Yield(lua_State* L)
 	mtx.unlock();
 	std::this_thread::yield();
 	mtx.lock();
-	Watchdog::ClearTimer(WDT_LOAD);
+	// only poke the load thread slot if it is actually registered; a re-entrant
+	// Lua load (e.g. applying a midgame snapshot on the main thread) runs
+	// outside the original load-thread registration and must not touch it
+	if (Watchdog::HasThread(WDT_LOAD))
+		Watchdog::ClearTimer(WDT_LOAD);
 
 	lua_pushboolean(L, true); //hint Lua should keep calling Yield
 	return 1;

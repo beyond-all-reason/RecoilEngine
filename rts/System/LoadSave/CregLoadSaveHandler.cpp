@@ -569,7 +569,11 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 		if (preLoadFrame != -1)
 			throw content_error(std::string("[LSH::") + __func__ + "] snapshot applied after simulation started (frame " + std::to_string(preLoadFrame) + ")");
 
-		(void)frameNum;
+		// the snapshot's own frame number is carried explicitly in the trailer
+		// (as well as in the serialized gs); force it so the joiner continues
+		// matching the server keyframe stream instead of restarting from 0
+		gs->frameNum = (int32_t) frameNum;
+		LOG("[LSH::%s] trailer frame=%u preLoadFrame=%d, gs->frameNum set to %d", __func__, (unsigned) frameNum, preLoadFrame, gs->frameNum);
 
 		if (saveVersion != SpringVersion::GetSync())
 			LOG_L(L_WARNING, "[LSH::%s] snapshot from engine version \"%s\" incompatible with \"%s\"", __func__, saveVersion.c_str(), SpringVersion::GetSync().c_str());

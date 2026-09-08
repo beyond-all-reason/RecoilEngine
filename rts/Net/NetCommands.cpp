@@ -28,6 +28,7 @@
 #include "Map/ReadMap.h"
 #include "Lua/LuaHandle.h"
 #include "Net/Protocol/NetProtocol.h"
+#include "Net/Protocol/SnapshotHttpServer.h"
 #include "Rendering/GlobalRendering.h"
 #include "Sim/Misc/GlobalSynced.h"
 #include "Sim/Misc/TeamHandler.h"
@@ -1614,48 +1615,16 @@ void CGame::ClientReadNet()
 				snapshotProvider.requested = true;
 				snapshotProvider.joinerPlayerNum = inbuf[1];
 
-				AddTraffic(-1, packetCode, dataLength);
-			} break;
-
-			case NETMSG_SAVEGAME_START: {
-				if (dataLength < sizeof(uint8_t) + sizeof(uint8_t) + sizeof(int32_t) + 3 * sizeof(uint32_t))
-					break;
-
-				const uint8_t joinerNum = inbuf[1];
-
-				if (joinerNum != (uint8_t) gu->myPlayerNum || snapshotJoiner.active)
-					break;
-
-				// sanity bound against a corrupt start packet
-				constexpr uint32_t maxSnapshotSize = 1024 * 1024 * 1024;
-				if (*reinterpret_cast<const uint32_t*>(inbuf + 10) > maxSnapshotSize) {
-					LOG_L(L_ERROR, "[Game::%s] implausible midgame snapshot size %u, ignoring", __func__, *reinterpret_cast<const uint32_t*>(inbuf + 10));
-					break;
-				}
-
-				auto& sj = snapshotJoiner;
-				sj.active = true;
-				sj.frameNum = *reinterpret_cast<const int32_t*>(inbuf + 2);
-				sj.chunkCount = *reinterpret_cast<const uint32_t*>(inbuf + 6);
-				sj.compressedSize = *reinterpret_cast<const uint32_t*>(inbuf + 10);
-				sj.crc32 = *reinterpret_cast<const uint32_t*>(inbuf + 18);
-				sj.buffer.resize(sj.compressedSize);
-				sj.chunkFilled.assign(sj.chunkCount, false);
-				sj.receivedChunks = 0;
-
-				LOG("[Game::%s] receiving midgame snapshot at frame %d (%u compressed bytes, %u chunks)", __func__, sj.frameNum, sj.compressedSize, sj.chunkCount);
-
-				// an empty snapshot stream carries no data, apply it right away
-				if (sj.chunkCount == 0)
-					ApplyMidgameSnapshot();
+				LOG("[Game::%s] midgame snapshot request received, taking the snapshot at the next frame boundary for player %d", __func__, inbuf[1]);
 
 				AddTraffic(-1, packetCode, dataLength);
 			} break;
 
-			case NETMSG_SAVEGAME_CHUNK: {
-				auto& sj = snapshotJoiner;
-
-				if (!sj.active || dataLength < sizeof(uint8_t) + sizeof(uint8_t) + 2 * sizeof(uint32_t))
+			case NETMSG_SAVEGAME_READY: {
+				// the host finished caching the provider's snapshot upload over
+				// HTTP; this client is the joiner, download it and apply it.
+				// layout: id, joiner, int32 frameNum, u32 compressedSize, u32 uncompressedSize, u32 crc32
+				if (dataLength < sizeof(uint8_t) * 2 + sizeof(int32_t) + 3 * sizeof(uint32_t))
 					break;
 
 				const uint8_t joinerNum = inbuf[1];
@@ -1663,25 +1632,37 @@ void CGame::ClientReadNet()
 				if (joinerNum != (uint8_t) gu->myPlayerNum)
 					break;
 
-				const uint32_t chunkIndex = *reinterpret_cast<const uint32_t*>(inbuf + 2);
-				const uint32_t dataSize = *reinterpret_cast<const uint32_t*>(inbuf + 6);
+				const int32_t frameNum = *reinterpret_cast<const int32_t*>(inbuf + 2);
+				const uint32_t compressedSize = *reinterpret_cast<const uint32_t*>(inbuf + 6);
+				const uint32_t uncompressedSize = *reinterpret_cast<const uint32_t*>(inbuf + 10);
+				const uint32_t crc32 = *reinterpret_cast<const uint32_t*>(inbuf + 14);
 
-				if (chunkIndex >= sj.chunkCount)
+				LOG("[Game::%s] midgame snapshot ready (frame %d, %u compressed bytes), downloading over HTTP", __func__, frameNum, compressedSize);
+
+				// blocking download on the game thread: the client is muted
+				// until it applies the snapshot, so there is nothing else to do
+				std::vector<uint8_t> buffer;
+				const bool downloadOk = SnapshotHttpClient::GetSnapshot(
+					clientNet->GetHttpHost(), clientNet->GetHttpPort(),
+					clientNet->GetUserName(), clientNet->GetUserPassword(),
+					buffer, SnapshotHttpClient::SNAPSHOT_HTTP_TIMEOUT_MS);
+
+				if (!downloadOk || buffer.size() != compressedSize) {
+					LOG_L(L_ERROR, "[Game::%s] midgame snapshot download failed, leaving the game", __func__);
+					GameEnd({});
 					break;
-
-				const uint32_t offset = chunkIndex * MIDGAME_SNAPSHOT_CHUNK_SIZE;
-
-				if (offset + dataSize > sj.compressedSize || dataLength < sizeof(uint8_t) + sizeof(uint8_t) + 2 * sizeof(uint32_t) + dataSize)
-					break;
-
-				if (!sj.chunkFilled[chunkIndex]) {
-					std::memcpy(&sj.buffer[offset], inbuf + 10, dataSize);
-					sj.chunkFilled[chunkIndex] = true;
-					++sj.receivedChunks;
 				}
 
-				if (sj.receivedChunks == sj.chunkCount)
-					ApplyMidgameSnapshot();
+				snapshotJoiner.frameNum = frameNum;
+				snapshotJoiner.compressedSize = compressedSize;
+				snapshotJoiner.crc32 = crc32;
+				snapshotJoiner.buffer = std::move(buffer);
+
+				ApplyMidgameSnapshot();
+
+				// the server flushes the broadcast tail once it knows the joiner
+				// resumed from the snapshot frame; the tail is sent over UDP
+				clientNet->Send(CBaseNetProtocol::Get().SendSavegameApplied((uint8_t) gu->myPlayerNum));
 
 				AddTraffic(-1, packetCode, dataLength);
 			} break;
@@ -1705,16 +1686,47 @@ void CGame::ClientReadNet()
 
 void CGame::HandleMidgameSnapshotRequest()
 {
-	if (!snapshotProvider.requested || snapshotProvider.busy)
+	if (!snapshotProvider.requested)
 		return;
 
-	if (gs == nullptr || gs->frameNum < 0)
+	// poll the worker thread: serialization+compression+HTTP upload all happen
+	// on the thread pool (the lambda owns its data, it never touches CGame, so
+	// the game may end while it is still running)
+	if (snapshotProvider.busy) {
+		// 0 = still working, 1 = upload ok, 2 = compression/upload failed
+		const int state = snapshotProvider.postedState->load();
+
+		if (state == 1) {
+			LOG("[Game::%s] midgame snapshot (frame %d, %u raw bytes) uploaded for player %d",
+				__func__, snapshotProvider.frameNum, snapshotProvider.uncompressedSize, snapshotProvider.joinerPlayerNum);
+		} else if (state == 2) {
+			LOG_L(L_ERROR, "[Game::%s] midgame snapshot preparation failed, the joiner will get a full replay", __func__);
+		} else {
+			return; // still compressing or uploading
+		}
+
+		snapshotProvider.busy = false;
+		snapshotProvider.requested = false;
+		snapshotProvider.compressed.reset();
+		snapshotProvider.postedState.reset();
 		return;
+	}
+
+	if (gs == nullptr || gs->frameNum < 0) {
+		// the sim is not running; the server aborts the transfer after its
+		// timeout if this persists. Log once per request (frameNum doubles
+		// as the "already logged" marker, it is set to a real frame below)
+		if (snapshotProvider.frameNum == -1) {
+			snapshotProvider.frameNum = -2;
+			LOG_L(L_WARNING, "[Game::%s] midgame snapshot requested but the sim is not running yet, waiting for the first frame", __func__);
+		}
+		return;
+	}
 
 	// serialize the complete synced state at this frame boundary. This is the
-	// only hitch the provider incurs; compression and streaming happen in the
-	// background (the lambda owns its data, it never touches CGame, so the
-	// game may end while it is still running)
+	// only hitch the provider incurs; compression and the HTTP upload to the
+	// host happen in the background (the lambda owns its data, it never
+	// touches CGame, so the game may end while it is still running)
 	std::string uncompressed;
 	{
 		std::stringstream oss;
@@ -1730,97 +1742,58 @@ void CGame::HandleMidgameSnapshotRequest()
 		uncompressed = oss.str();
 	}
 
-	snapshotProvider.busy = true;
-	snapshotProvider.frameNum = gs->frameNum;
-	snapshotProvider.nextChunk = 0;
-	snapshotProvider.uncompressedSize = (uint32_t) uncompressed.size();
+	const int32_t frameNum = gs->frameNum;
+	const uint32_t uncompressedSize = (uint32_t) uncompressed.size();
+
+	const std::string httpHost = clientNet->GetHttpHost();
+	const int httpPort = clientNet->GetHttpPort();
+	const std::string httpName = clientNet->GetUserName();
+	const std::string httpPasswd = clientNet->GetUserPassword();
 
 	auto compressed = std::make_shared<std::vector<uint8_t>>();
-	snapshotProvider.compressed = compressed;
+	auto postedState = std::make_shared<std::atomic<int>>(0);
 
-	snapshotProvider.compressFuture = ThreadPool::Enqueue(
-		[uncompressed = std::move(uncompressed), compressed]() {
+	snapshotProvider.busy = true;
+	snapshotProvider.frameNum = frameNum;
+	snapshotProvider.uncompressedSize = uncompressedSize;
+	snapshotProvider.compressed = compressed;
+	snapshotProvider.postedState = postedState;
+
+	LOG("[Game::%s] midgame snapshot serialized at frame %d for player %d: %u bytes, compressing + uploading in background",
+		__func__, frameNum, snapshotProvider.joinerPlayerNum, uncompressedSize);
+
+	ThreadPool::Enqueue(
+		[uncompressed = std::move(uncompressed), compressed, postedState,
+		 httpHost, httpPort, httpName, httpPasswd, frameNum, uncompressedSize]() {
 			const size_t bound = ZSTD_compressBound(uncompressed.size());
 			compressed->resize(bound);
 			const size_t n = ZSTD_compress(compressed->data(), bound, uncompressed.data(), uncompressed.size(), 3);
 			if (ZSTD_isError(n)) {
 				LOG_L(L_ERROR, "[Game] midgame snapshot compression failed: %s", ZSTD_getErrorName(n));
-				// an empty result signals failure to the main thread
-				compressed->clear();
+				postedState->store(2);
 				return;
 			}
 			compressed->resize(n);
+
+			const uint32_t crc32 = (uint32_t) ::crc32(0, (const Bytef*) compressed->data(), (uInt) compressed->size());
+
+			const bool ok = SnapshotHttpClient::PostSnapshot(
+				httpHost, httpPort, httpName, httpPasswd,
+				frameNum, uncompressedSize, crc32, *compressed, SnapshotHttpClient::SNAPSHOT_HTTP_TIMEOUT_MS);
+			postedState->store(ok ? 1 : 2);
 		});
-}
-
-void CGame::SendMidgameSnapshotChunks()
-{
-	auto& sp = snapshotProvider;
-
-	if (!sp.requested)
-		return;
-
-	if (sp.busy) {
-		if (sp.compressFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-			return;
-
-		sp.busy = false;
-
-		if (sp.compressed->empty()) {
-			LOG_L(L_ERROR, "[Game::%s] midgame snapshot unavailable, the joiner will get a full replay", __func__);
-			sp.requested = false;
-			sp.compressed.reset();
-			return;
-		}
-
-		sp.crc32 = (uint32_t) crc32(0, (const Bytef*) sp.compressed->data(), (uInt) sp.compressed->size());
-
-		const uint32_t total = (uint32_t) sp.compressed->size();
-		const uint32_t chunkCount = (total + MIDGAME_SNAPSHOT_CHUNK_SIZE - 1) / MIDGAME_SNAPSHOT_CHUNK_SIZE;
-
-		clientNet->Send(CBaseNetProtocol::Get().SendSavegameStart(
-			(uint8_t) gu->myPlayerNum, sp.frameNum, chunkCount, total, sp.uncompressedSize, sp.crc32));
-	}
-
-	const uint32_t total = (uint32_t) sp.compressed->size();
-	const uint32_t chunkCount = (total + MIDGAME_SNAPSHOT_CHUNK_SIZE - 1) / MIDGAME_SNAPSHOT_CHUNK_SIZE;
-
-	// stream a few chunks per frame so the transfer does not starve the sim
-	constexpr uint32_t maxChunksPerFrame = 8;
-
-	uint32_t sent = 0;
-	while (sent < maxChunksPerFrame && sp.nextChunk < chunkCount) {
-		const uint32_t offset = sp.nextChunk * MIDGAME_SNAPSHOT_CHUNK_SIZE;
-		const uint32_t size = std::min(MIDGAME_SNAPSHOT_CHUNK_SIZE, total - offset);
-		clientNet->Send(CBaseNetProtocol::Get().SendSavegameChunk(
-			(uint8_t) gu->myPlayerNum, sp.nextChunk, sp.compressed->data() + offset, size));
-		++sp.nextChunk;
-		++sent;
-	}
-
-	if (sp.nextChunk >= chunkCount) {
-		LOG("[Game::%s] sent midgame snapshot (frame %d, %u -> %u bytes) to player %d",
-			__func__, sp.frameNum, sp.uncompressedSize, total, sp.joinerPlayerNum);
-		sp.requested = false;
-		sp.compressed.reset();
-	}
 }
 
 void CGame::ApplyMidgameSnapshot()
 {
-	auto& sj = snapshotJoiner;
-	sj.active = false;
-
-	const int32_t frameNum = sj.frameNum;
-	const uint32_t compressedSize = sj.compressedSize;
-	const uint32_t expectedCrc = sj.crc32;
-	std::vector<uint8_t> buffer = std::move(sj.buffer);
-	sj.chunkFilled.clear();
-	sj.receivedChunks = 0;
+	const int32_t frameNum = snapshotJoiner.frameNum;
+	const uint32_t compressedSize = snapshotJoiner.compressedSize;
+	const uint32_t expectedCrc = snapshotJoiner.crc32;
+	std::vector<uint8_t> buffer = std::move(snapshotJoiner.buffer);
 
 	try {
 		if (buffer.size() != compressedSize ||
-		    (uint32_t) crc32(0, (const Bytef*) buffer.data(), (uInt) buffer.size()) != expectedCrc) {
+		    (uint32_t) ::crc32(0, (const Bytef*) buffer.data(), (uInt) buffer.size()) != expectedCrc) {
 			throw std::runtime_error("snapshot integrity check failed");
 		}
 
@@ -1853,6 +1826,12 @@ void CGame::ApplyMidgameSnapshot()
 			pathManager->PostFinalizeRefresh();
 			LEAVE_SYNCED_CODE();
 		}
+
+		// align with the frame the server used to trim the flushed tail
+		// (snapshotFrame as seen in the START packet == the trailer's frame);
+		// nothing may have changed it but re-assert it here so the joiner
+		// resumes exactly where the server expects it to
+		gs->frameNum = frameNum;
 	} catch (const std::exception& ex) {
 		LOG_L(L_ERROR, "[Game::%s] applying the midgame snapshot failed: %s", __func__, ex.what());
 		// the server already flushed the packet tail, there is no way to
@@ -1861,5 +1840,5 @@ void CGame::ApplyMidgameSnapshot()
 		return;
 	}
 
-	LOG("[Game::%s] applied midgame snapshot at frame %d (%u compressed bytes)", __func__, frameNum, compressedSize);
+	LOG("[Game::%s] applied midgame snapshot at frame %d (%u compressed bytes), gs->frameNum=%d", __func__, frameNum, compressedSize, gs->frameNum);
 }

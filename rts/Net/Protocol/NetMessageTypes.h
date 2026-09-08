@@ -96,12 +96,14 @@ enum NETMSG {
 
 	NETMSG_PING = 78, // uint8_t playerNum, uint8_t pingTag, float localTime
 
-	// midgame join savegame streaming: server asks a provider (client running
-	// the sim) for a snapshot, the provider replies with START + CHUNKs which
-	// the server relays to the joining client (raw payloads, no messageSize)
+	// midgame join snapshot: the server elects a client running the sim as the
+	// provider (REQUEST), the provider uploads the compressed game state to the
+	// host over HTTP, the host notifies the joiner the download is ready (READY)
+	// and the joiner confirms it applied the snapshot (APPLIED) before the host
+	// flushes the replay tail to it over UDP.
 	NETMSG_SAVEGAME_REQUEST = 79, // uint8_t joinerPlayerNum
-	NETMSG_SAVEGAME_START   = 80, // uint8_t joinerPlayerNum; int32_t frameNum; uint32_t chunkCount; uint32_t compressedSize; uint32_t uncompressedSize; uint32_t crc32
-	NETMSG_SAVEGAME_CHUNK   = 81, // uint8_t joinerPlayerNum; uint32_t chunkIndex; uint32_t dataSize; uint8_t data[dataSize]
+	NETMSG_SAVEGAME_READY   = 80, // uint8_t joinerPlayerNum; int32_t frameNum; uint32_t compressedSize; uint32_t uncompressedSize; uint32_t crc32
+	NETMSG_SAVEGAME_APPLIED = 81, // uint8_t joinerPlayerNum
 
 	NETMSG_LAST //max types of netmessages, internal only
 };

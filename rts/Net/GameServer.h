@@ -8,6 +8,8 @@
 #include <atomic>
 #include <memory>
 #include <string>
+
+#include "Net/Protocol/SnapshotHttpServer.h"
 #include <array>
 #include <deque>
 #include <map>
@@ -198,7 +200,7 @@ private:
 
 	uint8_t ReserveSkirmishAIId();
 
-	// midgame join snapshot streaming
+	// midgame join snapshots (state via HTTP, control via UDP)
 	int SelectSnapshotProvider(int joinerPlayerNum) const;
 	void StartMidgameTransfer(int joinerPlayerNum);
 	void CompleteMidgameTransfer(int joinerPlayerNum, int32_t snapshotFrame);
@@ -237,17 +239,21 @@ private:
 	// catchup tail of a midgame joiner can start right after it
 	std::vector<uint32_t> frameToCacheIndex;
 
-	// in-flight midgame join snapshot transfer (one at a time)
+	// in-flight midgame join snapshot transfer (one at a time). The bulky game
+	// state moves from the elected provider to the joiner over HTTP (served by
+	// the host), the UDP game stream only carries the election request, the
+	// "snapshot ready" notification and the apply confirmation.
 	struct SavegameTransfer {
 		bool active = false;
 		int joiner = -1;
 		int provider = -1;
 		int32_t snapshotFrame = -1; // client frame number the snapshot holds the state after
-		uint32_t chunkCount = 0;
-		uint32_t receivedChunks = 0;
 		spring_time started = spring_notime;
 	};
 	SavegameTransfer savegameTransfer;
+
+	// host-side HTTP server serving the midgame join snapshot transport
+	std::unique_ptr<SnapshotHttpServer> snapshotHttpServer;
 
 	/////////////////// sync stuff ///////////////////
 #ifdef SYNCCHECK

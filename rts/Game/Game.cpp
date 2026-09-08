@@ -881,7 +881,11 @@ void CGame::LoadLua(bool dryRun, bool onlyUnsynced)
 	decltype(&CLuaRules::LoadFreeHandler) loaders[] = {CLuaRules::LoadFreeHandler, CLuaGaia::LoadFreeHandler};
 
 	for (int i = 0; i < 2; i++) {
-		loadscreen->SetLoadMessage("Loading " + prefix + names[i]);
+		// the loadscreen is destroyed as soon as the initial load completes,
+		// but ApplyMidgameSnapshot re-enters LoadLua afterwards, so there is
+		// no screen (and no WDT_LOAD) to report to any more
+		if (loadscreen != nullptr)
+			loadscreen->SetLoadMessage("Loading " + prefix + names[i]);
 
 		if (onlyUnsynced && handles[i] != nullptr) {
 			handles[i]->InitUnsynced();
@@ -893,7 +897,8 @@ void CGame::LoadLua(bool dryRun, bool onlyUnsynced)
 	LEAVE_SYNCED_CODE();
 
 	if (!dryRun) {
-		loadscreen->SetLoadMessage("Loading LuaUI");
+		if (loadscreen != nullptr)
+			loadscreen->SetLoadMessage("Loading LuaUI");
 		auto lock = CLoadLock::GetUniqueLock();
 		CLuaUI::LoadFreeHandler();
 	}
@@ -1204,7 +1209,8 @@ bool CGame::Update()
 	ENTER_SYNCED_CODE();
 	SendClientProcUsage();
 	ClientReadNet(); // issues new SimFrame()s
-	SendMidgameSnapshotChunks(); // streams a pending midgame join snapshot
+	// note: the midgame snapshot provider state machine is polled inside
+	// ClientReadNet() at each frame boundary (see HandleMidgameSnapshotRequest)
 
 	if (!gameOver) {
 		if (clientNet->NeedsReconnect())

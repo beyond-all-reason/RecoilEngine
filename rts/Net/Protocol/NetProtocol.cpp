@@ -53,6 +53,8 @@ void CNetProtocol::InitClient(std::shared_ptr<ClientSetup> clientSetup, const st
 {
 	userName = clientSetup->myPlayerName;
 	userPasswd = clientSetup->myPasswd;
+	httpHost = clientSetup->hostIP;
+	httpPort = clientSetup->hostPort;
 
 	serverConnPtr = new (serverConnMem) netcode::UDPConnection(configHandler->GetInt("SourcePort"), clientSetup->hostIP, clientSetup->hostPort);
 	serverConnPtr->Unmute();
@@ -62,12 +64,24 @@ void CNetProtocol::InitClient(std::shared_ptr<ClientSetup> clientSetup, const st
 	LOG("[NetProto::%s] connecting to IP %s on port %i using name %s", __func__, clientSetup->hostIP.c_str(), clientSetup->hostPort, userName.c_str());
 }
 
+void CNetProtocol::InitLocalClient(const std::string& hostIP, int hostPort, const std::string& userName_, const std::string& userPasswd_)
+{
+	httpHost = hostIP;
+	httpPort = hostPort;
+	userName = userName_;
+	userPasswd = userPasswd_;
+	serverConnPtr = new (serverConnMem) netcode::CLocalConnection();
+	serverConnPtr->Flush();
+
+	LOG("[NetProto::%s] connecting to local server", __func__);
+}
+
 void CNetProtocol::InitLocalClient()
 {
 	serverConnPtr = new (serverConnMem) netcode::CLocalConnection();
 	serverConnPtr->Flush();
 
-	LOG("[NetProto::%s] connecting to local server", __func__);
+	LOG("[NetProto::%s] reconnecting to local server", __func__);
 }
 
 
