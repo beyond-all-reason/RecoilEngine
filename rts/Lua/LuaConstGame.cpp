@@ -333,6 +333,8 @@ bool LuaConstGame::PushEntries(lua_State* L)
 			LuaPushNamedNumber(L, "OutOfBounds"      , -CSolidObject::DAMAGE_KILLED_OOB         );
 			/*** @field Game.envDamageTypes.KilledByCheat integer */
 			LuaPushNamedNumber(L, "KilledByCheat"    , -CSolidObject::DAMAGE_KILLED_CHEAT       );
+			/*** @field Game.envDamageTypes.ForceDeleted integer */
+			LuaPushNamedNumber(L, "ForceDeleted"     , -CSolidObject::DAMAGE_FORCE_DELETED      );
 			/*** @field Game.envDamageTypes.KilledByLua integer The lowest index. Games can add their own types below it, e.g. `KilledByLua - 1`. */
 			LuaPushNamedNumber(L, "KilledByLua"      , -CSolidObject::DAMAGE_KILLED_LUA         );
 		lua_rawset(L, -3);
