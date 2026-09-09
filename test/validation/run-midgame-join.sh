@@ -156,8 +156,7 @@ done
 # dedicated binaries: `AllowSpectatorJoin=1` equals the serialized bool default
 # and gets stripped by RemoveDefaults, any other spelling (true/on) fails the
 # bool istringstream parse in Clamp(). So it is carried in the SCRIPT (GAME\
-# AllowSpectatorJoin), which the engine currently reads only via a temporary
-# uncommitted hook in GameServer::Initialize. InitialNetworkTimeout is the
+# AllowSpectatorJoin), which is read by GameServer::Initialize. InitialNetworkTimeout is the
 # window (seconds) the server waits for its first client before shutting down.
 cat > "$WORK/server.cfg" <<EOF
 # exclusive config for the dedicated test server

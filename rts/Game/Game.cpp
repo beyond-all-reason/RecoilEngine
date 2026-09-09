@@ -1211,6 +1211,7 @@ bool CGame::Update()
 	ClientReadNet(); // issues new SimFrame()s
 	// note: the midgame snapshot provider state machine is polled inside
 	// ClientReadNet() at each frame boundary (see HandleMidgameSnapshotRequest)
+	PollMidgameSnapshot(); // applies the joiner snapshot once its download is done
 
 	if (!gameOver) {
 		if (clientNet->NeedsReconnect())
@@ -1510,6 +1511,46 @@ bool CGame::Draw() {
 	globalRendering->SetGLTimeStamp(CGlobalRendering::FRAME_REF_TIME_QUERY_IDX);
 
 	SetDrawMode(gameNormalDraw);
+
+	// midgame-join overlay: while the joiner streams the snapshot in the
+	// background (and while the game thread blocks applying it) show a status
+	// screen instead of the world, so the wait is not mistaken for a hang.
+	// The polling itself happens in CGame::Update (PollMidgameSnapshot()).
+#ifndef HEADLESS
+	if (snapshotJoiner.requested) {
+		glClearColor(0.05f, 0.06f, 0.10f, 1.0f);
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+		font->glFormat(0.5f, 0.58f, 3.0f, FONT_CENTER | FONT_SCALE | FONT_NORM, "Mid-game join");
+
+		if (snapshotJoiner.dl) {
+			const SnapshotHttpClient::SnapshotDownload::Phase phase = snapshotJoiner.dl->phase.load(std::memory_order_acquire);
+			switch (phase) {
+				case SnapshotHttpClient::SnapshotDownload::DONE:
+					font->glFormat(0.5f, 0.50f, 2.2f, FONT_CENTER | FONT_SCALE | FONT_NORM, "Applying game state...");
+					font->glFormat(0.5f, 0.41f, 1.5f, FONT_CENTER | FONT_SCALE | FONT_NORM, "This can take up to a minute, please wait.");
+					break;
+				case SnapshotHttpClient::SnapshotDownload::FAILED:
+					font->glFormat(0.5f, 0.50f, 2.2f, FONT_CENTER | FONT_SCALE | FONT_NORM, "Failed to download the game state.");
+					break;
+				case SnapshotHttpClient::SnapshotDownload::DOWNLOADING:
+				default: {
+					const uint32_t have = snapshotJoiner.dl->bytesReceived.load(std::memory_order_relaxed);
+					const uint32_t total = snapshotJoiner.dl->totalBytes.load(std::memory_order_relaxed);
+					const float pct = (total == 0) ? 0.0f : std::min(1.0f, (float) have / (float) total);
+					font->glFormat(0.5f, 0.50f, 2.0f, FONT_CENTER | FONT_SCALE | FONT_NORM,
+						"Downloading game state... %d %%  (%.1f / %.1f MiB)",
+						(int) (pct * 100.0f), have / (1024.0f * 1024.0f), total / (1024.0f * 1024.0f));
+					font->glFormat(0.5f, 0.41f, 1.5f, FONT_CENTER | FONT_SCALE | FONT_NORM,
+						"Joining the running game, please wait...");
+				} break;
+			}
+		} else {
+			font->glFormat(0.5f, 0.50f, 2.2f, FONT_CENTER | FONT_SCALE | FONT_NORM, "Preparing to join the running game...");
+		}
+		return true;
+	}
+#endif // HEADLESS
 
 	// Bind per-drawFrame UBO
 	UniformConstants::GetInstance().Bind();

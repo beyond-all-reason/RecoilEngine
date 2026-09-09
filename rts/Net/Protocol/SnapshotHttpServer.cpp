@@ -604,9 +604,10 @@ bool PostSnapshot(const std::string& hostIP, int port,
 	return gate.ok;
 }
 
-bool GetSnapshot(const std::string& hostIP, int port,
-                 const std::string& name, const std::string& passwd,
-                 std::vector<uint8_t>& out, int timeoutMs)
+bool GetSnapshotImpl(const std::string& hostIP, int port,
+                     const std::string& name, const std::string& passwd,
+                     std::vector<uint8_t>& out, int timeoutMs,
+                     const std::function<void(size_t haveBytes, size_t totalBytes)>& progressCb)
 {
 	asio::io_context io;
 	asio::ip::tcp::endpoint ep;
@@ -650,18 +651,59 @@ bool GetSnapshot(const std::string& hostIP, int port,
 							io.stop();
 							return;
 						}
-						const size_t have = gate.buf.size() - headerEnd;
-						if (have < contentLength) {
-							gate.buf.resize(headerEnd + contentLength);
-							asio::async_read(socket, asio::buffer(gate.buf.data() + headerEnd + have, contentLength - have),
-								[&gate, &socket, &io, headerEnd, contentLength](const asio::error_code& e4, size_t) {
-									gate.ok = !e4 && (gate.buf.size() - headerEnd == contentLength);
-									io.stop();
+
+						if (progressCb)
+							progressCb(std::min<size_t>(gate.buf.size(), headerEnd + contentLength) - headerEnd, contentLength);
+
+						// read the body in bounded chunks so progress is
+						// reported continuously for large snapshots. The chunk
+						// state lives in shared_ptrs: the recursive read loop
+						// outlives the read_until completion handler's frame,
+						// so nothing here may reference that frame's locals.
+						//
+						// The full body buffer is sized up-front and each read
+						// targets the exact next offset: async_read_some may
+						// return fewer bytes than requested, and any slack in
+						// an incrementally-grown buffer would end up in the
+						// final slice (corrupting the snapshot CRC). body->received
+						// is the *actual* byte count filled so far.
+						struct BodyRead {
+							size_t headerEnd = 0;
+							uint32_t contentLength = 0;
+							size_t received = 0;
+						};
+						auto body = std::make_shared<BodyRead>();
+						body->headerEnd = headerEnd;
+						body->contentLength = contentLength;
+						// the read_until call may have pulled body bytes in
+						// along with the headers, they are already in the buffer
+						body->received = (gate.buf.size() > headerEnd) ? (gate.buf.size() - headerEnd) : 0;
+						// pre-allocate exactly the raw body; subsequent reads
+						// write at [headerEnd + received, ...) with no slack
+						gate.buf.resize(headerEnd + contentLength);
+
+						std::shared_ptr<std::function<void()>> readBody = std::make_shared<std::function<void()>>();
+						*readBody = [&gate, &socket, &io, body, readBody, progressCb]() {
+							const size_t remain = body->contentLength - body->received;
+							if (remain == 0) {
+								gate.ok = true;
+								io.stop();
+								return;
+							}
+							const size_t chunk = std::min<size_t>(remain, 64 * 1024);
+							socket.async_read_some(asio::buffer(gate.buf.data() + body->headerEnd + body->received, chunk),
+								[&gate, &socket, &io, body, readBody, progressCb](const asio::error_code& e4, size_t n) {
+									if (e4) {
+										io.stop();
+										return;
+									}
+									body->received += n;
+									if (progressCb)
+										progressCb(body->received, body->contentLength);
+									(*readBody)();
 								});
-						} else {
-							gate.ok = (have == contentLength);
-							io.stop();
-						}
+						};
+						(*readBody)();
 					});
 			});
 		});
@@ -675,6 +717,31 @@ bool GetSnapshot(const std::string& hostIP, int port,
 		out.assign(gate.buf.begin() + headerEnd, gate.buf.begin() + headerEnd + contentLength);
 	}
 	return gate.ok;
+}
+
+bool GetSnapshot(const std::string& hostIP, int port,
+                 const std::string& name, const std::string& passwd,
+                 std::vector<uint8_t>& out, int timeoutMs)
+{
+	return GetSnapshotImpl(hostIP, port, name, passwd, out, timeoutMs, nullptr);
+}
+
+void GetSnapshotAsync(std::shared_ptr<SnapshotDownload> dl,
+                      const std::string& hostIP, int port,
+                      const std::string& name, const std::string& passwd,
+                      int timeoutMs)
+{
+	std::function<void(size_t, size_t)> progressCb = [dl](size_t haveBytes, size_t totalBytes) {
+		dl->totalBytes.store((uint32_t) totalBytes, std::memory_order_relaxed);
+		dl->bytesReceived.store((uint32_t) haveBytes, std::memory_order_relaxed);
+	};
+
+	dl->totalBytes.store(0, std::memory_order_relaxed);
+	dl->bytesReceived.store(0, std::memory_order_relaxed);
+
+	const bool ok = GetSnapshotImpl(hostIP, port, name, passwd, dl->data, timeoutMs, progressCb);
+
+	dl->phase.store(ok ? SnapshotDownload::DONE : SnapshotDownload::FAILED, std::memory_order_release);
 }
 
 } // namespace SnapshotHttpClient

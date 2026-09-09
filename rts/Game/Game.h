@@ -13,6 +13,7 @@
 #include "GameController.h"
 #include "GameJobDispatcher.h"
 #include "GameInputReceiver.h"
+#include "Net/Protocol/SnapshotHttpServer.h"
 #include "Rendering/WorldDrawer.h"
 #include "System/UnorderedMap.hpp"
 #include "System/creg/creg_cond.h"
@@ -157,8 +158,13 @@ private:
 	void HandleMidgameSnapshotRequest();
 
 	/// midgame join: this client is receiving a snapshot, applied once the
-	/// HTTP download finished
-	void ApplyMidgameSnapshot();
+	/// HTTP download finished (returns false if the apply failed, in which
+	/// case the game has been ended)
+	bool ApplyMidgameSnapshot();
+
+	/// midgame join: polls the background download and applies the snapshot
+	/// when it is ready (called every frame from CGame::Update)
+	void PollMidgameSnapshot();
 
 public:
 	GameDrawMode gameDrawMode = gameNotDrawing;
@@ -258,10 +264,16 @@ private:
 
 	// joiner side of a midgame join snapshot transfer
 	struct MidgameSnapshotJoiner {
+		bool requested = false;   ///< a download is in flight (or pending apply)
 		int32_t frameNum = -1;
 		uint32_t compressedSize = 0;
 		uint32_t crc32 = 0;
 		std::vector<uint8_t> buffer;
+		/// download progress as of the last emitted log line, in bytes
+		uint32_t dlProgressLoggedBytes = 0;
+		/// background download state, polled by PollMidgameSnapshot() and drawn
+		/// by the midgame-join overlay
+		std::shared_ptr<SnapshotHttpClient::SnapshotDownload> dl;
 	};
 	MidgameSnapshotJoiner snapshotJoiner;
 };

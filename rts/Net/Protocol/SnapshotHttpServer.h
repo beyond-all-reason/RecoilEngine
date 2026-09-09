@@ -3,6 +3,7 @@
 #ifndef SNAPSHOT_HTTP_SERVER_H
 #define SNAPSHOT_HTTP_SERVER_H
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -84,6 +85,30 @@ namespace SnapshotHttpClient {
 	bool GetSnapshot(const std::string& hostIP, int port,
 	                 const std::string& name, const std::string& passwd,
 	                 std::vector<uint8_t>& out, int timeoutMs);
+
+	/// background-download state for the joiner. The renderer polls \c phase
+	/// and \c bytesReceived every frame to show download progress and the
+	/// "applying game state" screen while the game thread eventually applies
+	/// the snapshot.
+	struct SnapshotDownload {
+		enum Phase : uint8_t {
+			DOWNLOADING = 0, ///< HTTP GET in flight (bytesReceived/totalBytes stream in)
+			DONE        = 1, ///< \c data holds the full body, ready to apply
+			FAILED      = 2, ///< connect/read/format error or deadline exceeded
+		};
+		std::atomic<Phase> phase{ DOWNLOADING };
+		std::atomic<uint32_t> bytesReceived{ 0 };
+		std::atomic<uint32_t> totalBytes{ 0 };
+		std::vector<uint8_t> data; ///< valid once phase == DONE
+	};
+
+	/// Non-blocking (from the game thread's point of view): runs the GET on the
+	/// calling worker thread and reports progress through \c dl. Spins its own
+	/// io_context like the upload, so it is safe on a thread-pool worker.
+	void GetSnapshotAsync(std::shared_ptr<SnapshotDownload> dl,
+	                      const std::string& hostIP, int port,
+	                      const std::string& name, const std::string& passwd,
+	                      int timeoutMs);
 
 	/// HTTP timeout for snapshot transfers; bounds a hung socket so the worker
 	/// thread can never block the game's shutdown for longer than this

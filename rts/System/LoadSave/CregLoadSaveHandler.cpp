@@ -18,6 +18,7 @@
 #include "Lua/LuaGaia.h"
 #include "Lua/LuaRules.h"
 #include "Net/GameServer.h"
+#include "System/Sync/SyncChecker.h"
 #include "Rendering/Textures/ColorMap.h"
 #include "Rendering/Units/UnitDrawer.h"
 #include "Rendering/Env/Decals/GroundDecalHandler.h"
@@ -498,6 +499,14 @@ void CCregLoadSaveHandler::SerializeMidgameSnapshot(std::stringstream& oss)
 			for (const int unitID: sel)
 				creg::WriteUInt(&oss, (std::uint64_t) unitID);
 		}
+
+		// the sync-check accumulator is a running hash over all synced
+		// assignments since the last 4096-frame boundary; a midgame joiner
+		// never saw those frames, so its accumulator cannot match the
+		// provider's just from deserialization. Carry the provider's exact
+		// accumulator values so the joiner resumes from the same point.
+		creg::WriteUInt(&oss, (std::uint64_t) CSyncChecker::GetChecksum());
+		creg::WriteUInt(&oss, (std::uint64_t) CSyncChecker::GetPrevChecksum());
 	}
 	LEAVE_SYNCED_CODE();
 #else //USING_CREG
@@ -594,6 +603,16 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 				selectedUnitsHandler.netSelected[p][u] = (int) unitID;
 			}
 		}
+
+		// resume the provider's sync-check accumulator (see the serializer) so
+		// the joiner's post-join keyframe checksums continue from the exact
+		// boundary state the provider had when it serialized
+		std::uint64_t syncChecksum = 0;
+		std::uint64_t prevSyncChecksum = 0;
+		creg::ReadUInt(&iss, &syncChecksum);
+		creg::ReadUInt(&iss, &prevSyncChecksum);
+		CSyncChecker::SetChecksum((unsigned) syncChecksum);
+		CSyncChecker::SetPrevChecksum((unsigned) prevSyncChecksum);
 	}
 	LEAVE_SYNCED_CODE();
 
