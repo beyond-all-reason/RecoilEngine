@@ -9,18 +9,18 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}")
 
 recoil_add_variant_library(Game GameCommon)
 target_link_libraries(Game PRIVATE
-	 SDL2::SDL2
+	 SDL3::SDL3
 	 ${sound-impl}
 )
 
 ### Assemble libraries
-find_package(SDL2 MODULE REQUIRED)
+find_package(SDL3 REQUIRED CONFIG)
 
 
 
 
 
-set(engineLibraries SDL2::SDL2)
+set(engineLibraries SDL3::SDL3)
 
 set(OpenGL_GL_PREFERENCE LEGACY)
 find_package_static(OpenGL 3.0 REQUIRED)
