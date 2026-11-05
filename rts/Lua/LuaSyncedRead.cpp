@@ -3,6 +3,7 @@
 #include "LuaSyncedRead.h"
 
 #include <cmath>
+#include <string>
 
 #include "LuaInclude.h"
 
@@ -5458,28 +5459,39 @@ int LuaSyncedRead::GetUnitWeaponVectors(lua_State* L)
 }
 
 
-/***
- *
+/*** Options for an extended weapon targeting query (synced Lua only).
+ * Without options, GetUnitWeaponTryTarget retains its single boolean result.
+ * With options it also returns the first failed check and visible blocker identity.
+ * No script aiming, reload or firing-readiness checks are performed.
+ * @class WeaponTargetQuery
+ * @field orientation ("current"|"rotate"|"heading")? Defaults to current; rotate aligns the weapon, heading aligns the chassis toward the target
+ * @field avoidFlags integer? Query-only replacement for avoidance flags
+ * @field userTarget boolean? Defaults to true; false tests an internal order
+ * @field manualFire boolean? Defaults to false
+ */
+/*** Test a unit target, optionally with different firing geometry.
  * @function Spring.GetUnitWeaponTryTarget
  * @param unitID UnitID
  * @param weaponNum integer
  * @param targetID UnitID
- * @return boolean canTarget
+ * @param options WeaponTargetQuery? Synced Lua only
+ * @return boolean? canTarget
+ * @return string? reason With options: clear, invalidTarget, range, terrain, friendly, neutral, feature, blocked
+ * @return string? blockerType With options: unit or feature, when visible to the caller
+ * @return integer? blockerID First blocker in native scan order, not necessarily nearest
  */
-/***
- *
+/*** Test a ground target, optionally with different firing geometry.
  * @function Spring.GetUnitWeaponTryTarget
  * @param unitID UnitID
  * @param weaponNum integer
  * @param posX number
  * @param posY number
  * @param posZ number
- * @return boolean canTarget
- */
-/*** Synced options-table extension: pass {avoidFlags=mask} after the target
- * arguments to replace avoidance flags for this query only. Returns the native
- * boolean, first failure reason and visible blocker type/ID. Without options,
- * legacy argument handling and the single boolean return are unchanged.
+ * @param options WeaponTargetQuery? Synced Lua only
+ * @return boolean? canTarget
+ * @return string? reason With options: first failed check
+ * @return string? blockerType With options: unit or feature, when visible to the caller
+ * @return integer? blockerID
  */
 int LuaSyncedRead::GetUnitWeaponTryTarget(lua_State* L)
 {
@@ -5516,6 +5528,22 @@ int LuaSyncedRead::GetUnitWeaponTryTarget(lua_State* L)
 		return luaL_error(L, "invalid target position");
 
 	SWeaponTarget target = enemy != nullptr ? SWeaponTarget(enemy, true) : SWeaponTarget(pos, true);
+	const auto ReadBool = [L, optionsIndex](const char* key, bool fallback) {
+		lua_getfield(L, optionsIndex, key);
+		if (!lua_isnil(L, -1))
+			luaL_checktype(L, -1, LUA_TBOOLEAN);
+		const bool value = luaL_optboolean(L, -1, fallback);
+		lua_pop(L, 1);
+		return value;
+	};
+	target.isUserTarget = ReadBool("userTarget", true);
+	target.isManualFire = ReadBool("manualFire", false);
+	lua_getfield(L, optionsIndex, "orientation");
+	const std::string orientation = luaL_optstring(L, -1, "current");
+	lua_pop(L, 1);
+	if (orientation != "current" && orientation != "rotate" && orientation != "heading")
+		return luaL_error(L, "orientation must be current, rotate or heading");
+
 	int avoidFlags = -1;
 	lua_getfield(L, optionsIndex, "avoidFlags");
 	if (!lua_isnil(L, -1)) {
@@ -5526,7 +5554,19 @@ int LuaSyncedRead::GetUnitWeaponTryTarget(lua_State* L)
 	}
 	lua_pop(L, 1);
 
-	const TargetCheckResult result = weapon->TryTarget(target, avoidFlags);
+	TargetCheckResult result = TargetCheckResult::NotChecked;
+	if (orientation == "current") {
+		result = weapon->TryTarget(target, avoidFlags);
+	} else if (orientation == "heading") {
+		const float3 targetPos = enemy != nullptr ? float3(enemy->midPos) : pos;
+		const float3 origin = enemy != nullptr ? float3(unit->midPos) : unit->pos;
+		const short heading = ::GetHeadingFromVector(targetPos.x - origin.x, targetPos.z - origin.z);
+		result = weapon->TryTargetHeading(heading, target, avoidFlags);
+	} else {
+		result = enemy != nullptr
+			? weapon->TryTargetRotate(enemy, target.isUserTarget, target.isManualFire, avoidFlags)
+			: weapon->TryTargetRotate(pos, target.isUserTarget, target.isManualFire, avoidFlags);
+	}
 	lua_pushboolean(L, result == TargetCheckResult::Clear);
 	lua_pushstring(L, TargetCheckResultName(result));
 	const bool visible =
