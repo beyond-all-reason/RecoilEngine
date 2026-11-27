@@ -499,18 +499,21 @@ bool LuaUtils::CheckTableForNaNs(lua_State* L, int table, const std::string& nam
 // copied from lua/src/lauxlib.cpp:luaL_checkudata()
 void* LuaUtils::GetUserData(lua_State* L, int index, const string& type)
 {
-	const char* tname = type.c_str();
 	void *p = lua_touserdata(L, index);
-	if (p != nullptr) {                               // value is a userdata?
-		if (lua_getmetatable(L, index)) {            // does it have a metatable?
-			lua_getfield(L, LUA_REGISTRYINDEX, tname); // get correct metatable
-			const bool isType = lua_rawequal(L, -1, -2); // the correct mt?
-			lua_pop(L, 2);                             // remove both metatables
-			if (isType)
-				return p;
-		}
-	}
-	return nullptr;
+	if (p == nullptr)
+		return nullptr;
+
+	if (!lua_getmetatable(L, index))
+		return nullptr;
+
+	lua_getfield(L, LUA_REGISTRYINDEX, type.c_str());
+	// -1 is the correct metatable for the type, -2 is our userdata's
+	const bool isCorrectMT = lua_rawequal(L, -1, -2);
+	lua_pop(L, 2);
+	if (!isCorrectMT)
+		return nullptr;
+
+	return p;
 }
 
 
