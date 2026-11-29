@@ -168,7 +168,7 @@ void CFeatureDrawerLegacy::DrawFeatureTrans(const CFeature* feature, unsigned in
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	glPushMatrix();
-	glMultMatrixf(feature->GetTransformMatrixRef());
+	glMultMatrixf(feature->GetDrawTransformMatrix(globalRendering->timeOffset));
 
 	DrawFeatureNoTrans(feature, preList, postList, lodCall, noLuaCall);
 

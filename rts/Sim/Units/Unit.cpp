@@ -1479,6 +1479,16 @@ CMatrix44f CUnit::GetTransformMatrix(bool synced, bool fullread) const
 	return (ComposeMatrix(interPos));
 }
 
+CMatrix44f CUnit::GetDrawTransformMatrix(float t) const
+{
+	Transform tra = GetDrawTransform(t);
+
+	if (!gu->spectatingFullView)
+		tra.t += GetErrorVector(gu->myAllyTeam);
+
+	return tra.ToMatrix();
+}
+
 /******************************************************************************/
 /******************************************************************************/
 

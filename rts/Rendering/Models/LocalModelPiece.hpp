@@ -87,6 +87,8 @@ struct LocalModelPiece
 	const Transform& GetModelSpaceTransformRaw() const { return modelSpaceTra; }
 	const Transform&  GetModelSpaceTransform() const;
 	const CMatrix44f& GetModelSpaceMatrix()    const;
+	// as the GL4 model shader draws it: t = 0 is the previous sim frame, t = 1 the current one
+	CMatrix44f GetDrawModelSpaceMatrix(float t) const;
 
 	const CollisionVolume* GetCollisionVolume() const { return colvol; }
 	      CollisionVolume* GetCollisionVolume()       { return colvol; }
@@ -110,7 +112,7 @@ private:
 	mutable std::array<bool, 3> noInterpolation; // rotate, move, scale
 	mutable bool dirty;
 
-	Transform prevModelSpaceTra;
+	mutable Transform prevModelSpaceTra;
 
 	CollisionVolume* colvol;
 
