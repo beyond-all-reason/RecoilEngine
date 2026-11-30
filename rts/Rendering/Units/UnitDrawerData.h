@@ -4,6 +4,7 @@
 #include <ranges>
 
 #include "System/float3.h"
+#include "Game/Camera.h"
 #include "Rendering/Common/ModelDrawerData.h"
 #include "Rendering/UnitDefImage.h"
 #include "Game/GlobalUnsynced.h"
@@ -129,10 +130,8 @@ public:
 	}
 
 	// IconsAsUI
-	// furthest camera-to-ground distance Update() measures
-	static constexpr float iconZoomDistMax = 150000.0f;
 	// fade checks compare iconZoomDist / (0.75 * iconSize + 0.25), so no fade distance above this can take effect
-	static constexpr float iconFadeDistMax = iconZoomDistMax / 0.25f;
+	static constexpr float iconFadeDistMax = CCamera::maxGroundDistance / 0.25f;
 
 	float GetUnitIconScaleUI() const { return iconScale; }
 	float GetUnitIconFadeStart() const { return iconFadeStart; }

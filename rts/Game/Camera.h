@@ -76,6 +76,9 @@ public:
 		MOVE_STATE_RTT = 10,  // rotate
 	};
 
+	// furthest the camera looks along its direction for the ground
+	static constexpr float maxGroundDistance = 150000.0f;
+
 	struct Frustum {
 	public:
 		bool IntersectSphere(float3 p, float radius, uint8_t testMask) const;
