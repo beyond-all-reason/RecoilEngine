@@ -28,7 +28,7 @@ public:
 
 	bool IsValid(bool ms) const;
 
-	void MakeDepthBufferCopy() const;
+	void MakeDepthBufferCopy();
 	uint32_t GetDepthBufferTexture(bool ms) const { return depthTextures[ms]; }
 private:
 	// to be accessed with ScopedDepthBufferCopy
@@ -42,6 +42,7 @@ private:
 		CreateTextureAndFBO(ms);
 	}
 
+	int32_t depthFormat;
 	std::array<uint32_t, 2> consumersCount = {};
 	std::array<uint32_t, 2> depthTextures = {};
 	std::array<std::unique_ptr<FBO>, 2> depthFBOs = {};
