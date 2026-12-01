@@ -1864,7 +1864,7 @@ void CGame::SimFrame() {
 	FrameMarkEnd(tracingSimFrameName);
 
 	#ifdef HEADLESS
-	{
+	if (gameServer == nullptr || !gameServer->IsFreeRunning()) {
 		const float msecMaxSimFrameTime = 1000.0f / (GAME_SPEED * gs->wantedSpeedFactor);
 		const float msecDifSimFrameTime = (lastSimFrameTime - lastFrameTime).toMilliSecsf();
 		// multiply by 0.5 to give unsynced code some execution time (50% of our sleep-budget)
