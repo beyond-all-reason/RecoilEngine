@@ -38,6 +38,7 @@ CR_BIND_DERIVED_POOL(CFeature, CSolidObject, , featureMemPool.allocMem, featureM
 CR_REG_METADATA(CFeature, (
 	CR_MEMBER(isRepairingBeforeResurrect),
 	CR_MEMBER(inUpdateQue),
+	CR_MEMBER(inPrevFrameQue),
 	CR_MEMBER(deleteMe),
 	CR_MEMBER(alphaFade),
 
@@ -522,12 +523,22 @@ void CFeature::ForcedSpin(const float3& newFrontDir, const float3& newRightDir)
 	UpdateTransform(pos, true);
 }
 
+void CFeature::SetTransform(const CMatrix44f& m, bool synced)
+{
+	transMatrix[synced] = m;
+
+	if (synced)
+		featureHandler.QueuePrevFrameTransformUpdate(this);
+}
+
 void CFeature::UpdateTransform(const float3& p, bool synced)
 {
 	transMatrix[synced] = std::move(ComposeMatrix(p));
 
-	if (synced)
+	if (synced) {
 		CondUpdatePrevTransform();
+		featureHandler.QueuePrevFrameTransformUpdate(this);
+	}
 }
 
 void CFeature::UpdateTransformAndPhysState()

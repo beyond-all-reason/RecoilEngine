@@ -24,7 +24,8 @@ CR_REG_METADATA(CFeatureHandler, (
 	CR_MEMBER(deletedFeatureIDs),
 	CR_MEMBER(activeFeatureIDs),
 	CR_MEMBER(features),
-	CR_MEMBER(updateFeatures)
+	CR_MEMBER(updateFeatures),
+	CR_MEMBER(prevFrameUpdateFeatures)
 ))
 
 /******************************************************************************/
@@ -58,6 +59,7 @@ void CFeatureHandler::Kill() {
 	deletedFeatureIDs.clear();
 	features.clear();
 	updateFeatures.clear();
+	prevFrameUpdateFeatures.clear();
 }
 
 
@@ -187,9 +189,23 @@ void CFeatureHandler::UpdatePreFrame()
 {
 	SCOPED_TIMER("Sim::Features::UpdatePreFrame");
 
-	for (auto fid : activeFeatureIDs) {
-		features[fid]->UpdatePrevFrameTransform();
+	// a feature that has not moved since its last update already holds
+	// the right previous-frame transform, and most features never move
+	for (CFeature* feature : prevFrameUpdateFeatures) {
+		feature->UpdatePrevFrameTransform();
+		feature->inPrevFrameQue = false;
 	}
+
+	prevFrameUpdateFeatures.clear();
+}
+
+void CFeatureHandler::QueuePrevFrameTransformUpdate(CFeature* feature)
+{
+	if (feature->inPrevFrameQue)
+		return;
+
+	feature->inPrevFrameQue = true;
+	prevFrameUpdateFeatures.push_back(feature);
 }
 
 void CFeatureHandler::Update()
@@ -243,6 +259,9 @@ bool CFeatureHandler::UpdateFeature(CFeature* feature)
 		activeFeatureIDs.erase(feature->id);
 
 		features[feature->id] = nullptr;
+
+		if (feature->inPrevFrameQue)
+			spring::VectorErase(prevFrameUpdateFeatures, feature);
 
 		// ID must match parameter for object commands, just use this
 		CSolidObject::SetDeletingRefID(feature->GetBlockingMapID());
