@@ -19,14 +19,17 @@ for name, target in [('maps', a.assets / 'maps')]:
         dst.symlink_to(target.resolve(), target_is_directory=True)
 game = a.output / 'games' / 'attack-movement.sdd'
 game.mkdir(parents=True, exist_ok=True)
-# Directory archives do not recurse into symlinked subdirectories. Use actual
-# directories and hardlinked files, retaining an independent modinfo below.
-for dst in game.iterdir():
-    if dst.is_symlink():
-        dst.unlink()
-shutil.copytree(a.bar, game, dirs_exist_ok=True, copy_function=lambda src, dst: os.link(src, dst) if not pathlib.Path(dst).exists() else dst, ignore=shutil.ignore_patterns('.git', 'modinfo.lua'))
+# Directory archives need real directories. Link individual read-only assets so
+# overlays also work when the checkout and write directory use different disks.
+def link_asset(src, dst):
+    if not os.path.lexists(dst):
+        os.symlink(pathlib.Path(src).resolve(), dst)
+
+shutil.copytree(a.bar, game, dirs_exist_ok=True, copy_function=link_asset,
+                ignore=shutil.ignore_patterns('.git', 'modinfo.lua'))
+
 (game / 'modinfo.lua').write_text((a.bar / 'modinfo.lua').read_text().replace('$VERSION', 'attack-movement'))
-# Replace, rather than overwrite, the hardlink to preserve the source checkout.
+# Replace, rather than overwrite, the link to preserve the source checkout.
 ui = game / 'luaui.lua'
 ui.unlink(missing_ok=True)
 ui.write_text('-- UI disabled for isolated simulation validation.\n')
