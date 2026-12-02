@@ -38,7 +38,7 @@ CR_BIND_DERIVED_POOL(CFeature, CSolidObject, , featureMemPool.allocMem, featureM
 CR_REG_METADATA(CFeature, (
 	CR_MEMBER(isRepairingBeforeResurrect),
 	CR_MEMBER(inUpdateQue),
-	CR_MEMBER(inPrevFrameQue),
+	CR_IGNORED(inPrevFrameQue),
 	CR_MEMBER(deleteMe),
 	CR_MEMBER(alphaFade),
 
@@ -107,6 +107,9 @@ void CFeature::PostLoad()
 	RECOIL_DETAILED_TRACY_ZONE;
 	eventHandler.RenderFeaturePreCreated(this);
 	eventHandler.RenderFeatureCreated(this);
+
+	// the queue is not saved, so refresh every loaded feature once
+	featureHandler.QueuePrevFrameTransformUpdate(this);
 }
 
 

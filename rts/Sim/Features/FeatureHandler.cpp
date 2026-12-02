@@ -25,7 +25,7 @@ CR_REG_METADATA(CFeatureHandler, (
 	CR_MEMBER(activeFeatureIDs),
 	CR_MEMBER(features),
 	CR_MEMBER(updateFeatures),
-	CR_MEMBER(prevFrameUpdateFeatures)
+	CR_IGNORED(prevFrameUpdateFeatures)
 ))
 
 /******************************************************************************/
