@@ -591,6 +591,10 @@ void CBuilderCAI::FinishCommand()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	buildRetries = 0;
+	// Stop work on the old target before FinishCommand can start the next order.
+	if (ownerBuilder->curReclaim != nullptr || ownerBuilder->curResurrect != nullptr)
+		ownerBuilder->StopBuild();
+
 	CMobileCAI::FinishCommand();
 }
 
