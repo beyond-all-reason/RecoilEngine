@@ -510,20 +510,27 @@ void CPreGame::StartServerForDemo(const std::string& demoName)
 				section.second->AddPair("isfromdemo", 1);
 			}
 		}
-
-		// is this needed?
-		TdfParser::TdfSection* modopts = tgame->construct_subsection("MODOPTIONS");
-		modopts->remove("maxspeed", false);
-		modopts->remove("minspeed", false);
 	}
 
 	script.print(moddedDemoScript);
 	gameData->SetSetupText(moddedDemoScript.str());
 
+	std::ostringstream serverDemoScript;
+
+	{
+		// the server's copy drops the game's speed limits so the demo can be watched at any speed;
+		// clients keep them, because synced Lua can read them as modoptions
+		TdfParser::TdfSection* modopts = tgame->construct_subsection("MODOPTIONS");
+		modopts->remove("maxspeed", false);
+		modopts->remove("minspeed", false);
+	}
+
+	script.print(serverDemoScript);
+
 	// create the server-private demo GameSetup containing the additional player
 	std::shared_ptr<CGameSetup> demoGameSetup(new CGameSetup());
 
-	if (!demoGameSetup->Init(moddedDemoScript.str()))
+	if (!demoGameSetup->Init(serverDemoScript.str()))
 		throw content_error("Demo contains incorrect script");
 
 	LOG("[PreGame::%s] starting GameServer", __func__);
