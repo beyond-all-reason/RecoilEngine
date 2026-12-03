@@ -820,6 +820,9 @@ void CBuilderCAI::ExecuteRepair(Command& c)
 			if (MoveInBuildRange(unit))
 				ownerBuilder->SetRepairTarget(unit);
 		} else {
+			if (ownerBuilder->curBuild == unit)
+				ownerBuilder->StopBuild();
+
 			StopMoveAndFinishCommand();
 		}
 	} else if (c.GetNumParams() == 4) {
