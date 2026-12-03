@@ -213,6 +213,37 @@ CBuilderCAI::CBuilderCAI(CUnit* owner):
 	unitHandler.AddBuilderCAI(this);
 }
 
+
+bool CBuilderCAI::HasCurrentBuild() const
+{
+	return (ownerBuilder != nullptr && ownerBuilder->curBuild != nullptr);
+}
+
+bool CBuilderCAI::GetCurrentBuildCommandTag(unsigned int& commandTag) const
+{
+	if (!HasCurrentBuild())
+		return false;
+
+	const CUnit* currentBuild = ownerBuilder->curBuild;
+
+	for (const Command& queuedCommand: commandQue) {
+		BuildInfo queuedBuild;
+		if (!queuedBuild.Parse(queuedCommand))
+			continue;
+		if (queuedBuild.def != currentBuild->unitDef)
+			continue;
+		if (queuedBuild.buildFacing != currentBuild->buildFacing)
+			continue;
+		if (CSolidObject::GetMapPosStatic(queuedBuild.pos, queuedBuild.GetXSize(), queuedBuild.GetZSize()) != currentBuild->mapPos)
+			continue;
+
+		commandTag = queuedCommand.GetTag();
+		return true;
+	}
+
+	return false;
+}
+
 CBuilderCAI::~CBuilderCAI()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -919,7 +950,8 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 		if (pushRepairCommand) {
 			StopSlowGuard();
 
-			Command nc(CMD_REPAIR, c.GetOpts(), b->curBuild->id);
+			// Guard-generated repairs must not be copied into a repeating queue.
+			Command nc(CMD_REPAIR, c.GetOpts() | INTERNAL_ORDER, b->curBuild->id);
 
 			commandQue.push_front(nc);
 			inCommand = CMD_STOP;
@@ -938,7 +970,7 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 		if (pushRepairCommand) {
 			StopSlowGuard();
 
-			commandQue.push_front(Command(CMD_REPAIR, c.GetOpts(), fac->curBuild->id));
+			commandQue.push_front(Command(CMD_REPAIR, c.GetOpts() | INTERNAL_ORDER, fac->curBuild->id));
 			inCommand = CMD_STOP;
 			// SlowUpdate();
 			return;
@@ -1750,4 +1782,3 @@ void CBuilderCAI::BuggerOff(const float3& pos, float radius) {
 
 	CMobileCAI::BuggerOff(pos, radius);
 }
-

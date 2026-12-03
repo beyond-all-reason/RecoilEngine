@@ -37,6 +37,7 @@
 #include "Game/UI/KeyBindings.h"
 #include "Game/UI/MiniMap.h"
 #include "Game/UI/MouseHandler.h"
+#include "System/Input/PointerWarp.h"
 #include "Game/UI/Groups/Group.h"
 #include "Game/UI/Groups/GroupHandler.h"
 #include "Map/MapInfo.h"
@@ -108,6 +109,7 @@
 #include <SDL_keyboard.h>
 #include <SDL_clipboard.h>
 #include <SDL_mouse.h>
+#include <SDL_video.h>
 
 // MinGW defines this for a WINAPI function
 #undef SendMessage
@@ -142,6 +144,7 @@ bool LuaUnsyncedCtrl::PushEntries(lua_State* L)
 
 	REGISTER_LUA_CFUNC(LoadSoundDef);
 	REGISTER_LUA_CFUNC(PlaySoundFile);
+	REGISTER_LUA_CFUNC(StopSoundByFilename);
 	REGISTER_LUA_CFUNC(PlaySoundStream);
 	REGISTER_LUA_CFUNC(StopSoundStream);
 	REGISTER_LUA_CFUNC(PauseSoundStream);
@@ -347,6 +350,8 @@ bool LuaUnsyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(RequestStartPosition);
 
 	REGISTER_LUA_CFUNC(Yield);
+
+	REGISTER_LUA_CFUNC(UnbindAll);
 
 	return true;
 }
@@ -671,13 +676,18 @@ int LuaUnsyncedCtrl::SendMessage(lua_State* L)
 }
 
 
-/*** @function Spring.SendMessageToSpectators
- * @param message string ``"`<PLAYER#>`"`` where `#` is a player ID.
+/***
+ * Send a message to spectators.
+ *
+ * If `message` contains ``"`<PLAYER#>`"`` (where `#` is a player ID) it will be
+ * replaced with the player's name. e.g.
  * 
- * This will be replaced with the player's name. e.g.
  * ```lua
- * Spring.SendMessage("`<PLAYER1>` did something") -- "ProRusher did something"
+ * Spring.SendMessageToSpectators("`<PLAYER1>` did something") -- "ProRusher did something"
  * ```
+ *
+ * @function Spring.SendMessageToSpectators
+ * @param message string Message to send.
  * 
  * @return nil
  */
@@ -783,18 +793,33 @@ int LuaUnsyncedCtrl::LoadSoundDef(lua_State* L)
 
 /***
  * @alias SoundChannel
- * | "general" # 0
- * | "battle" # Same as `"sfx" | 1`
- * | "sfx" # Same as `"battle" | 1`
- * | "unitreply" # Same as `"voice" | 2`
- * | "voice" # Same as `"unitreply" | 2`
- * | "userinterface" # Same as "ui" | 3`
- * | "ui" # Same as "userinterface" | 3`
- * | 0 # General
- * | 1 # SFX
- * | 2 # Voice
- * | 3 # User interface
+ * | "general"
+ * | "battle" # Same as `"sfx"`
+ * | "sfx" # Same as `"battle"`
+ * | "unitreply" # Same as `"voice"`
+ * | "voice" # Same as `"unitreply"`
+ * | "userinterface" # Same as `"ui"`
+ * | "ui" # Same as `"userinterface"`
  */
+
+/// nullptr for anything that is not a SoundChannel
+static IAudioChannel* ParseSoundChannel(lua_State* L, int index)
+{
+	if (lua_israwstring(L, index)) {
+		switch (hashStringLower(lua_tostring(L, index))) {
+			case hashStringLower("general"      ): return Channels::General;
+			case hashStringLower("battle"       ):
+			case hashStringLower("sfx"          ): return Channels::Battle;
+			case hashStringLower("unitreply"    ):
+			case hashStringLower("voice"        ): return Channels::UnitReply;
+			case hashStringLower("userinterface"):
+			case hashStringLower("ui"           ): return Channels::UserInterface;
+			default: break;
+		}
+	}
+
+	return nullptr;
+}
 
 /*** @function Spring.PlaySoundFile
  * @param soundfile string
@@ -836,38 +861,10 @@ int LuaUnsyncedCtrl::PlaySoundFile(lua_State* L)
 	}
 
 	// last argument (with and without pos/speed arguments) is the optional channel
-	IAudioChannel* channel = Channels::General;
+	IAudioChannel* channel = ParseSoundChannel(L, index);
 
-	if (args >= index) {
-		if (lua_isstring(L, index)) {
-			switch (hashStringLower(lua_tostring(L, index))) {
-				case hashStringLower("battle"):
-				case hashStringLower("sfx"   ): {
-					channel = Channels::Battle;
-				} break;
-
-				case hashStringLower("unitreply"):
-				case hashStringLower("voice"    ): {
-					channel = Channels::UnitReply;
-				} break;
-
-				case hashStringLower("userinterface"):
-				case hashStringLower("ui"           ): {
-					channel = Channels::UserInterface;
-				} break;
-
-				default: {
-				} break;
-			}
-		} else if (lua_isnumber(L, index)) {
-			switch (lua_toint(L, index)) {
-				case  1: { channel = Channels::Battle       ; } break;
-				case  2: { channel = Channels::UnitReply    ; } break;
-				case  3: { channel = Channels::UserInterface; } break;
-				default: {                                    } break;
-			}
-		}
-	}
+	if (channel == nullptr)
+		channel = Channels::General;
 
 	if (index < 6) {
 		channel->PlaySample(soundID, volume);
@@ -883,6 +880,27 @@ int LuaUnsyncedCtrl::PlaySoundFile(lua_State* L)
 	}
 
 	lua_pushboolean(L, !CLuaHandle::GetHandleSynced(L));
+	return 1;
+}
+
+
+/*** Stops every playing instance of a sound started with `Spring.PlaySoundFile`.
+ *
+ * @function Spring.StopSoundByFilename
+ * @param soundfile string the name passed to `Spring.PlaySoundFile`
+ * @param channel SoundChannel? (Default: all channels)
+ * @return boolean stopped (always false in synced)
+ */
+int LuaUnsyncedCtrl::StopSoundByFilename(lua_State* L)
+{
+	const IAudioChannel* channel = ParseSoundChannel(L, 2);
+
+	if (channel == nullptr && !lua_isnoneornil(L, 2))
+		luaL_error(L, "[%s] unknown sound channel", __func__);
+
+	const bool stopped = sound->StopSoundItem(luaL_checksstring(L, 1), channel);
+
+	lua_pushboolean(L, stopped && !CLuaHandle::GetHandleSynced(L));
 	return 1;
 }
 
@@ -1273,23 +1291,21 @@ int LuaUnsyncedCtrl::SetCameraOffset(lua_State* L)
 
 /*** Set camera state.
  *
+ * `transitionTimeFactor` defaults to "CamTimeFactor" springsetting unless set
+ * previously.
+ *
+ * `transitionTimeExponent` defaults to "CamTimeExponent" springsetting unless
+ * set previously.
+ *
  * @function Spring.SetCameraState
  *
  * @param cameraState CameraState The fields must be consistent with the name/mode and current/new camera mode.
  * 
  * @param transitionTime number? (Default: `0`) in nanoseconds
  *
- * @param transitionTimeFactor number?
- * Multiplicative factor applied to this and all subsequent transition times for
- * this camera mode.
+ * @param transitionTimeFactor number? Multiplicative factor applied to this and all subsequent transition times for this camera mode.
  *
- * Defaults to "CamTimeFactor" springsetting unless set previously.
- *
- * @param transitionTimeExponent number?
- * Tween factor applied to this and all subsequent transitions for this camera
- * mode.
- *
- * Defaults to "CamTimeExponent" springsetting unless set previously.
+ * @param transitionTimeExponent number? Tween factor applied to this and all subsequent transitions for this camera mode.
  *
  * @return boolean set `true` when applied without errors, otherwise `false`.
  */
@@ -1638,16 +1654,12 @@ int LuaUnsyncedCtrl::SelectUnitMap(lua_State* L)
  * @field specularColor { red: number, green: number, blue: number }
  * @field intensityWeight { ambientWeight: number, diffuseWeight: number, specularWeight: number }
  *
- * @field ambientDecayRate { ambientRedDecay: number, ambientGreenDecay: number, ambientBlueDecay: number }
- * Per-frame decay of `ambientColor` (spread over TTL frames)
+ * @field ambientDecayRate { ambientRedDecay: number, ambientGreenDecay: number, ambientBlueDecay: number } Per-frame decay of `ambientColor` (spread over TTL frames).
  *
- * @field diffuseDecayRate { diffuseRedDecay: number, diffuseGreenDecay: number, diffuseBlueDecay: number }
- * Per-frame decay of `diffuseColor` (spread over TTL frames)
+ * @field diffuseDecayRate { diffuseRedDecay: number, diffuseGreenDecay: number, diffuseBlueDecay: number } Per-frame decay of `diffuseColor` (spread over TTL frames).
  *
- * @field specularDecayRate { specularRedDecay: number, specularGreenDecay: number, specularBlueDecay: number }
- * Per-frame decay of `specularColor` (spread over TTL frames)
- * @field decayFunctionType { ambientDecayType: number, diffuseDecayType: number, specularDecayType: number }
- * If value is `0.0` then the `*DecayRate` values will be interpreted as linear, otherwise exponential.
+ * @field specularDecayRate { specularRedDecay: number, specularGreenDecay: number, specularBlueDecay: number } Per-frame decay of `specularColor` (spread over TTL frames).
+ * @field decayFunctionType { ambientDecayType: number, diffuseDecayType: number, specularDecayType: number } If value is `0.0` then the `*DecayRate` values will be interpreted as linear, otherwise exponential.
  *
  * @field radius number
  * @field fov number
@@ -2005,6 +2017,7 @@ int LuaUnsyncedCtrl::SetModelLightTrackingState(lua_State* L)
  *
  * @param standardShaderID integer
  * @param deferredShaderID integer
+ * @param combinedShader boolean? (Default: `false`) Declares that the deferred program also writes the lit forward color to fragment output 5, with non-zero alpha where ground is opaque (the composite skips zero-alpha pixels). With `AllowCombinedMapRendering` the ground is then rasterized only once (no forward pass, `DrawGroundPreForward` is not called, and on void maps the alpha test reads output 0's alpha); otherwise the flag is ignored and both programs run as before.
  * @return nil
  */
 int LuaUnsyncedCtrl::SetMapShader(lua_State* L)
@@ -2020,6 +2033,8 @@ int LuaUnsyncedCtrl::SetMapShader(lua_State* L)
 	for (unsigned int i = 0; i < 2; i++) {
 		luaMapShaderData.shaderIDs[i] = shaders.GetProgramName(lua_tonumber(L, i + 1));
 	}
+
+	luaMapShaderData.combinedShader = luaL_optboolean(L, 3, false);
 
 	groundDrawer->SetLuaShader(&luaMapShaderData);
 	return 0;
@@ -3070,12 +3085,15 @@ int LuaUnsyncedCtrl::SetFeaturePaletteIndex(lua_State* L)
 
 /*** Changes/creates the cursor of a single CursorCmd.
  *
+ * `iconFileName` is not the full filename, instead it is like this:
+ *
+ *     Wanted filename: Anims/cursorattack_0.bmp
+ *     => iconFileName: cursorattack
+ *
  * @function Spring.AssignMouseCursor
  *
  * @param cmdName string
- * @param iconFileName string not the full filename, instead it is like this:
- *     Wanted filename: Anims/cursorattack_0.bmp
- *     => iconFileName: cursorattack
+ * @param iconFileName string The cursor name, without path, frame number or extension.
  * @param overwrite boolean? (Default: `true`)
  * @param hotSpotTopLeft boolean? (Default: `false`)
  * @return boolean? assigned
@@ -3167,7 +3185,12 @@ int LuaUnsyncedCtrl::SetCustomCommandDrawData(lua_State* L)
 ******************************************************************************/
 
 
-/*** @function Spring.WarpMouse
+/***
+ *
+ * Does not move the system pointer while the window has no focus and the pointer is
+ * not over it (the player is in another window); the engine still uses the new position.
+ *
+ * @function Spring.WarpMouse
  * @param x integer
  * @param y integer
  * @return nil
@@ -3176,7 +3199,10 @@ int LuaUnsyncedCtrl::WarpMouse(lua_State* L)
 {
 	const int x = luaL_checkint(L, 1);
 	const int y = globalRendering->viewSizeY - luaL_checkint(L, 2) - 1;
-	mouse->WarpMouse(x, y);
+	// SDL's mouse focus is the window under the pointer, null until the pointer first enters
+	SDL_Window* window = globalRendering->GetWindow();
+	const bool windowFocused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+	mouse->WarpMouse(x, y, PointerWarp::MovesSystemPointer(windowFocused, SDL_GetMouseFocus() == window));
 	return 0;
 }
 
@@ -3285,6 +3311,19 @@ int LuaUnsyncedCtrl::SetNanoProjectileParams(lua_State* L)
 
 
 static constexpr const char* ConfigReadOnlyAdjectives[] = { "read-only", "deprecated" };
+
+
+/***
+ * Completely unbinds all key bindings without setting fallback bootstrap keys.
+ *
+ * @function Spring.UnbindAll
+ * @return nil
+ */
+int LuaUnsyncedCtrl::UnbindAll(lua_State* L)
+{
+	keyBindings.Clear();
+	return 0;
+}
 
 /***
  *
@@ -3615,9 +3654,7 @@ int LuaUnsyncedCtrl::GiveOrderToUnitMap(lua_State* L)
 		return 1;
 	}
 
-	selectedUnitsHandler.SendCommandsToUnits(unitIDs, {LuaUtils::ParseCommand(L, __func__, 2)});
-
-	lua_pushboolean(L, true);
+	lua_pushboolean(L, selectedUnitsHandler.SendCommandsToUnits(unitIDs, {LuaUtils::ParseCommand(L, __func__, 2)}));
 	return 1;
 }
 
@@ -3649,9 +3686,7 @@ int LuaUnsyncedCtrl::GiveOrderToUnitArray(lua_State* L)
 		return 1;
 	}
 
-	selectedUnitsHandler.SendCommandsToUnits(unitIDs, {LuaUtils::ParseCommand(L, __func__, 2)});
-
-	lua_pushboolean(L, true);
+	lua_pushboolean(L, selectedUnitsHandler.SendCommandsToUnits(unitIDs, {LuaUtils::ParseCommand(L, __func__, 2)}));
 	return 1;
 }
 
@@ -3683,8 +3718,7 @@ int LuaUnsyncedCtrl::GiveOrderArrayToUnit(lua_State* L)
 		return 1;
 	}
 
-	selectedUnitsHandler.SendCommandsToUnits(unitIDs, commands);
-	lua_pushboolean(L, true);
+	lua_pushboolean(L, selectedUnitsHandler.SendCommandsToUnits(unitIDs, commands));
 	return 1;
 }
 
@@ -3716,23 +3750,23 @@ int LuaUnsyncedCtrl::GiveOrderArrayToUnitMap(lua_State* L)
 		return 1;
 	}
 
-	selectedUnitsHandler.SendCommandsToUnits(unitIDs, commands);
-
-	lua_pushboolean(L, true);
+	lua_pushboolean(L, selectedUnitsHandler.SendCommandsToUnits(unitIDs, commands));
 	return 1;
 }
 
 
 /***
- * @function Spring.GiveOrderArrayToUnitArray
- * @param unitIDs UnitID[] Array of unit IDs.
- * @param commands CreateCommand[]
- * @param pairwise boolean? (Default: `false`) When `false`, assign all commands to each unit.
+ * When `pairwise` is `false`, assign all commands to each unit.
  *
  * When `true`, assign commands according to index between units and cmds arrays.
  *
  * If `len(unitArray) < len(cmdArray)` only the first `len(unitArray)` commands
  * will be assigned, and vice-versa.
+ *
+ * @function Spring.GiveOrderArrayToUnitArray
+ * @param unitIDs UnitID[] Array of unit IDs.
+ * @param commands CreateCommand[]
+ * @param pairwise boolean? (Default: `false`) When `true`, assign commands to units by index.
  *
  * @return boolean ordersGiven `true` if any orders were sent, otherwise `false`.
  */
@@ -3758,9 +3792,7 @@ int LuaUnsyncedCtrl::GiveOrderArrayToUnitArray(lua_State* L)
 		return 1;
 	}
 
-	selectedUnitsHandler.SendCommandsToUnits(unitIDs, commands, (args >= 3 && lua_toboolean(L, 3)));
-
-	lua_pushboolean(L, true);
+	lua_pushboolean(L, selectedUnitsHandler.SendCommandsToUnits(unitIDs, commands, (args >= 3 && lua_toboolean(L, 3))));
 	return 1;
 }
 
@@ -4210,11 +4242,9 @@ int LuaUnsyncedCtrl::SetSunDirection(lua_State* L)
 }
 
 /***
+ * The parameter table for sun lighting.
+ *
  * @class SunLightingParams
- *
- * The parameter table for sun lighting
- * @see Spring.SetSunLighting
- *
  * @field specularExponent number?
  * @field groundShadowDensity number?
  * @field modelShadowDensity number?
@@ -4227,6 +4257,8 @@ int LuaUnsyncedCtrl::SetSunDirection(lua_State* L)
  * @field modelDiffuseColor rgba?
  * @field unitSpecularColor rgba?
  * @field modelSpecularColor rgba?
+ *
+ * @see Spring.SetSunLighting
  */
 
 /***
@@ -5414,6 +5446,8 @@ int LuaUnsyncedCtrl::SetWindowGeometry(lua_State* L)
 
 /***
  *
+ * Does nothing and returns false when the engine was started with `--background-window`.
+ *
  * @function Spring.SetWindowMinimized
  * @return boolean minimized
  */
@@ -5424,6 +5458,8 @@ int LuaUnsyncedCtrl::SetWindowMinimized(lua_State* L)
 }
 
 /***
+ *
+ * Does nothing and returns false when the engine was started with `--background-window`.
  *
  * @function Spring.SetWindowMaximized
  * @return boolean maximized
@@ -5519,14 +5555,14 @@ int LuaUnsyncedCtrl::SetWMIcon(lua_State* L)
 
 /*** Set the window title for the process
  *
- * @function Spring.SetWMCaption
- *
- * @param title string (Default: `"Spring <version>"`)
- * @param titleShort string? (Default: `"Spring <version>"`) displayed in the OS task-bar .
- *
  * > [!NOTE]
  * > shortTitle is only ever possibly used under X11 (Linux & OS X), but not
  * > with QT (KDE) and never under Windows.
+ *
+ * @function Spring.SetWMCaption
+ *
+ * @param title string (Default: `"Spring <version>"`)
+ * @param titleShort string? (Default: `"Spring <version>"`) Displayed in the OS task-bar.
  *
  * @return nil
  */
@@ -5600,3 +5636,4 @@ int LuaUnsyncedCtrl::Yield(lua_State* L)
 	lua_pushboolean(L, true); //hint Lua should keep calling Yield
 	return 1;
 }
+
