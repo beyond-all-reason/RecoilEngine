@@ -70,11 +70,29 @@ namespace Rml::SolLua
 
 	SolLuaPlugin* SolLuaPlugin::ForState(lua_State* L)
 	{
+		if (L == nullptr)
+			return nullptr;
+		// coroutines share the registry of the Lua state that owns them
 		for (auto* plugin : plugins) {
-			if (plugin->GetLuaState() == L)
+			if (lua_topointer(plugin->GetLuaState(), LUA_REGISTRYINDEX) == lua_topointer(L, LUA_REGISTRYINDEX))
 				return plugin;
 		}
 		return nullptr;
+	}
+
+	SolLuaPlugin* SolLuaPlugin::ForContext(const Context* context)
+	{
+		for (auto* plugin : plugins) {
+			if (plugin->OwnsContext(context))
+				return plugin;
+		}
+		return nullptr;
+	}
+
+	bool SolLuaPlugin::UpdateContext(Context* context)
+	{
+		ScopedActive active(ForContext(context));
+		return context->Update();
 	}
 
 	SolLuaPlugin* SolLuaPlugin::Active()
@@ -141,7 +159,12 @@ namespace Rml::SolLua
 		Rml::String internalName = luaName;
 		if (Rml::GetContext(internalName) != nullptr) {
 			// taken by another Lua state
-			internalName = luaName + "#" + std::to_string(serial);
+			const auto prefix = luaName + "#" + std::to_string(serial);
+			internalName = prefix;
+			unsigned collision = 0;
+			while (Rml::GetContext(internalName) != nullptr) {
+				internalName = prefix + "-" + std::to_string(++collision);
+			}
 		}
 		contextNames[luaName] = internalName;
 		return internalName;
@@ -171,8 +194,11 @@ namespace Rml::SolLua
 	}
 
 	void SolLuaPlugin::RemoveLuaItems(){
-		for(auto d: luaDocuments) {
-			d->Close();
+		// Close() can unload the document and so change the list
+		while (!luaDocuments.empty()) {
+			auto* document = luaDocuments.back();
+			luaDocuments.pop_back();
+			document->Close();
 		}
 		for(auto c: luaContexts) {
 			RmlGui::MarkContextForRemoval(c);

@@ -53,22 +53,22 @@
 
 		 auto loadFontFace1(const Rml::String& file)
 		 {
-			 return Rml::LoadFontFace(file);
+			 return RmlGui::LoadFontFace(file);
 		 }
 
 		 auto loadFontFace2(const Rml::String& file, bool fallback)
 		 {
-			 return Rml::LoadFontFace(file, fallback);
+			 return RmlGui::LoadFontFace(file, fallback);
 		 }
 
 		 auto loadFontFace3(const Rml::String& file, bool fallback, Rml::Style::FontWeight weight)
 		 {
-			 return Rml::LoadFontFace(file, fallback, weight);
+			 return RmlGui::LoadFontFace(file, fallback, weight);
 		 }
 
 		 auto loadFontFace4(const Rml::String& file, bool fallback, Rml::Style::FontWeight weight, int face_index)
 		 {
-			 return Rml::LoadFontFace(file, fallback, weight, face_index);
+			 return RmlGui::LoadFontFace(file, fallback, weight, face_index);
 		 }
 
 		 auto registerEventType4(const Rml::String& type, bool interruptible, bool bubbles, Rml::DefaultActionPhase default_action_phase)

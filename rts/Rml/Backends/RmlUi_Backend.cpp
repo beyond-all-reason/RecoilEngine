@@ -44,6 +44,7 @@
 #include "Rml/RmlInputReceiver.h"
 #include "Rml/SolLua/RmlSolLua.h"
 #include "RmlUi_Backend.h"
+#include "RmlUi_FontCache.h"
 #include "Rml/SVG/SVGPlugin.h"
 
 #ifndef HEADLESS
@@ -119,6 +120,7 @@ public:
 		Rml::SolLua::SolLuaPlugin* plugin;
 	};
 	std::vector<LuaBinding> luaBindings;
+	RmlGui::FontCache fontCache;
 
 	RmlGui::SVG::DynamicSVGPlugin* svgPlugin;
 	Rml::UniquePtr<Rml::ElementInstancerGeneric<RmlGui::ElementLuaTexture>> element_lua_texture_instancer;
@@ -145,10 +147,6 @@ void AddPendingDelete(Rml::ElementPtr element)
 bool RmlGui::Initialize()
 {
 	if (RmlInitialized()) {
-		// e.g. LuaMenu initialized RmlUi and a game is now starting. Replacing `state` while
-		// the library is initialized would leave it holding plugin pointers into the
-		// destroyed state, so keep the running instance.
-		LOG_L(L_INFO, "[RmlGui::%s] RmlUi is already initialized, reusing it", __func__);
 		return true;
 	}
 
@@ -175,7 +173,7 @@ bool RmlGui::Initialize()
 
 	Rml::Initialise();
 
-	Rml::LoadFontFace("fonts/FreeSansBold.otf", true);
+	state->fontCache.Load("fonts/FreeSansBold.otf", true);
 	state->inputCon = input.AddHandler(&RmlGui::ProcessEvent);
 	state->initialized = true;
 
@@ -191,7 +189,7 @@ bool RmlGui::Initialize()
 
 bool RmlGui::InitializeLua(lua_State* lua_state)
 {
-	if (!RmlInitialized() && !RmlGui::Initialize()) {
+	if (!RmlInitialized()) {
 		return false;
 	}
 
@@ -205,7 +203,6 @@ bool RmlGui::InitializeLua(lua_State* lua_state)
 	sol::state_view lua(lua_state);
 	auto* plugin = Rml::SolLua::Initialise(&lua, "rmlDocumentId");
 	plugin->systemInterface = &state->system_interface;
-	state->system_interface.AddTranslationTable(&plugin->translationTable);
 	state->luaBindings.push_back({lua_state, plugin});
 	return true;
 }
@@ -239,10 +236,12 @@ bool RmlGui::RemoveLua(lua_State* lua_state)
 	// Update to allow clean up of removed items.
 	Update();
 
-	state->system_interface.RemoveTranslationTable(&plugin->translationTable);
 	// deletes the plugin
 	Rml::UnregisterPlugin(plugin);
 	state->luaBindings.erase(it);
+
+	// the next binding (e.g. a reloaded LuaUI) must not see this one's style sheets and textures
+	ClearCaches();
 
 	return true;
 }
@@ -271,13 +270,20 @@ void RmlGui::Shutdown()
 	state.reset();
 }
 
-void RmlGui::ShutdownIfUnused()
+bool RmlGui::LoadFontFace(const Rml::String& path, bool fallback, Rml::Style::FontWeight weight, int faceIndex)
 {
-	// e.g. LuaUI is reloading while LuaMenu, which is not, keeps using RmlUi
-	if (!RmlInitialized() || !state->luaBindings.empty()) {
+	return RmlInitialized() && state->fontCache.Load(path, fallback, weight, faceIndex);
+}
+
+void RmlGui::ClearCaches()
+{
+	if (!RmlInitialized()) {
 		return;
 	}
-	Shutdown();
+	Rml::Factory::ClearStyleSheetCache();
+	Rml::Factory::ClearTemplateCache();
+	Rml::ReleaseTextures();
+	ElementLuaTexture::ReloadTextures();
 }
 
 void RmlGui::Reload()
@@ -411,7 +417,7 @@ void RmlGui::Update()
 	}
 
 	for (const auto& context : state->contexts) {
-		context->Update();
+		Rml::SolLua::SolLuaPlugin::UpdateContext(context);
 	}
 
 	// move clicked context to top
@@ -450,6 +456,7 @@ void RmlGui::RenderFrame()
 	RmlGui::BeginFrame();
 	// render back-to-front so that index 0 is atop index 1 and so on
 	for (auto& context: std::ranges::reverse_view(state->contexts)) {
+		Rml::SolLua::SolLuaPlugin::ScopedActive active(Rml::SolLua::SolLuaPlugin::ForContext(context));
 		context->Render();
 	}
 	RmlGui::PresentFrame();
@@ -477,6 +484,7 @@ bool RmlGui::ProcessMouseMove(int x, int y, int dx, int dy, int button)
 	}
 	bool result = false;
 	for (const auto& context : state->contexts) {
+		Rml::SolLua::SolLuaPlugin::ScopedActive active(Rml::SolLua::SolLuaPlugin::ForContext(context));
 		result |= !RmlSDLRecoil::EventMouseMove(context, x, y);
 		if (result) break;
 	}
@@ -495,6 +503,7 @@ bool RmlGui::ProcessMousePress(int x, int y, int button)
 
 	bool result = false;
 	for (const auto& context : state->contexts) {
+		Rml::SolLua::SolLuaPlugin::ScopedActive active(Rml::SolLua::SolLuaPlugin::ForContext(context));
 		bool handled = false;
 
 		if (!result) {
@@ -526,6 +535,7 @@ bool RmlGui::ProcessMouseRelease(int x, int y, int button)
 	}
 	bool result = false;
 	for (const auto& context : state->contexts) {
+		Rml::SolLua::SolLuaPlugin::ScopedActive active(Rml::SolLua::SolLuaPlugin::ForContext(context));
 		result |= !RmlSDLRecoil::EventMouseRelease(context, x, y, button);
 		if (result) break;
 	}
@@ -543,6 +553,7 @@ bool RmlGui::ProcessMouseWheel(float delta)
 	}
 	bool result = false;
 	for (const auto& context : state->contexts) {
+		Rml::SolLua::SolLuaPlugin::ScopedActive active(Rml::SolLua::SolLuaPlugin::ForContext(context));
 		result |= !RmlSDLRecoil::EventMouseWheel(context, delta);
 		if (result) break;
 	}
@@ -560,6 +571,7 @@ bool RmlGui::ProcessKeyPressed(int keyCode, int scanCode, bool isRepeat)
 	}
 	bool result = false;
 	for (const auto& context : state->contexts) {
+		Rml::SolLua::SolLuaPlugin::ScopedActive active(Rml::SolLua::SolLuaPlugin::ForContext(context));
 		auto kc = RmlSDLRecoil::ConvertKey(keyCode);
 		result |= !RmlSDLRecoil::EventKeyDown(context, kc);
 		if (result) break;
@@ -574,6 +586,7 @@ bool RmlGui::ProcessKeyReleased(int keyCode, int scanCode)
 	}
 	bool result = false;
 	for (const auto& context : state->contexts) {
+		Rml::SolLua::SolLuaPlugin::ScopedActive active(Rml::SolLua::SolLuaPlugin::ForContext(context));
 		result |= !RmlSDLRecoil::EventKeyUp(context, RmlSDLRecoil::ConvertKey(keyCode));
 		if (result) break;
 	}
@@ -587,6 +600,7 @@ bool RmlGui::ProcessTextInput(const std::string& text)
 	}
 	bool result = false;
 	for (const auto& context : state->contexts) {
+		Rml::SolLua::SolLuaPlugin::ScopedActive active(Rml::SolLua::SolLuaPlugin::ForContext(context));
 		result |= !RmlSDLRecoil::EventTextInput(context, text);
 		if (result) break;
 	}
@@ -605,17 +619,6 @@ bool processContextEvent(Rml::Context* context, const SDL_Event& event)
 		case SDL_TEXTINPUT:
 			return true;  // handled elsewhere
 
-		case SDL_WINDOWEVENT: {
-			if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-				auto x = event.window.data1;
-				auto y = event.window.data2;
-
-				state->render_interface.SetViewport(x, y);
-				state->winX = x;
-				state->winY = y;
-			}
-		} break;
-
 		default:
 			break;
 	}
@@ -629,8 +632,20 @@ bool RmlGui::ProcessEvent(const SDL_Event& event)
 		return false;
 	}
 
+	// RmlUi outlives its contexts, so keep the viewport current even when there are none, and
+	// resize every context before any handler can consume the event
+	if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+		state->winX = event.window.data1;
+		state->winY = event.window.data2;
+		state->render_interface.SetViewport(state->winX, state->winY);
+		for (auto* context : state->contexts) {
+			context->SetDimensions({state->winX, state->winY});
+		}
+	}
+
 	bool result = false;
 	for (const auto& context : state->contexts) {
+		Rml::SolLua::SolLuaPlugin::ScopedActive active(Rml::SolLua::SolLuaPlugin::ForContext(context));
 		result |= !processContextEvent(context, event);
 		if (result) break;
 	}

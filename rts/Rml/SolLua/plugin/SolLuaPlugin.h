@@ -82,6 +82,13 @@ namespace Rml::SolLua
 		/// The plugin that belongs to the given Lua state, or nullptr.
 		static SolLuaPlugin* ForState(lua_State* L);
 
+		/// The plugin whose Lua state created the context, or nullptr.
+		static SolLuaPlugin* ForContext(const Context* context);
+
+		/// Context::Update() with the owning plugin active. Documents, data-for rows and inline
+		/// listeners are created during Update(), with no Lua call on the stack to say whose they are.
+		static bool UpdateContext(Context* context);
+
 		/// The plugin whose Lua state is currently calling into RmlUi (see ScopedActive), or nullptr.
 		static SolLuaPlugin* Active();
 

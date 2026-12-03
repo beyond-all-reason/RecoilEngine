@@ -431,6 +431,7 @@ void bind_context(sol::table& namespace_table, SolLuaPlugin* slp)
 		 * @return boolean
 		 */
 		"Render", [](Rml::Context& self) {
+			SolLuaPlugin::ScopedActive active(SolLuaPlugin::ForContext(&self));
 			RmlGui::BeginFrame();
 			bool result = self.Render();
 			RmlGui::PresentFrame();
@@ -452,7 +453,7 @@ void bind_context(sol::table& namespace_table, SolLuaPlugin* slp)
 		 * @function RmlUi.Context:Update
 		 * @return boolean
 		 */
-		"Update", &Rml::Context::Update,
+		"Update", &SolLuaPlugin::UpdateContext,
 		/***
 		 * Create a new data model from a base table `model` and register to the context. The model table is copied.
 		 * Note that `widget` does not actually have to be a widget; it can be any table. This table can be accessed in widgets like `<button class="mode-button" onclick="widget:SetCamMode()">Set Dolly Mode</button>`. Also note that your data model is inaccessible in `onx` properties.
