@@ -28,8 +28,7 @@
  *
  */
 
-#ifndef RMLUI_BACKENDS_BACKEND_H
-#define RMLUI_BACKENDS_BACKEND_H
+#pragma once
 
 #include "Rml/Rml_MathTypes_Conversions.h"
 #include <RmlUi/Core.h>
@@ -42,10 +41,16 @@ namespace RmlGui
 {
 	bool Initialize();
 	bool InitializeLua(lua_State* lua_state);
-	bool RemoveLua();
+	bool RemoveLua(lua_State* lua_state);
 
 	void Shutdown();
 	void Reload();
+	// Drops what is keyed by path or by engine texture names (style sheets, templates, textures)
+	// without touching live documents. For when games or Lua states come and go.
+	void ClearCaches();
+	// Like Rml::LoadFontFace, but a face that is already loaded is not added again.
+	bool LoadFontFace(const Rml::String& path, bool fallback = false,
+		Rml::Style::FontWeight weight = Rml::Style::FontWeight::Auto, int faceIndex = 0);
 
 	Rml::SystemInterface* GetSystemInterface();
 	Rml::RenderInterface* GetRenderInterface();
@@ -82,5 +87,3 @@ namespace RmlGui
 	void PresentFrame();
 
 }  // namespace RmlGui
-
-#endif
