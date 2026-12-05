@@ -191,6 +191,9 @@ public:
 
 	CMatrix44f ComposeMatrix(const float3& p) const { return (CMatrix44f(p, -rightdir, updir, frontdir)); }
 	virtual CMatrix44f GetTransformMatrix(bool synced = false, bool fullread = false) const = 0;
+	// as the GL4 model shader draws it: t = 0 is the previous sim frame, t = 1 the current one
+	virtual CMatrix44f GetDrawTransformMatrix(float t) const { return GetDrawTransform(t).ToMatrix(); }
+	Transform GetDrawTransform(float t) const;
 
 	const CollisionVolume* GetCollisionVolume(const LocalModelPiece* lmp) const;
 
