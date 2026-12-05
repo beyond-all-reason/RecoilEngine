@@ -27,12 +27,14 @@ CR_REG_METADATA(CCobEngine, (
 	CR_IGNORED(curThread),
 	CR_IGNORED(deferredCallins),
 
-	CR_MEMBER(currentTime)
+	CR_MEMBER(currentTime),
+	CR_MEMBER(threadCounter)
 ))
 
 CR_BIND(CCobEngine::SleepingThread, )
 CR_REG_METADATA(CCobEngine::SleepingThread, (
 	CR_MEMBER(id),
+	CR_MEMBER(seq),
 	CR_MEMBER(wt)
 ))
 CR_BIND(CCobEngine::Slot, )
@@ -47,7 +49,7 @@ static const char* const numCobThreadsPlot = "CobThreads";
 CobThreadID CCobEngine::AllocateThreadID()
 {
 	size_t slotIndex;
-    
+
 	if (recycledThreadSlots.empty()) {
 		slotIndex = threadSlots.size();
 		threadSlots.emplace_back();
@@ -55,7 +57,7 @@ CobThreadID CCobEngine::AllocateThreadID()
 		slotIndex = recycledThreadSlots.back();
 		recycledThreadSlots.pop_back();
 	}
-	
+
 	Slot* slot = &threadSlots[slotIndex];
 	slot->generation = (slot->generation + 1) & CobThreadID::GEN_MAX;
 	slot->isOccupied = true;
@@ -66,13 +68,13 @@ CobThreadID CCobEngine::AddThread(CCobThread&& thread)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	if (!thread.GetID().IsValid()) {
-		thread.SetID(AllocateThreadID());
+		thread.SetID(AllocateThreadID(), GenThreadSeq());
 	}
 	assert(thread.GetID().IsValid());
 
 	uint32_t generation;
-    size_t slotIndex;
-    thread.GetID().Unpack(generation, slotIndex);
+	size_t slotIndex;
+	thread.GetID().Unpack(generation, slotIndex);
 
 	Slot* slot = &threadSlots[slotIndex];
 	slot->thread = std::move(thread);
@@ -86,11 +88,11 @@ bool CCobEngine::RemoveThread(CobThreadID threadID) {
 	RECOIL_DETAILED_TRACY_ZONE;
 	assert(threadID.IsValid());
 
-    size_t slotIndex;
+	size_t slotIndex;
 	uint32_t generation;
 	threadID.Unpack(generation, slotIndex);
 	if unlikely(slotIndex >= threadSlots.size()) {
-    	return false;
+		return false;
 	}
 
 	Slot* matchingSlot = &threadSlots[slotIndex];
@@ -137,7 +139,7 @@ void CCobEngine::ScheduleThread(const CCobThread* thread)
 			waitingThreadIDs.push_back(thread->GetID());
 		} break;
 		case CCobThread::Sleep: {
-			sleepingThreadIDs.push(SleepingThread{thread->GetID(), thread->GetWakeTime()});
+			sleepingThreadIDs.push(SleepingThread{thread->GetID(), thread->GetSeq(), thread->GetWakeTime()});
 		} break;
 		default: {
 			LOG_L(L_ERROR, "[COBEngine::%s] unknown state %d for thread %d", __func__, thread->GetState(), thread->GetID().Raw());
@@ -178,9 +180,11 @@ void CCobEngine::WakeSleepingThreads()
 	ZoneScoped;
 	// check on the sleeping threads, remove any whose owner died
 	while (!sleepingThreadIDs.empty()) {
-		CCobThread* zzzThread = GetThread((sleepingThreadIDs.top()).id);
+		const SleepingThread& sleeper = sleepingThreadIDs.top();
+		CCobThread* zzzThread = GetThread(sleeper.id);
 
-		if (zzzThread == nullptr) {
+		// slot generations wrap, so a stale entry can name a newer thread in the same slot
+		if (zzzThread == nullptr || zzzThread->GetSeq() != sleeper.seq) {
 			sleepingThreadIDs.pop();
 			continue;
 		}

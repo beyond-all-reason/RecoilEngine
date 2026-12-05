@@ -68,7 +68,7 @@ public:
 	void Start(int functionId, int sigMask, const std::array<int, 1 + MAX_COB_ARGS>& args, bool schedule);
 	void Stop();
 
-	void SetID(CobThreadID threadID) { id = threadID; }
+	void SetID(CobThreadID threadID, int threadSeq) { id = threadID; seq = threadSeq; }
 	void SetState(State s) { state = s; }
 
 	/**
@@ -102,6 +102,7 @@ public:
 	const std::string& GetName();
 
 	CobThreadID GetID() const { return id; }
+	int GetSeq() const { return seq; }
 	int GetStackVal(int pos) const { return dataStack[pos]; }
 	int GetWakeTime() const { return wakeTime; }
 	int GetRetCode() const { return retCode; }
@@ -150,6 +151,8 @@ protected:
 
 protected:
 	CobThreadID id;
+	// creation order, which slot ids do not keep. Orders sleepers and spots stale sleep entries
+	int seq = -1;
 	int pc = 0;
 
 	int wakeTime = 0;

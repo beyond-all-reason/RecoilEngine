@@ -20,6 +20,7 @@ CR_REG_METADATA(CCobThread, (
 	CR_IGNORED(cobFile),
 
 	CR_MEMBER(id),
+	CR_MEMBER(seq),
 	CR_MEMBER(pc),
 
 	CR_MEMBER(wakeTime),
@@ -91,6 +92,7 @@ CCobThread::~CCobThread()
 
 CCobThread& CCobThread::operator = (CCobThread&& t) {
 	id = t.id;
+	seq = t.seq;
 	pc = t.pc;
 
 	wakeTime = t.wakeTime;
@@ -118,6 +120,7 @@ CCobThread& CCobThread::operator = (CCobThread&& t) {
 
 CCobThread& CCobThread::operator = (const CCobThread& t) {
 	id = t.id;
+	seq = t.seq;
 	pc = t.pc;
 
 	wakeTime = t.wakeTime;
@@ -379,7 +382,7 @@ bool CCobThread::Tick()
 
 				CCobThread t(cobInst);
 
-				t.SetID(cobEngine->AllocateThreadID());
+				t.SetID(cobEngine->AllocateThreadID(), cobEngine->GenThreadSeq());
 				t.InitStack(r2, this);
 				t.Start(r1, signalMask, {{0}}, true);
 

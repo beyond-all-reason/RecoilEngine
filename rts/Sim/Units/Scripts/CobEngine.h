@@ -33,6 +33,7 @@ public:
 		CR_DECLARE_STRUCT(SleepingThread)
 
 		CobThreadID id;
+		int seq;
 		int wt;
 	};
 
@@ -48,7 +49,8 @@ public:
 	struct CCobThreadComp {
 	public:
 		bool operator() (const SleepingThread& a, const SleepingThread& b) const {
-			return a.wt > b.wt || (a.wt == b.wt && a.id > b.id);
+			// threads waking on the same frame run in creation order
+			return a.wt > b.wt || (a.wt == b.wt && a.seq > b.seq);
 		}
 	};
 
@@ -64,6 +66,7 @@ public:
 		curThread = nullptr;
 
 		currentTime = 0;
+		threadCounter = 0;
 	}
 	void Kill() {
 		// threadSlots is never explicitly iterated in the actual code,
@@ -112,10 +115,11 @@ public:
 	void SanityCheckThreads(const CCobInstance* owner);
 
 	// HACK: cob threads currently need their id ahead of being stored. A refactor
-	//       that relies on the new stability guarantees of the deque/slots means we 
+	//       that relies on the new stability guarantees of the deque/slots means we
 	//       could AddThread instead of separating thread ids from storage.
 	// this MUST be followed by an AddThread or a QueueAddThread or slots will leak.
 	CobThreadID AllocateThreadID();
+	int GenThreadSeq() { return (threadCounter++); }
 
 	const auto& GetThreadSlots() const { return threadSlots; }
 //	const auto& GetTickAddedThreads() const { return tickAddedThreads; }
@@ -155,6 +159,7 @@ private:
 	CCobThread* curThread = nullptr;
 
 	int currentTime = 0;
+	int threadCounter = 0;
 };
 
 
