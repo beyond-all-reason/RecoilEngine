@@ -94,6 +94,40 @@ TEST_CASE("test_stepped_for_mt")
 	assert(hash == hashMT);
 }
 
+
+
+TEST_CASE("test_for_mt_background")
+{
+	LOG("[%s::test_for_mt_background]", __func__);
+
+	// steps that outlast the claiming, with for_mt sections run while they are in flight
+	static constexpr int NUM_STEPS = 64;
+	std::vector<std::atomic_int> hits(NUM_STEPS);
+
+	for (int run = 0; run < 20; run++) {
+		for (auto& h: hits) {
+			h = 0;
+		}
+
+		auto taskGroup = for_mt_background(0, NUM_STEPS, 1, [&](const int i) {
+			spring_sleep(spring_msecs(1));
+			hits[i] += 1;
+		});
+
+		std::atomic_int cnt = {0};
+		for_mt(0, 1000, [&](const int i) {
+			cnt += 1;
+		});
+		CHECK(cnt == 1000);
+
+		wait_for_mt_background(taskGroup);
+
+		for (int i = 0; i < NUM_STEPS; i++) {
+			CHECK(hits[i] == 1);
+		}
+	}
+}
+
 TEST_CASE("test_parallel")
 {
 	LOG("[%s::test_parallel]", __func__);
