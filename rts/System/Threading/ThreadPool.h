@@ -684,20 +684,28 @@ public:
 		this->to   = to;
 		this->step = step;
 		this->func = func;
+
+		// claim several iterations per atomic increment so threads do not all
+		// contend on ctr, while leaving about 8 claims per thread for balancing
+		numIters = remainingTasks.load();
+		chunk = std::clamp(numIters / (ThreadPool::GetNumThreads() * 8), 1, 64);
 	}
 
 	bool IsSliceTask() const override { return true; }
 	bool ExecuteStep(int tid) override
 	{
-		const int i = from + (step * ctr.fetch_add(1, std::memory_order_relaxed));
+		const int begin = ctr.fetch_add(chunk, std::memory_order_relaxed);
 
-		if (i < to) {
-			func(i);
-			remainingTasks -= 1;
-			return true;
-		}
+		if (begin >= numIters)
+			return false;
 
-		return false;
+		const int end = std::min(begin + chunk, numIters);
+
+		for (int k = begin; k < end; k++)
+			func(from + (step * k));
+
+		remainingTasks -= (end - begin);
+		return true;
 	}
 
 protected:
@@ -707,6 +715,8 @@ protected:
 	int from;
 	int to;
 	int step;
+	int numIters = 0;
+	int chunk = 1;
 };
 
 template<typename F>
@@ -717,6 +727,7 @@ public:
 	bool IsHighPriority() const override { return false; }
 	bool ShouldReschedule() const override { return !this->IsFinished(); }
 
+	// claims one step at a time, unlike ForTaskGroup, so high priority work can run between steps
 	bool ExecuteStep(int tid) override
 	{
 		const int i = this->from + (this->step * this->ctr.fetch_add(1, std::memory_order_relaxed));
