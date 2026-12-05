@@ -37,6 +37,7 @@ class BasicTimer : public spring::noncopyable
 public:
 	//BasicTimer(const spring_time time): nameHash(0), startTime(time) {}
 	BasicTimer(unsigned _nameHash) : nameHash(_nameHash), startTime(spring_gettime()) { }
+	BasicTimer(unsigned _nameHash, spring_time _startTime) : nameHash(_nameHash), startTime(_startTime) { }
 
 	spring_time GetDuration() const;
 
@@ -59,8 +60,12 @@ public:
 	~ScopedTimer();
 
 private:
+	ScopedTimer(const unsigned _nameHash, bool _autoShowGraph, bool _specialTimer, bool _counted);
+
 	const bool autoShowGraph;
 	const bool specialTimer;
+	// false when the profiler would drop this timer's time anyway
+	const bool counted;
 };
 
 
@@ -71,7 +76,11 @@ public:
 	~ScopedMtTimer();
 
 private:
+	ScopedMtTimer(unsigned _nameHash, bool _autoShowGraph, bool _counted);
+
 	const bool autoShowGraph;
+	// false when the profiler would drop this timer's time anyway
+	const bool counted;
 };
 
 
@@ -188,6 +197,7 @@ public:
 	void CleanupOldThreadProfiles();
 
 	void SetEnabled(bool b) { enabled = b; }
+	bool IsEnabled() const { return enabled; }
 	void PrintProfilingInfo() const;
 
 	void AddTime(
