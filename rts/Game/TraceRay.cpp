@@ -191,10 +191,10 @@ inline static bool TestTrajectoryConeHelper(
 namespace TraceRay {
 
 // called by {CRifle, CBeamLaser, CLightningCannon}::Fire(), CWeapon::HaveFreeLineOfFire(), and Skirmish AIs
-float TraceRay(const float3& p, const float3& d, float l, int f, const CUnit* o, CUnit*& hu, CFeature*& hf, CollisionQuery* cq)
+float TraceRay(const float3& p, const float3& d, float l, int f, const CUnit* o, CUnit*& hu, CFeature*& hf, CollisionQuery* cq, bool fh)
 {
 	assert(o != nullptr);
-	return (TraceRay(p, d, l, f, o->allyteam, o, hu, hf, cq));
+	return (TraceRay(p, d, l, f, o->allyteam, o, hu, hf, cq, fh));
 }
 
 float TraceRay(
@@ -206,7 +206,8 @@ float TraceRay(
 	const CUnit* owner,
 	CUnit*& hitUnit,
 	CFeature*& hitFeature,
-	CollisionQuery* hitColQuery
+	CollisionQuery* hitColQuery,
+	bool firstHit
 ) {
 	RECOIL_DETAILED_TRACY_ZONE;
 	// NOTE:
@@ -263,6 +264,9 @@ float TraceRay(
 
 						hitFeature = f;
 						*hitColQuery = cq;
+
+						if (firstHit)
+							return traceLength;
 					}
 				}
 			}
@@ -301,6 +305,9 @@ float TraceRay(
 
 						hitUnit = u;
 						*hitColQuery = cq;
+
+						if (firstHit)
+							return traceLength;
 					}
 				}
 			}
