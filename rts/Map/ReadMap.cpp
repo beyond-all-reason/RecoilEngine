@@ -901,20 +901,14 @@ void CReadMap::BecomeSpectator()
 	HeightMapUpdateLOSCheck({0, 0, mapDims.mapx, mapDims.mapy});
 }
 
-namespace {
-	template<typename T>
-	void CopySyncedToUnsyncedImpl(const std::vector<T>& src, std::vector<T>& dst) {
-		std::copy(src.begin(), src.end(), dst.begin());
-	};
-}
-
 void CReadMap::CopySyncedToUnsynced()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	CopySyncedToUnsyncedImpl(*heightMapSyncedPtr, *heightMapUnsyncedPtr);
-	CopySyncedToUnsyncedImpl(faceNormalsSynced, faceNormalsUnsynced);
-	CopySyncedToUnsyncedImpl(centerNormalsSynced, centerNormalsUnsynced);
-	eventHandler.UnsyncedHeightMapUpdate(SRectangle{ 0, 0, mapDims.mapx, mapDims.mapy });
+	// Refresh the whole map through the normal unsynced update (UpdateDraw). Besides the heights and
+	// normals, UpdateHeightMapUnsynced also uploads the heightmap texture that the ground shaders take
+	// their vertex heights from, and the normal and shading textures; copying the arrays alone left the
+	// drawn ground at the last heights seen before the view change.
+	unsyncedHeightMapUpdates.push_back(SRectangle{ 0, 0, mapDims.mapx, mapDims.mapy });
 }
 
 bool CReadMap::HasVisibleWater()  const { return (!mapRendering->voidWater && !IsAboveWater()); }
