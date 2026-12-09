@@ -522,6 +522,22 @@ bool CQuadField::MayHaveEnemyUnits(float3 pos, float radius, int allyTeam) const
 	return false;
 }
 
+bool CQuadField::MayHaveAllyTeamUnits(float3 pos, float radius, int allyTeam) const
+{
+	pos.ClampInBounds();
+	const int2 min = WorldPosToQuadField(pos - radius);
+	const int2 max = WorldPosToQuadField(pos + radius);
+
+	for (int z = min.y / CELL_QUADS; z <= max.y / CELL_QUADS; ++z) {
+		for (int x = min.x / CELL_QUADS; x <= max.x / CELL_QUADS; ++x) {
+			if (allyTeamCellUnits[(z * numCellsX + x) * numAllyTeams + allyTeam] > 0)
+				return true;
+		}
+	}
+
+	return false;
+}
+
 void CQuadField::MovedUnit(CUnit* unit)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
