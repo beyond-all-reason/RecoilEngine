@@ -96,6 +96,8 @@ public:
 	bool HasStarted() const { return gameHasStarted; }
 	bool HasGameID() const { return generatedGameID; }
 	bool HasLocalClient() const { return (localClientNumber != -1u); }
+	/// Is the simulation running as fast as the local client can process frames?
+	bool IsFreeRunning() const { return (freeRunning && HasLocalClient()); }
 	/// Is the server still running?
 	bool HasFinished() const;
 
@@ -272,6 +274,8 @@ private:
 	float minUserSpeed = 1.0f;
 
 	bool isPaused = false;
+	/// FreeRunningSim was requested and nobody else can connect
+	bool freeRunning = false;
 	/// whether the game is pausable for others than the host
 	bool gamePausable = true;
 
