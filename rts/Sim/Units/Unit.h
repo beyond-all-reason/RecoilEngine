@@ -115,6 +115,7 @@ public:
 	void DisableScriptMoveType();
 
 	CMatrix44f GetTransformMatrix(bool synced = false, bool fullread = false) const override final;
+	CMatrix44f GetDrawTransformMatrix(float t) const override final;
 
 	void DependentDied(CObject* o) override;
 
