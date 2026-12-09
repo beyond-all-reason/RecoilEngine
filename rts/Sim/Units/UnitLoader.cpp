@@ -320,6 +320,7 @@ void CUnitLoader::GiveUnits(const std::string& objectName, float3 pos, int amoun
 						featurePos,
 						ZeroVector,
 
+						-1, // featureID
 						team,
 						featureAllyTeam,
 
