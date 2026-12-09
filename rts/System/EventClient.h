@@ -117,6 +117,7 @@ class CEventClient
 
 		virtual void GamePreload() {}
 		virtual void GameStart() {}
+		virtual void GameLoaded() {}
 		virtual void GameOver(const std::vector<unsigned char>& winningAllyTeams) {}
 		virtual void GamePaused(int playerID, bool paused) {}
 		virtual void GameFrame(int gameFrame) {}
@@ -289,6 +290,7 @@ class CEventClient
 		virtual void Save(zipFile archive);
 
 		virtual void Update();
+		virtual void UpdateTimeOffset(float& timeOffset, float drawSimRatio, float& presentedUpdateSecs);
 		virtual void NanoParticleUpdate(const std::vector<NanoParticles::Event>& events) {}
 		virtual void UnsyncedHeightMapUpdate(const SRectangle& rect);
 
@@ -373,6 +375,7 @@ class CEventClient
 		virtual bool DrawShield(const CUnit* unit, const CWeapon* weapon) { return false; }
 		virtual bool DrawProjectile(const CProjectile* projectile) { return false; }
 		virtual bool DrawMaterial(const LuaMaterial* material) { return false; }
+		virtual bool DrawSceneDisplay() { return false; }
 
 		virtual void DrawOpaqueUnitsLua(bool deferredPass, bool drawReflection, bool drawRefraction) {}
 		virtual void DrawOpaqueFeaturesLua(bool deferredPass, bool drawReflection, bool drawRefraction) {}

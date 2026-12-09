@@ -36,10 +36,12 @@
 #include "Menu/LuaMenuController.h"
 #include "Net/GameServer.h"
 #include "Rendering/GlobalRendering.h"
+#include "Rendering/VerticalSync.h"
 #include "Rendering/GlobalRenderingInfo.h"
 #include "Rendering/ShadowHandler.h"
 #include "Rendering/Units/UnitDrawer.h"
 #include "Rendering/Env/IWater.h"
+#include "Rendering/GL/SceneTarget.h"
 #include "Rendering/Env/IGroundDecalDrawer.h"
 #include "Rendering/Env/Particles/Classes/NanoProjectile.h"
 #include "Rendering/Map/InfoTexture/IInfoTextureHandler.h"
@@ -121,6 +123,7 @@ bool LuaUnsyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetFrameTimeOffset);
 	REGISTER_LUA_CFUNC(GetGameSecondsInterpolated);
 	REGISTER_LUA_CFUNC(GetLastUpdateSeconds);
+	REGISTER_LUA_CFUNC(GetPresentedUpdateSeconds);
 	REGISTER_LUA_CFUNC(GetVideoCapturingMode);
 	REGISTER_LUA_CFUNC(GetPrevFrameSyncChecksum);
 
@@ -136,6 +139,7 @@ bool LuaUnsyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetSelectionBox);
 	REGISTER_LUA_CFUNC(IsAboveMiniMap);
 	REGISTER_LUA_CFUNC(IsGUIHidden);
+	REGISTER_LUA_CFUNC(IsBackgroundWindow);
 
 	REGISTER_LUA_CFUNC(IsAABBInView);
 	REGISTER_LUA_CFUNC(IsSphereInView);
@@ -208,6 +212,8 @@ bool LuaUnsyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(HaveShadows);
 	REGISTER_LUA_CFUNC(HaveAdvShading);
 	REGISTER_LUA_CFUNC(GetWaterMode);
+	REGISTER_LUA_CFUNC(GetSceneTargetInfo);
+	REGISTER_LUA_CFUNC(TestDisplayTransforms);
 	REGISTER_LUA_CFUNC(GetMapDrawMode);
 	REGISTER_LUA_CFUNC(GetMapSquareTexture);
 
@@ -229,6 +235,9 @@ bool LuaUnsyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetTimer);
 	REGISTER_LUA_CFUNC(GetTimerMicros);
 	REGISTER_LUA_CFUNC(GetFrameTimer);
+	REGISTER_LUA_CFUNC(GetLastSwapBuffersEnd);
+	REGISTER_LUA_CFUNC(GetLastSwapBuffersDuration);
+	REGISTER_LUA_CFUNC(GetDisplayTiming);
 	REGISTER_LUA_CFUNC(DiffTimers);
 
 	REGISTER_LUA_CFUNC(GetDrawSeconds);
@@ -796,16 +805,68 @@ int LuaUnsyncedRead::GetTimerMicros(lua_State* L)
  * This should give better results for camera interpolations
  *
  * @param lastFrameTime boolean? (Default: `false`) whether to use last frame time instead of last frame start
+ * @param micros boolean? (Default: `false`) a microsecond timer, as `Spring.GetTimerMicros`
  * @return integer
  */
 int LuaUnsyncedRead::GetFrameTimer(lua_State* L)
 {
+	const bool micros = luaL_optboolean(L, 2, false);
+
 	if (luaL_optboolean(L, 1, false)) {
-		PushTimer(L, game->lastFrameTime, false);
+		PushTimer(L, game->lastFrameTime, micros);
 	} else {
-		PushTimer(L, globalRendering->lastFrameStart, false);
+		PushTimer(L, globalRendering->lastFrameStart, micros);
 	}
 	return 1;
+}
+
+
+/*** Get a timer for when the last buffer swap finished
+ *
+ * @function Spring.GetLastSwapBuffersEnd
+ *
+ * For tracking vsync, and calculating frame and camera time offsets.
+ *
+ * @param micros boolean? (Default: `false`) a microsecond timer, as `Spring.GetTimerMicros`
+ * @return integer
+ */
+int LuaUnsyncedRead::GetLastSwapBuffersEnd(lua_State* L)
+{
+	PushTimer(L, globalRendering->lastSwapBuffersEnd, luaL_optboolean(L, 1, false));
+	return 1;
+}
+
+
+/*** Get how long the last buffer swap took
+ *
+ * @function Spring.GetLastSwapBuffersDuration
+ *
+ * With vsync on, a swap that returns at once while the frame rate holds the refresh rate hints at
+ * triple buffering (the driver queues the frame instead of waiting for the display).
+ *
+ * @return number seconds
+ */
+int LuaUnsyncedRead::GetLastSwapBuffersDuration(lua_State* L)
+{
+	lua_pushnumber(L, globalRendering->lastSwapBuffersDuration.toSecsf());
+	return 1;
+}
+
+
+/*** Get what the presented frame time is computed from
+ *
+ * @function Spring.GetDisplayTiming
+ *
+ * @return number displayPeriod seconds between refreshes of the display the window is on, 0 when unknown
+ * @return integer swapInterval the swap interval in effect: 0 off, N standard, -N adaptive (the `VSync` config value is only the one asked for)
+ * @return boolean fastSync vsync is on but frames outpace the display refresh, so the presented frame time is the raw frame time
+ */
+int LuaUnsyncedRead::GetDisplayTiming(lua_State* L)
+{
+	lua_pushnumber(L, globalRendering->displayPeriod * 0.001f);
+	lua_pushnumber(L, verticalSync->GetEffectiveInterval());
+	lua_pushboolean(L, globalRendering->fastSyncDetected);
+	return 3;
 }
 
 
@@ -1227,6 +1288,21 @@ int LuaUnsyncedRead::GetGameSecondsInterpolated(lua_State* L)
 int LuaUnsyncedRead::GetLastUpdateSeconds(lua_State* L)
 {
 	lua_pushnumber(L, game->updateDeltaSeconds);
+	return 1;
+}
+
+/*** Get the seconds this draw frame advances by on screen
+ *
+ * The camera moves by it under `CamFrameTimeCorrection` 2. With vsync on, whole display periods;
+ * vsync off, under fast sync or for frames of 4 periods or more, the raw frame time.
+ * The `UpdateTimeOffset` call-in can replace it.
+ *
+ * @function Spring.GetPresentedUpdateSeconds
+ * @return number seconds
+ */
+int LuaUnsyncedRead::GetPresentedUpdateSeconds(lua_State* L)
+{
+	lua_pushnumber(L, globalRendering->presentedFrameTime * 0.001f);
 	return 1;
 }
 
@@ -2796,6 +2872,20 @@ int LuaUnsyncedRead::IsGUIHidden(lua_State* L)
 
 /***
  *
+ * Whether the engine was started with `--background-window`.
+ *
+ * @function Spring.IsBackgroundWindow
+ * @return boolean
+ */
+int LuaUnsyncedRead::IsBackgroundWindow(lua_State* L)
+{
+	lua_pushboolean(L, globalRendering->backgroundWindow);
+	return 1;
+}
+
+
+/***
+ *
  * @function Spring.HaveShadows
  * @return boolean shadowsLoaded
  */
@@ -2833,6 +2923,69 @@ int LuaUnsyncedRead::GetWaterMode(lua_State* L)
 	lua_pushnumber(L, water->GetID());
 	lua_pushstring(L, IWater::GetWaterName(water->GetID()));
 	return 2;
+}
+
+
+/***
+ * State of the HDR scene target and its display pass.
+ * `active` is "direct" or "hdr" this frame, `fallback` explains any substitution,
+ * `revision` increases on every successful (re)allocation, `depthCopy` is
+ * "blit", "shader" (stencil not copied) or "none", and `displayPass` is "engine", or "game"
+ * when a `DrawSceneDisplay` call-in drew the last display pass.
+ * The other fields are the settings in effect (`requested`, `colorFormat`, `depthFormat`,
+ * `requestedDepthFormat`, `displayTransform`, `boundary`, `dither`,
+ * `exposureEV`, `exposureLinear`), the target's `width`, `height` and `samples`, `stencilCopied`
+ * and `allocationFailures`.
+ *
+ * @function Spring.GetSceneTargetInfo
+ * @return table sceneTargetInfo
+ */
+int LuaUnsyncedRead::GetSceneTargetInfo(lua_State* L)
+{
+	const SceneTargetInfo info = sceneTarget.GetInfo();
+	lua_createtable(L, 0, 19);
+	LuaPushNamedString(L, "requested", info.requested);
+	LuaPushNamedString(L, "active", info.active);
+	LuaPushNamedString(L, "fallback", info.fallback);
+	LuaPushNamedString(L, "colorFormat", info.colorFormat);
+	LuaPushNamedString(L, "depthFormat", info.depthFormat);
+	LuaPushNamedString(L, "requestedDepthFormat", info.requestedDepthFormat);
+	LuaPushNamedString(L, "displayTransform", info.displayTransform);
+	LuaPushNamedString(L, "boundary", info.boundary);
+	LuaPushNamedString(L, "dither", info.dither);
+	LuaPushNamedString(L, "displayPass", info.displayPass);
+	LuaPushNamedString(L, "depthCopy", info.depthCopy);
+	LuaPushNamedBool(L, "stencilCopied", info.stencilCopied);
+	LuaPushNamedNumber(L, "width", info.width);
+	LuaPushNamedNumber(L, "height", info.height);
+	LuaPushNamedNumber(L, "samples", info.samples);
+	LuaPushNamedNumber(L, "revision", info.revision);
+	LuaPushNamedNumber(L, "allocationFailures", info.allocationFailures);
+	LuaPushNamedNumber(L, "exposureEV", info.exposureEV);
+	LuaPushNamedNumber(L, "exposureLinear", info.exposureLinear);
+	return 1;
+}
+
+
+/***
+ * Runs a 0..64 brightness ramp through every display curve on the GPU and compares it with the CPU reference.
+ * `pass` needs every value within two half-float steps and finite, and the gray row monotonic.
+ * The first call builds the display pass programs.
+ *
+ * @function Spring.TestDisplayTransforms
+ * @return table result fields ran, pass, samples, maxError, worstTransform, failure
+ */
+int LuaUnsyncedRead::TestDisplayTransforms(lua_State* L)
+{
+	const DisplayTransformTestResult r = sceneTarget.TestDisplayTransforms();
+	lua_createtable(L, 0, 6);
+	LuaPushNamedBool(L, "ran", r.ran);
+	LuaPushNamedBool(L, "pass", r.pass);
+	LuaPushNamedNumber(L, "samples", r.samples);
+	LuaPushNamedNumber(L, "maxError", r.maxError);
+	LuaPushNamedString(L, "worstTransform", r.worstTransform);
+	LuaPushNamedString(L, "failure", r.failure);
+	return 1;
 }
 
 
@@ -4009,6 +4162,8 @@ int LuaUnsyncedRead::GetMouseButtonsPressed(lua_State* L)
 	if (numArgs == 0) {
 		luaL_error(L, "Need to pass some button indexes.");
 	}
+
+	luaL_checkstack(L, numArgs, __func__);
 
 	for (int i = 1; i <= numArgs ; ++i) {
 		const int button = luaL_checkint(L, i);

@@ -176,10 +176,50 @@ endif()
 	add_spring_test(${test_name} "${test_src}" "${test_libs}" "-DNOT_USING_CREG")
 
 ################################################################################
+### DDSFloat
+	set(test_name DDSFloat)
+	set(test_src
+			"${CMAKE_CURRENT_SOURCE_DIR}/engine/Rendering/testDDSFloat.cpp"
+			"${ENGINE_SOURCE_DIR}/Rendering/Textures/nv_dds.cpp"
+			${test_Common_sources}
+		)
+
+	# headlessStubs: no-op OpenGL entry points for the glad symbols myGL.h refers to
+	set(test_libs
+			headlessStubs
+			nowide::nowide
+		)
+
+	# Compile the upload code too; tests replace the GL entry points with capture stubs.
+	# -UUNIT_TEST: nv_dds.cpp includes myGL.h, which refuses to compile under UNIT_TEST (it guards its glOrtho wrappers);
+	# nothing here calls them.
+	add_spring_test(${test_name} "${test_src}" "${test_libs}" "-UUNIT_TEST")
+
+################################################################################
 ### Float3
 	set(test_name Float3)
 	set(test_src
 			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testFloat3.cpp"
+			"${ENGINE_SOURCE_DIR}/System/float3.cpp"
+			"${ENGINE_SOURCE_DIR}/System/float4.cpp"
+			"${ENGINE_SOURCE_DIR}/System/Misc/SpringTime.cpp"
+			"${ENGINE_SOURCE_DIR}/System/TimeProfiler.cpp"
+			${sources_engine_System_Threading}
+			${test_Common_sources}
+		)
+
+	set(test_libs
+			streflop
+			${WINMM_LIBRARY}
+		)
+
+	add_spring_test(${test_name} "${test_src}" "${test_libs}" "-DNOT_USING_CREG -DBUILDING_AI")
+
+################################################################################
+### CameraProjection
+	set(test_name CameraProjection)
+	set(test_src
+			"${CMAKE_CURRENT_SOURCE_DIR}/engine/Game/testCameraProjection.cpp"
 			"${ENGINE_SOURCE_DIR}/System/float3.cpp"
 			"${ENGINE_SOURCE_DIR}/System/float4.cpp"
 			"${ENGINE_SOURCE_DIR}/System/Misc/SpringTime.cpp"
@@ -465,6 +505,16 @@ endif()
 	add_spring_test(${test_name} "${test_src}" "${test_libs}" "${test_flags}")
 
 ################################################################################
+### PointerWarp
+	set(test_name PointerWarp)
+	set(test_src
+			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/Input/testPointerWarp.cpp"
+			${test_Common_sources}
+		)
+	set(test_libs "")
+	add_spring_test(${test_name} "${test_src}" "${test_libs}" "-DNOT_USING_CREG -DNOT_USING_STREFLOP -DBUILDING_AI")
+
+################################################################################
 ### QueuedBuildOverlap
 	set(test_name QueuedBuildOverlap)
 	set(test_src
@@ -636,6 +686,19 @@ endif()
 	if (USE_MIMALLOC)
 		target_compile_definitions(test_${test_name} PRIVATE USE_MIMALLOC)
 	endif()
+
+################################################################################
+### DisplayTransforms
+# CPU curves of the display pass against float64 reference values (generate_display_transform_golden.py).
+	set(test_name DisplayTransforms)
+	set(test_src
+			"${CMAKE_CURRENT_SOURCE_DIR}/engine/Rendering/Display/testDisplayTransforms.cpp"
+			${test_Common_sources}
+		)
+	set(test_libs
+			""
+		)
+	add_spring_test(${test_name} "${test_src}" "${test_libs}" "")
 
 ################################################################################
 

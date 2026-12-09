@@ -55,6 +55,7 @@ class CEventHandler
 
 		void GamePreload();
 		void GameStart();
+		void GameLoaded();
 		void GameOver(const std::vector<unsigned char>& winningAllyTeams);
 		void GamePaused(int playerID, bool paused);
 		void GameFrame(int gameFrame);
@@ -228,6 +229,7 @@ class CEventHandler
 
 		void UnsyncedHeightMapUpdate(const SRectangle& rect);
 		void Update();
+		void UpdateTimeOffset(float& timeOffset, float drawSimRatio, float& presentedUpdateSecs);
 		void NanoParticleUpdate(const std::vector<NanoParticles::Event>& events);
 
 		void KeyBindingsChanged();
@@ -312,6 +314,7 @@ class CEventHandler
 		bool DrawShield(const CUnit* unit, const CWeapon* weapon);
 		bool DrawProjectile(const CProjectile* projectile);
 		bool DrawMaterial(const LuaMaterial* material);
+		bool DrawSceneDisplay();
 
 		void DrawOpaqueUnitsLua(bool deferredPass, bool drawReflection, bool drawRefraction);
 		void DrawOpaqueFeaturesLua(bool deferredPass, bool drawReflection, bool drawRefraction);

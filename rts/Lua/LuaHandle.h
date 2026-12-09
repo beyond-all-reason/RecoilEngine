@@ -113,6 +113,7 @@ class CLuaHandle : public CEventClient
 
 		void GamePreload() override;
 		void GameStart() override;
+		void GameLoaded() override;
 		void GameOver(const std::vector<unsigned char>& winningAllyTeams) override;
 		void GamePaused(int playerID, bool paused) override;
 		void GameFrame(int frameNum) override;
@@ -203,6 +204,7 @@ class CLuaHandle : public CEventClient
 
 		void UnsyncedHeightMapUpdate(const SRectangle& rect) override;
 		void Update() override;
+		void UpdateTimeOffset(float& timeOffset, float drawSimRatio, float& presentedUpdateSecs) override;
 		void NanoParticleUpdate(const std::vector<NanoParticles::Event>& events) override;
 
 		void KeyBindingsChanged() override;
@@ -280,6 +282,7 @@ class CLuaHandle : public CEventClient
 		void DrawScreenCommon(const LuaHashString& cmdStr);
 		void DrawScreenEffects() override;
 		void DrawScreenPost()  override;
+		bool DrawSceneDisplay() override;
 		void DrawScreen() override;
 		void DrawInMiniMap() override;
 		void DrawInMiniMapBackground() override;
