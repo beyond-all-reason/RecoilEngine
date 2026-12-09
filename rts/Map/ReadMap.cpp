@@ -904,10 +904,7 @@ void CReadMap::BecomeSpectator()
 void CReadMap::CopySyncedToUnsynced()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	// Refresh the whole map through the normal unsynced update (UpdateDraw). Besides the heights and
-	// normals, UpdateHeightMapUnsynced also uploads the heightmap texture that the ground shaders take
-	// their vertex heights from, and the normal and shading textures; copying the arrays alone left the
-	// drawn ground at the last heights seen before the view change.
+	// the next UpdateDraw copies heights and normals, also refreshes the heightmap texture and sends the event
 	unsyncedHeightMapUpdates.push_back(SRectangle{ 0, 0, mapDims.mapx, mapDims.mapy });
 }
 
