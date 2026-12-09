@@ -47,6 +47,7 @@ public:
 	float  waveFoamIntensity;
 	float  causticsResolution;
 	float  causticsStrength;
+	float  swellAmplitude;    ///< height of the surface swell, in elmos
 	bool   shoreWaves;
 	bool   forceRendering;    ///< if false the renderers will render it only if currentMinMapHeight<0
 	bool   hasWaterPlane;     ///< true if "MAP\WATER\WaterPlaneColor" is set

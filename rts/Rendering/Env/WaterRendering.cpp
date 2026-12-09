@@ -52,6 +52,7 @@ void CWaterRendering::Init() {
 	waveFoamIntensity = water.waveFoamIntensity;
 	causticsResolution = water.causticsResolution;
 	causticsStrength = water.causticsStrength;
+	swellAmplitude = water.swellAmplitude;
 	shoreWaves = water.shoreWaves;
 	forceRendering = water.forceRendering;
 	hasWaterPlane = water.hasWaterPlane;

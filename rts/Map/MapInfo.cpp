@@ -273,6 +273,7 @@ void CMapInfo::ReadWater()
 	water.waveFoamIntensity  = wt.GetFloat("waveFoamIntensity", 0.5f);
 	water.causticsResolution = wt.GetFloat("causticsResolution", 75.0f);
 	water.causticsStrength   = wt.GetFloat("causticsStrength", 0.08f);
+	water.swellAmplitude     = wt.GetFloat("swellAmplitude", 3.0f);
 
 	water.texture       = wt.GetString("texture",       "");
 	water.foamTexture   = wt.GetString("foamTexture",   "");

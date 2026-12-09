@@ -7689,6 +7689,10 @@ int LuaOpenGL::GetWaterRendering(lua_State* L)
 			lua_pushnumber(L, waterRendering->causticsStrength);
 			return 1;
 		} break;
+		case hashString("swellAmplitude"): {
+			lua_pushnumber(L, waterRendering->swellAmplitude);
+			return 1;
+		} break;
 		case hashString("numTiles"): {
 			lua_pushnumber(L, waterRendering->numTiles);
 			return 1;
