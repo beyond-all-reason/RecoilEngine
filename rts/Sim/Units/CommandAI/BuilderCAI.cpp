@@ -479,7 +479,7 @@ void CBuilderCAI::GiveCommandReal(const Command& c, bool fromSynced)
 
 	// stop building/reclaiming/... if the new command is not queued, i.e. replaces our current activity
 	// FIXME should happen just before CMobileCAI::GiveCommandReal? (the new cmd can still be skipped!)
-	if ((c.GetID() != CMD_WAIT) && !(c.GetOpts() & SHIFT_KEY)) {
+	if ((c.GetID() != CMD_WAIT) && (c.GetID() != CMD_REMOVE) && !(c.GetOpts() & SHIFT_KEY)) {
 		if (nonQueingCommands.find(c.GetID()) == nonQueingCommands.end()) {
 			building = false;
 			static_cast<CBuilder*>(owner)->StopBuild();
@@ -591,6 +591,35 @@ void CBuilderCAI::FinishCommand()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	buildRetries = 0;
+	const Command& cmd = commandQue.front();
+	const auto targetsUnit = [&cmd](const CUnit* unit) {
+		return unit != nullptr && (cmd.GetNumParams() == 1 || cmd.GetNumParams() == 5) && cmd.GetParam(0) == unit->id;
+	};
+	const auto targetsFeature = [&cmd](const CFeature* feature) {
+		return feature != nullptr && (cmd.GetNumParams() == 1 || cmd.GetNumParams() == 5) && cmd.GetParam(0) == feature->id + unitHandler.MaxUnits();
+	};
+	const auto targetsObject = [&](const CSolidObject* object) {
+		return targetsUnit(dynamic_cast<const CUnit*>(object)) || targetsFeature(dynamic_cast<const CFeature*>(object));
+	};
+
+	const bool endsBuild = building && cmd.IsBuildCommand() && inCommand == cmd.GetID();
+	const bool endsRestore = ownerBuilder->terraforming && cmd.GetID() == CMD_RESTORE && inCommand == CMD_RESTORE;
+	const bool endsRepair = cmd.GetID() == CMD_REPAIR && targetsUnit(ownerBuilder->curBuild);
+	const bool endsGuardAssist = cmd.GetID() == CMD_GUARD && targetsUnit(ownerBuilder->helpTerraform);
+	const bool endsCapture = cmd.GetID() == CMD_CAPTURE && targetsUnit(ownerBuilder->curCapture);
+	// Guard copies the guardee's reclaim or resurrect target without queueing an order of its own.
+	const bool endsReclaim = ownerBuilder->curReclaim != nullptr &&
+		(cmd.GetID() == CMD_GUARD || (cmd.GetID() == CMD_RECLAIM && targetsObject(ownerBuilder->curReclaim)));
+	const bool endsResurrect = ownerBuilder->curResurrect != nullptr &&
+		(cmd.GetID() == CMD_GUARD || (cmd.GetID() == CMD_RESURRECT && targetsFeature(ownerBuilder->curResurrect)));
+
+	if (endsBuild)
+		building = false;
+
+	// Stop work on the old target before FinishCommand can start the next order.
+	if (endsBuild || endsRestore || endsRepair || endsGuardAssist || endsCapture || endsReclaim || endsResurrect)
+		ownerBuilder->StopBuild();
+
 	CMobileCAI::FinishCommand();
 }
 
