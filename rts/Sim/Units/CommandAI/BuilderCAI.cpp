@@ -767,6 +767,27 @@ bool CBuilderCAI::TargetInterceptable(const CUnit* unit, float targetSpeed) {
 }
 
 
+// An explicit move waypoint in the repair area is a better signal than
+// instantaneous velocity for units turning or kiting within the area.
+static bool HasMoveGoalInRepairArea(const CUnit* builder, const CUnit* target, const float3& center, float radius)
+{
+	if (builder->immobile || target->team != builder->team || target->beingBuilt || target->commandAI == nullptr)
+		return false;
+
+	const float radiusSq = radius * radius;
+	if ((target->pos - center).SqLength2D() > radiusSq)
+		return false;
+
+	const auto& queue = target->commandAI->commandQue;
+	if (queue.empty())
+		return false;
+
+	const Command& move = queue.front();
+	return move.GetID() == CMD_MOVE && !move.IsInternalOrder() && move.GetNumParams() >= 3
+		&& (move.GetPos(0) - center).SqLength2D() <= radiusSq;
+}
+
+
 void CBuilderCAI::ExecuteRepair(Command& c)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -793,11 +814,15 @@ void CBuilderCAI::ExecuteRepair(Command& c)
 
 		if (c.GetNumParams() == 5) {
 			const float3& pos = c.GetPos(1);
-			const float radius = c.GetParam(4) + 100.0f; // do not walk too far outside repair area
+			const float radius = c.GetParam(4);
+			const float abortRadius = radius + 100.0f; // do not walk too far outside repair area
+			const bool explicitAreaRepair = c.IsInternalOrder() && commandQue.size() > 1
+				&& commandQue[1].GetID() == CMD_REPAIR && commandQue[1].GetNumParams() == 4;
 
-			if ((pos - unit->pos).SqLength2D() > radius * radius ||
+			if ((pos - unit->pos).SqLength2D() > abortRadius * abortRadius ||
 				(unit->IsMoving() && ((c.IsInternalOrder() && !TargetInterceptable(unit, unit->speed.Length2D())) || ownerBuilder->curBuild == unit)
-				&& !IsInBuildRange(unit))) {
+				&& !IsInBuildRange(unit)
+				&& !(explicitAreaRepair && HasMoveGoalInRepairArea(owner, unit, pos, radius)))) {
 				StopMoveAndFinishCommand();
 				return;
 			}
@@ -1671,6 +1696,8 @@ bool CBuilderCAI::FindRepairTargetAndRepair(
 	QuadFieldQuery qfQuery;
 	quadField.GetUnitsExact(qfQuery, pos, radius, false);
 	const CUnit* bestUnit = nullptr;
+	const CUnit* fallbackUnit = nullptr;
+	float fallbackDist = 1.0e30f;
 
 	const float maxSpeed = owner->moveType->GetMaxSpeed();
 	float unitSpeed = 0.0f;
@@ -1714,13 +1741,19 @@ bool CBuilderCAI::FindRepairTargetAndRepair(
 					dist *= (1.0f + std::max(unitSpeed - maxSpeed, 0.0f));
 				}
 				if (dist < bestDist || (!stationary && !unit->IsMoving())) {
-					// dont lock-on to units outside of our reach (for immobile builders)
-					if ((owner->immobile || (unit->IsMoving() && !TargetInterceptable(unit, unitSpeed))) && !IsInBuildRange(unit))
-						continue;
-
 					// don't repair stuff that's being reclaimed
 					if (!(options & CONTROL_KEY) && CBuilderCaches::IsUnitBeingReclaimed(unit, owner))
 						continue;
+
+					if ((owner->immobile || (unit->IsMoving() && !TargetInterceptable(unit, unitSpeed))) && !IsInBuildRange(unit)) {
+						const float sqDist = f3SqDist(unit->pos, owner->pos);
+						if (!attackEnemy && bestUnit == nullptr && sqDist < fallbackDist
+							&& HasMoveGoalInRepairArea(owner, unit, pos, radius)) {
+							fallbackUnit = unit;
+							fallbackDist = sqDist;
+						}
+						continue;
+					}
 
 					stationary |= (!stationary && !unit->IsMoving());
 
@@ -1750,6 +1783,9 @@ bool CBuilderCAI::FindRepairTargetAndRepair(
 			}
 		}
 	}
+
+	if (bestUnit == nullptr)
+		bestUnit = fallbackUnit;
 
 	if (bestUnit == nullptr) {
 		if (!trySelfRepair || !owner->unitDef->canSelfRepair || (owner->health >= owner->maxHealth))
