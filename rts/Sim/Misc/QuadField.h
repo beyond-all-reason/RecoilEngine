@@ -152,6 +152,11 @@ public:
 	 * checks coarse per-allyteam counts, so may also return true otherwise
 	 */
 	bool MayHaveEnemyUnits(float3 pos, float radius, int allyTeam) const;
+	/**
+	 * Returns false only if no unit of @c allyTeam is in any of the quads
+	 * GetQuads(pos, radius) returns; same coarse counts as above
+	 */
+	bool MayHaveAllyTeamUnits(float3 pos, float radius, int allyTeam) const;
 
 	bool InsertUnitIf(CUnit* unit, const float3& wpos);
 	bool RemoveUnitIf(CUnit* unit, const float3& wpos);
