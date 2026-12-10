@@ -413,7 +413,10 @@ void CSound::DeviceChanged(uint32_t sdlDeviceIndex, bool added)
 {
 	// handles SDL_AUDIODEVICEREMOVED and SDL_AUDIODEVICEADDED
 
-	if (!hasAlcSoftLoopBack)
+	// Only while SDL plays our output. When SDL failed to open at startup, OpenAL plays it directly
+	// and sdlDeviceID stays 0. A reopen would then init SDL audio again, which queues another ADDED
+	// event for each device, fail again, and so on without end.
+	if (!sdlOutput)
 		return;
 
 	// sdlDeviceIndex is an instance id for REMOVED events but a device index for ADDED ones
@@ -615,7 +618,8 @@ bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtaine
 			selectedDeviceName = "default";
 		}
 
-		if (obtainedSpec.channels == desiredSpec.channels) {
+		// SDL does not promise to fill obtainedSpec when the open fails
+		if (sdlDeviceID == 0 || obtainedSpec.channels == desiredSpec.channels) {
 			break;
 		}
 
