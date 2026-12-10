@@ -324,6 +324,7 @@ class CEventHandler
 		void DrawShadowFeaturesLua();
 
 		void DrawBuildSquare(int unitDefID, int x, int z, int facing, const std::vector<uint8_t>& statuses);
+		bool DrawAreaCommandDrag(int cmdID, const float3& center, float radius, bool onMiniMap);
 
 		/// @brief this UNSYNCED event is generated every GameServer::gameProgressFrameInterval
 		/// it skips network queuing and caching and can be used to calculate the current catchup

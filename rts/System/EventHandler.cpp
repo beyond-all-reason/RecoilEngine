@@ -1093,6 +1093,28 @@ void CEventHandler::DrawBuildSquare(int unitDefID, int x, int z, int facing, con
 	ITERATE_EVENTCLIENTLIST(DrawBuildSquare, unitDefID, x, z, facing, statuses);
 }
 
+bool CEventHandler::DrawAreaCommandDrag(int cmdID, const float3& center, float radius, bool onMiniMap)
+{
+	ZoneScoped;
+	if (listDrawAreaCommandDrag.empty())
+		return false;
+
+	if (onMiniMap)
+		LuaOpenGL::EnableDrawInMiniMap();
+	else
+		LuaOpenGL::EnableDrawWorld();
+
+	const bool suppressEngineDraw = ControlReverseIterateDefTrue(
+		listDrawAreaCommandDrag, &CEventClient::DrawAreaCommandDrag, cmdID, center, radius, onMiniMap);
+
+	if (onMiniMap)
+		LuaOpenGL::DisableDrawInMiniMap();
+	else
+		LuaOpenGL::DisableDrawWorld();
+
+	return suppressEngineDraw;
+}
+
 /******************************************************************************/
 /******************************************************************************/
 
