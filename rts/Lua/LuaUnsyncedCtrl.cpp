@@ -4664,6 +4664,7 @@ int LuaUnsyncedCtrl::SetVideoCapturingTimeOffset(lua_State* L)
  * @field waveFoamIntensity number?
  * @field causticsResolution number?
  * @field causticsStrength number?
+ * @field swellAmplitude number? Height of the surface swell in elmos, bump water only (default 3).
  * @field numTiles integer?
  * @field shoreWaves boolean?
  * @field forceRendering boolean?
@@ -4838,6 +4839,10 @@ int LuaUnsyncedCtrl::SetWaterParams(lua_State* L)
 
 					case hashString("causticsStrength"): {
 						waterRendering->causticsStrength = value;
+					} break;
+
+					case hashString("swellAmplitude"): {
+						waterRendering->swellAmplitude = value;
 					} break;
 
 					case hashString("numTiles"): {
