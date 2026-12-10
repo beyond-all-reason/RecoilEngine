@@ -5417,6 +5417,12 @@ int LuaSyncedCtrl::SetFeaturePieceVisible(lua_State* L)
 int LuaSyncedCtrl::SetFeaturePieceMatrix(lua_State* L)
 {
 	CFeature* feature = ParseFeature(L, __func__, 1);
+
+	if (feature == nullptr)
+		return 0;
+
+	featureHandler.QueuePrevFrameTransformUpdate(feature);
+
 	return Impl::SetObjectPieceMatrix(L, feature);
 }
 
