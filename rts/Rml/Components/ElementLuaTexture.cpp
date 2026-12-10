@@ -37,8 +37,11 @@
 
 #include "Lua/LuaOpenGLUtils.h"
 #include "Rendering/GL/myGL.h"
+#include <unordered_set>
+
 #include "Rml/Backends/RmlUi_Backend.h"
 #include "Rml/Backends/RmlUi_Renderer_GL3_Recoil.h"
+#include "Rml/SolLua/plugin/SolLuaDocument.h"
 
 #include "RmlUi/Core/ComputedValues.h"
 #include "RmlUi/Core/ElementUtilities.h"
@@ -48,20 +51,32 @@
 
 namespace RmlGui
 {
+namespace { std::unordered_set<ElementLuaTexture*> liveTextures; }
+
 ElementLuaTexture::ElementLuaTexture(const Rml::String& tag) :
 	Element(tag),
 	dimensions(-1, -1), rect_source(RectSource::None), luaTexture()
 {
 	dimensions_scale = 1.0f;
+	liveTextures.insert(this);
 	geometry_dirty = false;
 	texture_dirty = true;
 }
 
 ElementLuaTexture::~ElementLuaTexture() {
+	liveTextures.erase(this);
 	if (geometry_handle != (Rml::CompiledGeometryHandle) nullptr) {
 		GetRenderInterface()->ReleaseGeometry(geometry_handle);
 	}
 };
+
+void ElementLuaTexture::ReloadTextures()
+{
+	for (auto* texture : liveTextures) {
+		texture->texture_dirty = true;
+		texture->DirtyLayout();
+	}
+}
 
 Rml::Vector2i ElementLuaTexture::GetTextureDimensions()
 {
@@ -105,6 +120,9 @@ bool ElementLuaTexture::GetIntrinsicDimensions(Rml::Vector2f& _dimensions, float
 
 void ElementLuaTexture::OnRender()
 {
+	if (texture_dirty)
+		LoadTexture();
+
 	// Regenerate the geometry if required (this will be set if 'rect' changes but does not result
 	// in a resize).
 	if (geometry_dirty)
@@ -281,7 +299,13 @@ bool ElementLuaTexture::LoadTexture()
 		rect_source = RectSource::None;
 	}
 
-	return LuaOpenGLUtils::ParseTextureImage(RmlGui::GetLuaState(), luaTexture, source_name);
+	// resolve the texture in the Lua state the document belongs to
+	lua_State* L = RmlGui::GetLuaState();
+	if (const auto* document = dynamic_cast<Rml::SolLua::SolLuaDocument*>(GetOwnerDocument())) {
+		L = document->GetLuaState();
+	}
+
+	return LuaOpenGLUtils::ParseTextureImage(L, luaTexture, source_name);
 }
 
 void ElementLuaTexture::UpdateRect()
