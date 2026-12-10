@@ -47,7 +47,7 @@ The best place to get started is our [getting started](docs/guides/getting-start
 
 ## Contributing
 
-[![beyond-all-reason/RecoilEngine - GitHub](https://gh-card.dev/repos/beyond-all-reason/RecoilEngine.svg)](https://github.com/beyond-all-reason/RecoilEngine)
+The source code is in the [Recoil Repo] on GitHub.
 
 See [Development](development) for guides on how to build and
 develop Recoil.
