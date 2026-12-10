@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include <catch_amalgamated.hpp>
 
@@ -20,7 +21,8 @@
 // The backend (GL, input, ...) is not part of this test: stub what the SolLua bindings call.
 namespace RmlGui
 {
-	void MarkContextForRemoval(Rml::Context*) {}
+	std::vector<Rml::Context*> markedForRemoval;
+	void MarkContextForRemoval(Rml::Context* context) { markedForRemoval.push_back(context); }
 	void SetDebugContext(Rml::Context*) {}
 	Rml::Context* GetOrCreateContext(const std::string& name)
 	{
@@ -155,4 +157,52 @@ TEST_CASE("Two Lua states, Update scoped to the context's plugin: a row added by
 {
 	Fixture f(true);
 	CHECK(f.AddRowAndClick(Fixture::UpdateWith::OwnerScope) == 1);
+}
+
+// LuaMenu and LuaUI both create a context called "shared". RmlUi's context names are global, so
+// the second state used to get the first one's context, and removing one state took the other's
+// context down with it (the crash on returning to the menu).
+TEST_CASE("Two Lua states creating the same context name get their own context; removing one leaves the other")
+{
+	NullRenderInterface renderer;
+	Rml::SetRenderInterface(&renderer);
+	REQUIRE(Rml::Initialise());
+
+	{
+		sol::state a, b;
+		a.open_libraries(sol::lib::base);
+		b.open_libraries(sol::lib::base);
+		sol::state_view av(a), bv(b);
+		auto* pluginA = Rml::SolLua::Initialise(&av, "rmlDocumentId");
+		Rml::SolLua::Initialise(&bv, "rmlDocumentId");
+
+		REQUIRE(a.safe_script("context = RmlUi.CreateContext('shared')").valid());
+		REQUIRE(b.safe_script("context = RmlUi.CreateContext('shared')").valid());
+		auto* contextA = a["context"].get<Rml::Context*>();
+		auto* contextB = b["context"].get<Rml::Context*>();
+		REQUIRE(contextA != nullptr);
+		REQUIRE(contextB != nullptr);
+		CHECK(contextA != contextB);
+
+		// each state still sees its own name, and finds its own context by it. Looking up a name
+		// must not create anything (GetContext once ran the CreateContext code).
+		const std::string lookup = "name = context.name; found = RmlUi.GetContext('shared'); missing = RmlUi.GetContext('nope')";
+		REQUIRE(a.safe_script(lookup).valid());
+		REQUIRE(b.safe_script(lookup).valid());
+		CHECK(a["name"].get<std::string>() == "shared");
+		CHECK(b["name"].get<std::string>() == "shared");
+		CHECK(a["found"].get<Rml::Context*>() == contextA);
+		CHECK(b["found"].get<Rml::Context*>() == contextB);
+		CHECK(a["missing"].get<Rml::Context*>() == nullptr);
+		CHECK(pluginA->GetContexts().size() == 1);
+
+		// state A shuts down: only its context goes
+		RmlGui::markedForRemoval.clear();
+		pluginA->RemoveLuaItems();
+		REQUIRE(RmlGui::markedForRemoval.size() == 1);
+		CHECK(RmlGui::markedForRemoval.front() == contextA);
+		CHECK(Rml::GetContext(contextB->GetName()) == contextB);
+	}
+
+	Rml::Shutdown();
 }

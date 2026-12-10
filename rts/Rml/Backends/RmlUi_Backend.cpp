@@ -286,16 +286,6 @@ void RmlGui::ClearCaches()
 	ElementLuaTexture::ReloadTextures();
 }
 
-void RmlGui::Reload()
-{
-	if (RmlInitialized()) {
-		LOG_L(L_NOTICE, "[RmlGui::%s] reloading: ", __func__);
-		RmlGui::Shutdown();
-		return;
-	}
-	RmlGui::Initialize();
-}
-
 void RmlGui::SetDebugContext(Rml::Context* context)
 {
 	if (!RmlInitialized()) {

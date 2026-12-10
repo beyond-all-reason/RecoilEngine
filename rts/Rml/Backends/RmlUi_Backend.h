@@ -44,7 +44,6 @@ namespace RmlGui
 	bool RemoveLua(lua_State* lua_state);
 
 	void Shutdown();
-	void Reload();
 	// Drops what is keyed by path or by engine texture names (style sheets, templates, textures)
 	// without touching live documents. For when games or Lua states come and go.
 	void ClearCaches();

@@ -45,6 +45,17 @@
 			 return result;
 		 }
 
+		 // only the calling Lua state's own contexts: other states may use the same name
+		 Rml::Context* getContextByName(sol::this_state state, const Rml::String& name)
+		 {
+			 auto* plugin = SolLuaPlugin::ForState(state.L);
+			 if (plugin == nullptr) {
+				 return nullptr;
+			 }
+			 const auto internalName = plugin->InternalContextName(name, false);
+			 return internalName.empty() ? nullptr : RmlGui::GetContext(internalName);
+		 }
+
 		 auto getMaxContexts()
 		 {
 			 std::function<int ()> result = []() { return Rml::GetNumContexts(); };
@@ -193,11 +204,9 @@
 			  * @param name string
 			  * @return RmlUi.Context? nil if failed.
 			  */
-			 "GetContext", [slp](const Rml::String& name) -> Rml::Context* {
-				 // only this Lua state's own contexts: other states may use the same name
-				 const auto internalName = slp->InternalContextName(name, false);
-				 return internalName.empty() ? nullptr : RmlGui::GetContext(internalName);
-			 },
+			 // A plain function, not a lambda: sol gives lambdas with the same signature (like the
+			 // CreateContext one above) the same Lua metatable, so GetContext would run CreateContext.
+			 "GetContext", &functions::getContextByName,
 
 			 /***
 			  * @alias RmlUi.EventID
