@@ -1229,7 +1229,7 @@ void CCommandAI::ExecuteRemove(const Command& c)
 	const bool prevRepeat = repeatOrders;
 
 	// erase commands by a list of command types
-	bool active = false;
+	bool removeFront = false;
 	bool facBuildQueue = false;
 
 	if (facCAI) {
@@ -1270,6 +1270,13 @@ void CCommandAI::ExecuteRemove(const Command& c)
 						continue;
 				}
 
+				// FinishCommand can start the next order immediately. Remove all
+				// matching queued orders before finishing the active one.
+				if (!facCAI && ci == queue->begin()) {
+					removeFront = true;
+					continue;
+				}
+
 				if (qc.GetID() == CMD_WAIT) {
 					waitCommandsAI.RemoveWaitCommand(owner, qc);
 				}
@@ -1283,16 +1290,6 @@ void CCommandAI::ExecuteRemove(const Command& c)
 					}
 				}
 
-				if (!facCAI && (ci == queue->begin())) {
-					if (!active) {
-						active = true;
-						FinishCommand();
-						ci = queue->begin();
-						break;
-					}
-					active = true;
-				}
-
 				queue->erase(ci);
 				ci = queue->begin();
 
@@ -1302,6 +1299,11 @@ void CCommandAI::ExecuteRemove(const Command& c)
 		} while (ci != queue->end());
 	}
 
+	if (removeFront) {
+		if (queue->front().GetID() == CMD_WAIT)
+			waitCommandsAI.RemoveWaitCommand(owner, queue->front());
+		FinishCommand();
+	}
 	repeatOrders = prevRepeat;
 }
 
