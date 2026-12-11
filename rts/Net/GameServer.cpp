@@ -2820,9 +2820,16 @@ void CGameServer::UpdateLoop()
 
 		Broadcast(CBaseNetProtocol::Get().SendQuit("Server shutdown"));
 
+		// the sleeps give remote clients time to receive the quit messages; when reloading, or with
+		// only the local client (single player), there is nobody to wait for
+		bool remoteClients = false;
+		for (const GameParticipant& p: players) {
+			remoteClients |= (p.clientLink != nullptr && !p.isLocal);
+		}
+		const bool waitForClients = !reloadingServer && !myGameSetup->onlyLocal && remoteClients;
+
 		// this is to make sure the Flush has any effect at all (we don't want a forced flush)
-		// when reloading, we can assume there is only a local client and skip the sleep()'s
-		if (!reloadingServer && !myGameSetup->onlyLocal)
+		if (waitForClients)
 			spring_sleep(spring_msecs(500));
 
 		// flush the quit messages to reduce ugly network error messages on the client side
@@ -2832,7 +2839,7 @@ void CGameServer::UpdateLoop()
 		}
 
 		// now let clients close their connections
-		if (!reloadingServer && !myGameSetup->onlyLocal)
+		if (waitForClients)
 			spring_sleep(spring_msecs(1500));
 
 	} CATCH_SPRING_ERRORS
