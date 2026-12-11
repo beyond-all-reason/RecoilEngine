@@ -19,7 +19,6 @@ public:
 	enum {
 		MANEUVER_FLY_STRAIGHT = 0,
 		MANEUVER_IMMELMAN     = 1,
-		MANEUVER_IMMELMAN_INV = 2,
 	};
 
 	CStrafeAirMoveType(CUnit* owner);
@@ -57,7 +56,6 @@ private:
 public:
 	int maneuverBlockTime = 0;
 	int maneuverState = MANEUVER_FLY_STRAIGHT;
-	int maneuverSubState = 0;
 
 	bool loopbackAttack = false;
 	bool isFighter = false;
