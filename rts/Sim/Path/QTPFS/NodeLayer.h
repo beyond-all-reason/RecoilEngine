@@ -149,16 +149,20 @@ namespace QTPFS {
 		unsigned int AllocPoolNode(const INode* parent, unsigned int nn,  unsigned int x1, unsigned int z1, unsigned int x2, unsigned int z2) {
 			unsigned int idx = -1u;
 
-			if (nodeIndcs.empty())
+			// reuse returned indices first (last returned first), then issue the next fresh one
+			if (!freeNodeIndcs.empty()) {
+				idx = freeNodeIndcs.back();
+				freeNodeIndcs.pop_back();
+			} else if (maxNodesAlloced < POOL_TOTAL_SIZE) {
+				idx = maxNodesAlloced++;
+			} else {
 				return idx;
+			}
 
-			if (poolNodes[(idx = nodeIndcs.back()) / POOL_CHUNK_SIZE].empty())
+			if (poolNodes[idx / POOL_CHUNK_SIZE].empty())
 				poolNodes[idx / POOL_CHUNK_SIZE].resize(POOL_CHUNK_SIZE);
 
 			poolNodes[idx / POOL_CHUNK_SIZE][idx % POOL_CHUNK_SIZE].Init(parent, nn, x1, z1, x2, z2, idx);
-			nodeIndcs.pop_back();
-
-			if (idx >= maxNodesAlloced) { maxNodesAlloced = idx + 1; }
 
 			// LOG("%s: [%p] alloc'ed id=%d", __func__, &poolNodes, idx);
 
@@ -169,7 +173,7 @@ namespace QTPFS {
 
 		void FreePoolNode(unsigned int nodeIndex) {
 			//LOG("%s: [%p] free'ed id=%d", __func__, &poolNodes, nodeIndex);
-			nodeIndcs.push_back(nodeIndex);
+			freeNodeIndcs.push_back(nodeIndex);
 			auto* curNode = GetPoolNode(nodeIndex);
 			curNode->DeactivateNode();
 		}
@@ -221,7 +225,7 @@ namespace QTPFS {
 				}
 			}
 
-			memFootPrint += (nodeIndcs.size() * sizeof(decltype(nodeIndcs)::value_type));
+			memFootPrint += (freeNodeIndcs.capacity() * sizeof(decltype(freeNodeIndcs)::value_type));
 			return memFootPrint;
 		}
 
@@ -237,7 +241,7 @@ namespace QTPFS {
 		}
 
 		int GetNodeCount() const {
-			return POOL_TOTAL_SIZE - nodeIndcs.size();
+			return maxNodesAlloced - freeNodeIndcs.size();
 		}
 
 		int GetNodelayer() const {
@@ -260,7 +264,7 @@ namespace QTPFS {
 		}
 
 		std::vector<QTNode> poolNodes[16];
-		std::vector<unsigned int> nodeIndcs;
+		std::vector<unsigned int> freeNodeIndcs;
 
 		std::vector<INode*> selectedNodes;
 		std::vector<INode*> openNodes;
@@ -310,7 +314,7 @@ private:
 		unsigned int numOpenNodes = 0;
 		unsigned int numClosedNodes = 0;
 
-		int32_t maxNodesAlloced = 0;
+		uint32_t maxNodesAlloced = 0;
 		int32_t numRootNodes = 0;
 		int32_t xRootNodes = 0;
 		int32_t zRootNodes = 0;
