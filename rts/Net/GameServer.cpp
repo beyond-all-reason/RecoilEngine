@@ -130,7 +130,8 @@ CGameServer* gameServer = nullptr;
 CGameServer::CGameServer(
 	const std::shared_ptr<const ClientSetup> newClientSetup,
 	const std::shared_ptr<const    GameData> newGameData,
-	const std::shared_ptr<const  CGameSetup> newGameSetup
+	const std::shared_ptr<const  CGameSetup> newGameSetup,
+	std::unique_ptr<CDemoReader> newDemoReader
 ) {
 	lastPlayerInfo = serverStartTime;
 	lastUpdate = serverStartTime;
@@ -138,6 +139,9 @@ CGameServer::CGameServer(
 	myClientSetup = newClientSetup;
 	myGameData = newGameData;
 	myGameSetup = newGameSetup;
+
+	if (myGameSetup->hostDemo)
+		demoReader = std::move(newDemoReader);
 
 	Initialize();
 }
@@ -204,7 +208,12 @@ void CGameServer::Initialize()
 	// load demo (if there is one)
 	if (myGameSetup->hostDemo) {
 		Message(spring::format(PlayingDemo, myGameSetup->demoName.c_str()));
-		demoReader.reset(new CDemoReader(myGameSetup->demoName, modGameTime + 0.1f));
+
+		// a reader that already holds this demo in memory is rewound instead of reading the file again
+		if (demoReader != nullptr && demoReader->GetName() == myGameSetup->demoName)
+			demoReader->Restart(modGameTime + 0.1f);
+		else
+			demoReader.reset(new CDemoReader(myGameSetup->demoName, modGameTime + 0.1f));
 	}
 
 	// initialize players, teams & ais

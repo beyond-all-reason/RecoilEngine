@@ -69,7 +69,8 @@ public:
 	CGameServer(
 		const std::shared_ptr<const ClientSetup> newClientSetup,
 		const std::shared_ptr<const    GameData> newGameData,
-		const std::shared_ptr<const  CGameSetup> newGameSetup
+		const std::shared_ptr<const  CGameSetup> newGameSetup,
+		std::unique_ptr<CDemoReader> newDemoReader = nullptr
 	);
 
 	CGameServer(const CGameServer&) = delete; // no-copy
