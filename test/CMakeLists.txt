@@ -188,6 +188,7 @@ endif()
 	set(test_libs
 			headlessStubs
 			nowide::nowide
+			squish
 		)
 
 	# Compile the upload code too; tests replace the GL entry points with capture stubs.
