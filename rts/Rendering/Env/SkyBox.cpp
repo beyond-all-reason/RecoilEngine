@@ -46,6 +46,7 @@ void CSkyBox::Init(uint32_t textureID, uint32_t xsize, uint32_t ysize, bool conv
 	if (convertToCM) {
 		auto generateMipMaps = configHandler->GetBool("CubeTexGenerateMipMaps");
 		// here textureID represents 2D texture
+		auto flatTex = spring::ScopedResource(textureID, [](uint32_t texID) { glDeleteTextures(1, &texID); });
 
 		auto cubeTexID = spring::ScopedResource(
 			[]() { uint32_t tempID = 0; glGenTextures(1, &tempID); return tempID; }(),
@@ -166,8 +167,6 @@ void CSkyBox::Init(uint32_t textureID, uint32_t xsize, uint32_t ysize, bool conv
 		}
 
 		glDisable(GL_TEXTURE_CUBE_MAP);
-
-		glDeleteTextures(1, &textureID); // release 2D texture
 
 		skyTex.SetRawTexID(cubeTexID.Release());
 		skyTex.SetRawSize(int2(ysize, ysize));

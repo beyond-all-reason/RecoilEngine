@@ -86,6 +86,7 @@
 #include "Sim/Units/UnitDefHandler.h"
 #include "Sim/Units/UnitHandler.h"
 #include "Sim/Weapons/WeaponDefHandler.h"
+#include "Rendering/GL/SceneTarget.h"
 #include "System/Config/ConfigHandler.h"
 #include "System/Log/ILog.h"
 #include "System/Matrix44f.h"
@@ -451,6 +452,7 @@ bool LuaOpenGL::PushEntries(lua_State* L)
 	if (FBO::IsSupported())
 		REGISTER_LUA_CFUNC(RenderEnvironmentFace);
 	REGISTER_LUA_CFUNC(PublishTexture);
+	REGISTER_LUA_CFUNC(SceneTargetToneMapMask);
 
 	REGISTER_LUA_CFUNC(ActiveTexture);
 	REGISTER_LUA_CFUNC(TexEnv);
@@ -1349,6 +1351,8 @@ int LuaOpenGL::GetNumber(lua_State* L)
 
 	if (count > 64)
 		return 0;
+
+	luaL_checkstack(L, count, __func__);
 
 	GLfloat values[64];
 	glGetFloatv(pname, values);
@@ -4385,6 +4389,7 @@ int LuaOpenGL::Texture(lua_State* L)
 	// $specular    --  specular cube map
 	// $reflection  --  reflection cube map
 	// $heightmap   --  ground heightmap
+	// $scene_color, $scene_depth, $scene_tonemap_mask  --  the HDR scene target (SceneTarget = hdr)
 	// ...          --  named textures
 	//
 
@@ -4731,6 +4736,7 @@ int LuaOpenGL::CopyToTexture(lua_State* L)
 	const auto target = (GLenum)luaL_optnumber(L, 8, tex->target);
 	const auto level  = (GLenum)luaL_optnumber(L, 9, 0);
 
+	ScopedSceneReadResolve resolve;
 	glCopyTexSubImage2D(target, level, xoff, yoff, x, y, w, h);
 
 	if (tex->target != GL_TEXTURE_2D) {glDisable(tex->target);}
@@ -4954,6 +4960,9 @@ int LuaOpenGL::GenerateMipmap(lua_State* L)
  * matrices are reset to the DrawGenesis identity. Terrain reuses the player camera's ROAM tessellation, so
  * terrain the player camera has not tessellated is missing.
  *
+ * sunFree is for lighting where the sun is already the direct light; only
+ * ModernSky can leave the sun out, and the third return value says whether it did.
+ *
  * @function gl.RenderEnvironmentFace
  * @param texName string Lua cube texture of the calling handle
  * @param face integer 0..5 in OpenGL order (+X, -X, +Y, -Y, +Z, -Z)
@@ -4961,9 +4970,7 @@ int LuaOpenGL::GenerateMipmap(lua_State* L)
  * @param y number
  * @param z number
  * @param skyOnly boolean? false also draws the terrain (default true)
- * @param sunFree boolean? true leaves the sun's glow out of the sky, for
- *   lighting where the sun is already the direct light; only ModernSky can
- *   (default false)
+ * @param sunFree boolean? true leaves the sun's glow out of the sky (default false)
  * @return boolean success
  * @return string? error
  * @return boolean? sunRemoved with sunFree: whether the sun was left out
@@ -5124,6 +5131,24 @@ int LuaOpenGL::PublishTexture(lua_State* L)
 
 	lua_pushsstring(L, error);
 	return 2;
+}
+
+
+/***
+ * With `SceneTarget=hdr` the display pass only tone maps pixels marked in the mask.
+ * While the mask is on, every fragment shader drawn must write output location 1
+ * (`1.0` for scene-linear colour to tone map, `0.0` for display-referred colour); turn it off afterwards.
+ * Does nothing and returns false outside the HDR world phase or while another framebuffer is bound.
+ *
+ * @function gl.SceneTargetToneMapMask
+ * @param enable boolean
+ * @return boolean writing true when the mask is written from now on
+ */
+int LuaOpenGL::SceneTargetToneMapMask(lua_State* L)
+{
+	CheckDrawingEnabled(L, __func__);
+	lua_pushboolean(L, sceneTarget.SetToneMapMaskWrites(luaL_checkboolean(L, 1)));
+	return 1;
 }
 
 
@@ -6572,7 +6597,9 @@ int LuaOpenGL::GetFixedState(lua_State* L)
 		} break;
 		case hashString("depth"): {
 			lua_pushboolean(L, glIsEnabled(GL_DEPTH_TEST));
-			lua_pushboolean(L, glIsEnabled(GL_DEPTH_WRITEMASK));
+			GLboolean depthWriteMask = GL_FALSE;
+			glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWriteMask);
+			lua_pushboolean(L, depthWriteMask);
 
 			lua_createtable(L, 0, 1);
 			PushFixedState(GL_DEPTH_FUNC);
@@ -7071,6 +7098,7 @@ int LuaOpenGL::ReadPixels(lua_State* L)
 
 	CBitmap bmp;
 	bmp.Alloc(w, h, fSize * sizeof(float));
+	ScopedSceneReadResolve resolve;
 	glReadPixels(x, y, w, h, format, GL_FLOAT, reinterpret_cast<float*>(bmp.GetRawMem()));
 
 	const float* data = reinterpret_cast<const float*>(bmp.GetRawMem());
@@ -7196,7 +7224,10 @@ int LuaOpenGL::SaveImage(lua_State* L)
 	CBitmap bitmap;
 	bitmap.Alloc(width, height);
 
-	glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, bitmap.GetRawMem());
+	{
+		ScopedSceneReadResolve resolve;
+		glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, bitmap.GetRawMem());
+	}
 
 	if (yflip)
 		bitmap.ReverseYAxis();

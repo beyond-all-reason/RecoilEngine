@@ -146,7 +146,7 @@ bool GL::GeometryBuffer::Create(const int2 size) {
 			bufferAttachments[n] = GL_DEPTH_ATTACHMENT_EXT;
 		} else {
 			if (texTarget == GL_TEXTURE_2D)
-				glTexImage2D(texTarget, 0, GL_RGBA, size.x, size.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+				glTexImage2D(texTarget, 0, GL_RGBA8, size.x, size.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
 			else
 				glTexImage2DMultisample(texTarget, globalRendering->msaaLevel, GL_RGBA8, size.x, size.y, GL_TRUE);
 
