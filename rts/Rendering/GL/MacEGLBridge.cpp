@@ -26,7 +26,7 @@
 #include "System/Log/ILog.h"
 #include "System/Platform/Misc.h"
 
-CONFIG(float, MacRenderScale).defaultValue(1.0f).minimumValue(1.0f).maximumValue(2.0f).description("macOS only. Pixels rendered per window point: 1, 1.5 or 2. A Retina display shows 2, so higher values are sharper and cost frame rate. Capped at the display's own pixel density.");
+CONFIG(float, MacRenderScale).defaultValue(2.0f).minimumValue(1.0f).maximumValue(2.0f).description("macOS only. Pixels rendered per window point: 1, 1.5 or 2. A Retina display shows 2, so higher values are sharper and cost frame rate. Capped at the display's own pixel density.");
 
 // the few CoreGraphics display calls the bridge needs, gcc cannot parse the CoreGraphics headers
 extern "C" {
