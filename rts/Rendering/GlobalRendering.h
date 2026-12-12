@@ -364,6 +364,7 @@ public:
 	bool supportClipSpaceControl;
 	bool supportSeamlessCubeMaps;
 	bool supportFragDepthLayout;
+	bool supportGeometryShaders;
 
 	/**
 	 * Shader capabilities
