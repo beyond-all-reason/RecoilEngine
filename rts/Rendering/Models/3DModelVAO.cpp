@@ -201,9 +201,9 @@ void S3DModelVAO::UploadVBOs()
 
 	if (safeToDeleteVectors && !vertData.empty()) {
 		// all models have been uploaded in the calls above
-		// safe to clear CPU copy of the data
-		vertData.clear();
-		indxData.clear();
+		// safe to free CPU copy of the data, clear() would keep the capacity
+		decltype(vertData){}.swap(vertData);
+		decltype(indxData){}.swap(indxData);
 		vertUploadIndex = 0;
 		indxUploadIndex = 0;
 	}
