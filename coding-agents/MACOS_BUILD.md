@@ -19,17 +19,21 @@ The engine builds with Homebrew GCC, not Apple Clang, to keep floating point beh
 
 ## 2. Mesa
 
-Use Mesa 26.3.0-rc1 with the patch in `coding-agents/mesa-patches`, until 26.3 ships in Homebrew with the fix. The patch stops single frames showing blocks flipped vertically with red and blue swapped, Mesa issue 16734. Do not use 26.2.5: it leaks during load and reached a 9.7 GiB footprint 15 s into SplinterFaction.
+Use Mesa 26.3.2, unpatched. Every fix the earlier builds patched in is upstream in it, including issue 16734, which showed blocks of the screen flipped vertically with red and blue swapped. The patch in `coding-agents/mesa-patches` is only for 26.3.0-rc1 and does not apply to 26.3.0 or later. Do not use 26.2.5: it leaks during load and reached a 9.7 GiB footprint 15 s into SplinterFaction.
 
-Build it with Leon's `make-mesa.sh`, which is `installer/Mac/make-mesa.sh` on the `macos-port-2026.07.04` branch of `github.com/leonseemann/RecoilEngine`. If you have a `leon` remote, `git show leon/macos-port-2026.07.04:installer/Mac/make-mesa.sh` prints it. The script builds the EGL and Zink half and the KosmicKrisp half as two Meson builds into one prefix. Its prerequisites are the Homebrew packages above, `python3`, `cmake` and `curl`. It downloads the Mesa tarball and builds `mesa-libclc` itself.
+Homebrew's `mesa` is 26.3.2 and runs the engine, but do not package it. Its `libgallium` links Homebrew's `libLLVM` and the X11 and xcb libraries, which the package would then have to carry. Build Mesa yourself without them instead.
 
-The script finds its patches in `installer/Mac/mesa-patches` next to it. Put a copy of the script in a directory, copy `coding-agents/mesa-patches/*.patch` into its `installer/Mac/mesa-patches`, and run it from there:
+Build it with Leon's `make-mesa.sh`, which is `installer/Mac/make-mesa.sh` on the `macos-port-2026.07.04` branch of `github.com/leonseemann/RecoilEngine`. If you have a `leon` remote, `git show leon/macos-port-2026.07.04:installer/Mac/make-mesa.sh` prints it. The script builds the EGL and Zink half, with LLVM disabled, and the KosmicKrisp half as two Meson builds into one prefix. Its prerequisites are the Homebrew packages above, `python3`, `cmake` and `curl`. It downloads the Mesa tarball and builds `mesa-libclc` itself.
+
+The script applies every patch in `installer/Mac/mesa-patches` next to it, and fails if that directory has none. With no patches to apply, unpack the tarball into the work directory first, and the script skips that step:
 
 ```bash
-MESA_VERSION=26.3.0-rc1 installer/Mac/make-mesa.sh ~/dev/mesa-work/work-26.3.0-rc1-tcfix ~/dev/mesa-install-26.3.0-rc1-tcfix
+mkdir -p ~/dev/mesa-work/work-26.3.2/mesa-26.3.2
+curl -fL https://archive.mesa3d.org/mesa-26.3.2.tar.xz | tar -xJ -C ~/dev/mesa-work/work-26.3.2/mesa-26.3.2 --strip-components 1
+MESA_VERSION=26.3.2 installer/Mac/make-mesa.sh ~/dev/mesa-work/work-26.3.2 ~/dev/mesa-install-26.3.2
 ```
 
-That produced a 34 MB prefix. Its header says it pins 26.2 because 26.3 unrolls flat-varying draws. The engine now avoids that path by switching to first-vertex provoking on KosmicKrisp (`preferFirstProvokingVertex` in `rts/Rendering/GlobalRendering.cpp`), so 26.3 is the right choice.
+The prefix's `libgallium` should link only zstd and SPIRV-Tools outside the system, `otool -L` shows it. The script's header says it pins 26.2 because 26.3 unrolls flat-varying draws. The engine avoids that path by switching to first-vertex provoking on KosmicKrisp (`preferFirstProvokingVertex` in `rts/Rendering/GlobalRendering.cpp`), so 26.3 is the right choice. That unrolling is Mesa issue 16580, still open.
 
 Homebrew's `llvm` and `bison` are keg-only. The script puts them on `PATH` itself. Apple's bison is 2.3 and cannot parse Mesa's grammars.
 
@@ -39,11 +43,20 @@ Homebrew's `llvm` and `bison` are keg-only. The script puts them on `PATH` itsel
 cmake -B build-macos -G Ninja \
   -DCMAKE_C_COMPILER=/opt/homebrew/bin/gcc-16 \
   -DCMAKE_CXX_COMPILER=/opt/homebrew/bin/g++-16 \
-  -DCMAKE_BUILD_TYPE=RelWithDebInfo
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_OSX_SYSROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk \
+  -DOPENAL_INCLUDE_DIR=/opt/homebrew/opt/openal-soft/include/AL \
+  -DOPENAL_LIBRARY=/opt/homebrew/opt/openal-soft/lib/libopenal.dylib
 cmake --build build-macos -j8 --target engine-legacy
 ```
 
-That is the configuration in `build-macos/CMakeCache.txt`: GCC 16, Ninja, RelWithDebInfo. `MAC_EGL_ZINK` is ON by default on macOS. Swap `engine-legacy` for `engine-headless`, `engine-dedicated` or `unitsync` if that is all you want. `ninja -C build-macos -k 0` builds everything, tolerating the two Linux-only test targets that cannot compile here.
+That is the configuration in `build-macos/CMakeCache.txt`: GCC 16, Ninja, RelWithDebInfo.
+
+The sysroot is the SDK GCC itself was built against, `g++-16 -v` names it. Without it CMake finds frameworks in Xcode's SDK, and GCC 16 cannot parse the `xpc.h` in Xcode 27.2's macOS 27.2 SDK, which `IOSurfaceRef.h` includes. The build then fails in `MacEGLBridge.cpp` with `expected primary-expression before '__attribute__'`.
+
+The OpenAL paths make CMake take Homebrew's openal-soft rather than Apple's frozen OpenAL framework, which has no `efx.h`.
+
+GCC builds target `-mcpu=apple-m1`, the oldest Apple Silicon chip, so a build runs on every M series Mac. `MAC_EGL_ZINK` is ON by default on macOS. Swap `engine-legacy` for `engine-headless`, `engine-dedicated` or `unitsync` if that is all you want. `ninja -C build-macos -k 0` builds everything, tolerating the two Linux-only test targets that cannot compile here.
 
 Never reuse a CMake cache across a Homebrew upgrade. Cellar paths are absolute and versioned, so configure fails on a package that moved. Delete `CMakeCache.txt` and keep `CMakeFiles/`, which preserves the object files.
 
@@ -52,12 +65,12 @@ Never reuse a CMake cache across a Homebrew upgrade. Cellar paths are absolute a
 The engine loads Mesa itself, so no launcher or environment variables are needed. `MacEGLBridge` looks for Mesa in this order:
 
 1. `<exe dir>/mesa`, if it contains `lib/libEGL.1.dylib`.
-2. The `MAC_MESA_PREFIX` CMake cache value compiled into the binary. It defaults to `/opt/homebrew/opt/mesa`. Pass `-DMAC_MESA_PREFIX=<prefix>` at configure time to change it. The current `build-macos` cache points at `~/dev/mesa-install-26.3.0-rc1`, which lacks the patch, so rely on the symlink.
+2. The `MAC_MESA_PREFIX` CMake cache value compiled into the binary. It defaults to `/opt/homebrew/opt/mesa`. Pass `-DMAC_MESA_PREFIX=<prefix>` at configure time to change it.
 
 Make `build-macos/mesa` a symlink to a Mesa install prefix and that is the Mesa the engine runs:
 
 ```bash
-ln -sfn ~/dev/mesa-install-26.3.0-rc1-tcfix build-macos/mesa
+ln -sfn ~/dev/mesa-install-26.3.2 build-macos/mesa
 ```
 
 To switch Mesa builds, repoint the symlink. No relink is needed.
@@ -95,7 +108,9 @@ It runs `./spring` in `build-macos` with `--isolation-dir ~/dev/spring-testdata 
 coding-agents/test-scripts/package-macos.sh
 ```
 
-Produces `dist/recoil_<version>_arm64-macos/`, laid out like a Recoil release and carrying every non-system dylib including Mesa, so it runs on a machine with no Homebrew. The Mesa prefix defaults to `~/dev/mesa-install-26.3.0-rc1-tcfix` and `MESA_PREFIX=` overrides it. Mesa goes in the archive's `mesa/` directory, which is where the bridge looks, so `spring` is the engine binary itself with no launcher.
+Produces `dist/recoil_<version>_arm64-macos/`, laid out like a Recoil release and carrying every non-system dylib including Mesa, so it runs on a machine with no Homebrew. The Mesa prefix defaults to `~/dev/mesa-install-26.3.2` and `MESA_PREFIX=` overrides it. Mesa goes in the archive's `mesa/` directory, which is where the bridge looks, so `spring` is the engine binary itself with no launcher. Pass the output directory as an absolute path. With a relative one, the archive lands inside the package.
+
+The script prints a warning each time it rewrites a library path, because that breaks the file's signature. It re-signs each file with an ad hoc signature (`codesign -s -`) straight after, which needs no Apple developer account. Apple Silicon runs ad hoc signed code built on the same machine. On another Mac, Gatekeeper warns about an archive downloaded through a browser, because it is not signed with a Developer ID or notarised.
 
 For a build that should join games of a release, configure with `-DVERSION_OVERRIDE=<release>` on a branch made from that release tag. The engine then reports the release version, and the archive is named after it. The 2026.09.01 package built this way completed the BAR benchmark at a 10 GiB peak footprint.
 
