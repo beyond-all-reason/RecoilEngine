@@ -375,17 +375,27 @@ void CGameHelper::Explosion(const CExplosionParams& params) {
  * The area as returned by Query is approximate; exact circular filtering
  * should be implemented in the Query object if desired.
  * (It isn't necessary for e.g. GetClosest** methods.)
+ *
+ * With skipEmptyAllyTeams, an allyteam is skipped when the coarse counts of
+ * CQuadField::MayHaveAllyTeamUnits show it has no unit in the queried quads.
  */
-template<typename TFilter, typename TQuery>
+template<bool skipEmptyAllyTeams = false, typename TFilter, typename TQuery>
 static inline void QueryUnits(TFilter filter, TQuery& query)
 {
 	QuadFieldQuery qfQuery;
-	quadField.GetQuads(qfQuery, query.pos, query.radius);
+	// copy, the skip test must use the same area as GetQuads
+	const float3 scanPos = query.pos;
+	quadField.GetQuads(qfQuery, scanPos, query.radius);
 	const int tempNum = gs->GetTempNum();
 
 	for (int t = 0; t < teamHandler.ActiveAllyTeams(); ++t) { //FIXME
 		if (!filter.Team(t))
 			continue;
+
+		if constexpr (skipEmptyAllyTeams) {
+			if (!quadField.MayHaveAllyTeamUnits(scanPos, query.radius, t))
+				continue;
+		}
 
 		for (const int qi: *qfQuery.quads) {
 			const auto& allyTeamUnits = quadField.GetQuad(qi).teamUnits[t];
@@ -811,7 +821,7 @@ CUnit* CGameHelper::GetClosestEnemyUnit(const CUnit* excludeUnit, const float3& 
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	Query::ClosestUnit q(pos, searchRadius);
-	QueryUnits(Filter::Enemy_InLos(excludeUnit, searchAllyteam), q);
+	QueryUnits<true>(Filter::Enemy_InLos(excludeUnit, searchAllyteam), q);
 	return q.GetClosestUnit();
 }
 
@@ -822,7 +832,7 @@ CUnit* CGameHelper::GetClosestValidTarget(const float3& pos, float searchRadius,
 		return nullptr;
 
 	Query::ClosestValidTarget q(pos, searchRadius, cai);
-	QueryUnits(Filter::Enemy_InLos(nullptr, searchAllyteam), q);
+	QueryUnits<true>(Filter::Enemy_InLos(nullptr, searchAllyteam), q);
 	return q.GetClosestUnit();
 }
 
@@ -864,7 +874,7 @@ CUnit* CGameHelper::GetClosestEnemyAircraft(const CUnit* excludeUnit, const floa
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	Query::ClosestUnit q(pos, searchRadius);
-	QueryUnits(Filter::EnemyAircraft(excludeUnit, searchAllyteam), q);
+	QueryUnits<true>(Filter::EnemyAircraft(excludeUnit, searchAllyteam), q);
 	return q.GetClosestUnit();
 }
 
