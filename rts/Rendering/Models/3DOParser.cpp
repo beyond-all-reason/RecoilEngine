@@ -348,13 +348,18 @@ S3DOPiece* C3DOParser::AllocPiece()
 	// lazily reserve pool here instead of during Init
 	// this way games using only one model-type do not
 	// cause redundant allocation
-	if (piecePool.empty())
-		piecePool.resize(MAX_MODEL_OBJECTS * AVG_MODEL_PIECES);
+	if (piecePool.capacity() == 0)
+		piecePool.reserve(MAX_MODEL_OBJECTS * AVG_MODEL_PIECES);
 
-	if (numPoolPieces >= piecePool.size()) {
+	if (numPoolPieces >= MAX_MODEL_OBJECTS * AVG_MODEL_PIECES) {
 		throw std::bad_alloc();
 		return nullptr;
 	}
+
+	// construct pieces only when first needed; the pool never
+	// grows past its reserved capacity, so pointers stay valid
+	if (numPoolPieces == piecePool.size())
+		piecePool.emplace_back();
 
 	return &piecePool[numPoolPieces++];
 }
