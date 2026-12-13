@@ -42,7 +42,10 @@ public:
 	void HideMouse();
 	void ShowMouse();
 	void ToggleMiddleClickScroll(); /// lock+hide
-	void CancelButtonMovement(int button) { buttons[button].movement = 0; }
+	void CancelButtonMovement(int button) {
+		buttons[button].movement = 0;
+		buttons[button].offset = {0, 0};
+	}
 	void WarpMouse(int x, int y, bool moveSystemPointer = true);
 
 	void DrawSelectionBox() const; /// draw mousebox (selection box)
@@ -171,6 +174,9 @@ public:
 		float3 dir;
 		float time = 0.0f;
 		float lastRelease = -20.0f;
+		/// where the cursor is relative to the press position, as the sum of all moves since the press
+		int2 offset;
+		/// the largest offset on either axis since the press, in pixels
 		int movement = 0;
 	};
 
