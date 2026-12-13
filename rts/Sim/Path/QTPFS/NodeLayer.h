@@ -147,22 +147,21 @@ namespace QTPFS {
 		      INode* GetPoolNode(unsigned int i)       { return &poolNodes[i / POOL_CHUNK_SIZE][i % POOL_CHUNK_SIZE]; }
 
 		unsigned int AllocPoolNode(const INode* parent, unsigned int nn,  unsigned int x1, unsigned int z1, unsigned int x2, unsigned int z2) {
-			unsigned int idx = -1u;
+			const bool reuse = !freeNodeIndcs.empty();
+			if (!reuse && maxNodesAlloced >= POOL_TOTAL_SIZE)
+				return -1u;
 
-			// reuse returned indices first (last returned first), then issue the next fresh one
-			if (!freeNodeIndcs.empty()) {
-				idx = freeNodeIndcs.back();
-				freeNodeIndcs.pop_back();
-			} else if (maxNodesAlloced < POOL_TOTAL_SIZE) {
-				idx = maxNodesAlloced++;
-			} else {
-				return idx;
-			}
-
+			const unsigned int idx = reuse ? freeNodeIndcs.back() : maxNodesAlloced;
 			if (poolNodes[idx / POOL_CHUNK_SIZE].empty())
 				poolNodes[idx / POOL_CHUNK_SIZE].resize(POOL_CHUNK_SIZE);
 
 			poolNodes[idx / POOL_CHUNK_SIZE][idx % POOL_CHUNK_SIZE].Init(parent, nn, x1, z1, x2, z2, idx);
+
+			// Consume the index only after the node is ready.
+			if (reuse)
+				freeNodeIndcs.pop_back();
+			else
+				++maxNodesAlloced;
 
 			// LOG("%s: [%p] alloc'ed id=%d", __func__, &poolNodes, idx);
 
