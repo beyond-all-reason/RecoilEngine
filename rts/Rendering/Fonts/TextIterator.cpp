@@ -118,16 +118,16 @@ bool TextIterator::ExtractColorEx(CharEvent& e) const
 
     e.value = FontColors {
         .textColor = SColor {
-            static_cast<uint8_t>(text[e.endIdx - 4]),
-            static_cast<uint8_t>(text[e.endIdx - 3]),
-            static_cast<uint8_t>(text[e.endIdx - 2]),
-            static_cast<uint8_t>(text[e.endIdx - 1])
-        },
-        .outlineColor = SColor {
             static_cast<uint8_t>(text[e.endIdx - 8]),
             static_cast<uint8_t>(text[e.endIdx - 7]),
             static_cast<uint8_t>(text[e.endIdx - 6]),
             static_cast<uint8_t>(text[e.endIdx - 5])
+        },
+        .outlineColor = SColor {
+            static_cast<uint8_t>(text[e.endIdx - 4]),
+            static_cast<uint8_t>(text[e.endIdx - 3]),
+            static_cast<uint8_t>(text[e.endIdx - 2]),
+            static_cast<uint8_t>(text[e.endIdx - 1])
         }
     };
     return true;
