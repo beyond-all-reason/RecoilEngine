@@ -421,7 +421,7 @@ struct SplitWordsHandler final : TextIteratorHandler {
 
 	const float spaceAdvance;
 	word* w = nullptr;
-	uint32_t numChar = 0;
+	uint32_t printableBytes = 0;
 
 	SplitWordsHandler(CTextWrap& wrap,
 		const spring::u8string& text,
@@ -460,31 +460,18 @@ struct SplitWordsHandler final : TextIteratorHandler {
 
 	bool OnColorCode(const CharEvent& e) override
 	{
-		const auto& col = std::get<SColor>(e.value);
-		ColorCode cc;
-		cc.pos = numChar;
-		cc.colorText = col;
-		colorCodes.emplace_back(cc);
-
+		colorCodes.push_back({text.substr(e.startIdx, e.endIdx - e.startIdx), printableBytes});
 		return true;
 	}
 
-	bool OnColorCodeEx(const CharEvent& e) override
-	{
-		const auto& fc = std::get<FontColors>(e.value);
-		ColorCode cc;
-		cc.pos = numChar;
-		cc.colorText = fc.textColor;
-
-		colorCodes.emplace_back(cc);
-		return true;
-	}
+	bool OnColorCodeEx(const CharEvent& e) override { return OnColorCode(e); }
+	bool OnColorReset(const CharEvent& e) override { return OnColorCode(e); }
 
 	bool OnSpace(const CharEvent&) override
 	{
 		if (!w->isSpace) {
 			FinalizeCurrentWord();
-			StartWord(numChar, /*isSpace=*/true, /*isLineBreak=*/false);
+			StartWord(printableBytes, /*isSpace=*/true, /*isLineBreak=*/false);
 		}
 		w->numSpaces++;
 		w->width = spaceAdvance * w->numSpaces;
@@ -494,7 +481,7 @@ struct SplitWordsHandler final : TextIteratorHandler {
 	bool OnNewline(const CharEvent&) override
 	{
 		FinalizeCurrentWord();
-		StartWord(numChar, /*isSpace=*/false, /*isLineBreak=*/true);
+		StartWord(printableBytes, /*isSpace=*/false, /*isLineBreak=*/true);
 		return true;
 	}
 
@@ -502,14 +489,14 @@ struct SplitWordsHandler final : TextIteratorHandler {
 	{
 		if (w->isSpace || w->isLineBreak) {
 			FinalizeCurrentWord();
-			StartWord(numChar, /*isSpace=*/false, /*isLineBreak=*/false);
+			StartWord(printableBytes, /*isSpace=*/false, /*isLineBreak=*/false);
 		}
 
 		// Append original UTF-8 bytes for this codepoint:
 		w->text.append(text.begin() + e.startIdx, text.begin() + e.endIdx);
 
 		// only increment on printable (not on spaces/newlines)
-		numChar++;
+		printableBytes += e.endIdx - e.startIdx;
 		return true;
 	}
 
@@ -548,7 +535,7 @@ void CTextWrap::RemergeColorCodes(std::list<word>* words, const std::list<ColorC
 		word wc;
 		wc.pos = c.pos;
 		wc.isColorCode = true;
-		wc.text = toustring(c.tostring());
+		wc.text = toustring(c.bytes);
 
 		if (wi2->isSpace || wi2->isLineBreak) {
 			while(wi2 != words->end() && (wi2->isSpace || wi2->isLineBreak))
@@ -641,36 +628,4 @@ spring::u8string CTextWrap::Wrap(const spring::u8string& text, float _fontSize, 
 	spring::u8string out(text);
 	WrapInPlace(out, _fontSize, maxWidth, maxHeight);
 	return out;
-}
-
-/*******************************************************************************/
-/*******************************************************************************/
-
-std::string TextWrapHelpers::ColorCode::tostring() const
-{
-	return std::visit([](const auto& v) -> std::string {
-		using T = std::decay_t<decltype(v)>;
-		std::string res;
-		if constexpr (std::is_same_v<T, SColor>) {
-			res.resize(1 + 3);
-			res[0] = fontHandler.disableOldColorIndicators ? ColorCodeIndicator : OldColorCodeIndicator;
-			res[1] = v.r;
-			res[2] = v.g;
-			res[3] = v.b;
-		}
-		else if constexpr (std::is_same_v<T, FontColors>) {
-			res.resize(1 + 4 + 4);
-			res[0] = fontHandler.disableOldColorIndicators ? ColorCodeIndicatorEx : OldColorCodeIndicatorEx;
-			res[1] = v.textColor.r;
-			res[2] = v.textColor.g;
-			res[3] = v.textColor.b;
-			res[4] = v.textColor.a;
-			res[5] = v.outlineColor.r;
-			res[6] = v.outlineColor.g;
-			res[7] = v.outlineColor.b;
-			res[8] = v.outlineColor.a;
-		}
-
-		return res;
-	}, colorText);
 }

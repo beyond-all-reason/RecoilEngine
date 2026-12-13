@@ -14,8 +14,7 @@
 
 namespace TextWrapHelpers {
 	struct ColorCode {
-		std::string tostring() const;
-		CharVariant colorText;
+		std::string bytes;
 		uint32_t pos;
 	};
 
@@ -36,7 +35,7 @@ namespace TextWrapHelpers {
 		bool isLineBreak;
 		bool isColorCode;
 		unsigned int numSpaces;
-		unsigned int pos; //! position in the original text (needed for remerging colorcodes after wrapping; in printable chars (linebreaks and space don't count))
+		unsigned int pos; //! position in the original text (needed for remerging colorcodes after wrapping; in printable UTF-8 bytes (linebreaks and space don't count))
 	};
 	struct line {
 		line()

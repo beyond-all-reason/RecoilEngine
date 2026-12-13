@@ -426,7 +426,7 @@ struct SplitIntoLinesHandler final : TextIteratorHandler {
 	{
 		// Only keep it if there is more text after the full code sequence (old: idx+4 < end).
 		if (e.endIdx < static_cast<int>(text.size())) {
-			auto cc = e.ToString();
+			auto cc = text.substr(e.startIdx, e.endIdx - e.startIdx);
 			colorCodeStack.emplace_back(cc);
 			lines.back() += cc;
 		}
@@ -437,7 +437,7 @@ struct SplitIntoLinesHandler final : TextIteratorHandler {
 	{
 		// Only keep it if there is more text after the full code sequence (old: idx+9 < end).
 		if (e.endIdx < static_cast<int>(text.size())) {
-			auto cc = e.ToString();
+			auto cc = text.substr(e.startIdx, e.endIdx - e.startIdx);
 			colorCodeStack.emplace_back(cc);
 			lines.back() += cc;
 		}

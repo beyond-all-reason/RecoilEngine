@@ -12,7 +12,6 @@ struct FontColors {
 };
 
 using CharVariant = std::variant<char32_t, SColor, FontColors>;
-std::string CharVariantToString(const CharVariant& cv);
 
 struct CharEvent {
     int startIdx;
@@ -20,7 +19,6 @@ struct CharEvent {
     int linesSkipped;
 
     CharVariant value;
-    inline std::string ToString() const { return CharVariantToString(value); }
 };
 
 struct TextIteratorHandler {
