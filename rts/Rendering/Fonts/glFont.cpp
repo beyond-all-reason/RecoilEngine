@@ -42,10 +42,11 @@ static constexpr SColor        white(1.00f, 1.00f, 1.00f, 0.95f);
 static constexpr SColor  darkOutline(0.05f, 0.05f, 0.05f, 0.95f);
 static constexpr SColor lightOutline(0.95f, 0.95f, 0.95f, 0.80f);
 
+static constexpr float4 darkOutlineRGB = static_cast<float4>(darkOutline);
 static const float darkLuminosity = 0.05f +
-	0.2126f * std::pow(darkOutline[0], 2.2f) +
-	0.7152f * std::pow(darkOutline[1], 2.2f) +
-	0.0722f * std::pow(darkOutline[2], 2.2f);
+	0.2126f * std::pow(darkOutlineRGB[0], 2.2f) +
+	0.7152f * std::pow(darkOutlineRGB[1], 2.2f) +
+	0.0722f * std::pow(darkOutlineRGB[2], 2.2f);
 
 
 
@@ -951,7 +952,7 @@ void CglFont::glPrintTable(float x, float y, float s, const int options, const s
 	SColor curColor(255, 0, 0);
 
 	for (int i = 0; i < 3; ++i) {
-		defColor[i + 1] = uint8_t(textColor[i] * 255.0f);
+		defColor[i + 1] = textColor[i];
 		curColor[i + 1] = defColor[i + 1];
 	}
 
@@ -1047,7 +1048,7 @@ void CglFont::glPrintTable(float x, float y, float s, const int options, const s
 	SColor curColor(255, 0, 0);
 
 	for (int i = 0; i < 3; ++i) {
-		defColor[i + 1] = uint8_t(textColor[i] * 255.0f);
+		defColor[i + 1] = textColor[i];
 		curColor[i + 1] = defColor[i + 1];
 	}
 
