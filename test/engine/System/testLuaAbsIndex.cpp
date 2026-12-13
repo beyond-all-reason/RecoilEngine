@@ -6,6 +6,8 @@
 
 #include <climits>
 #include <cstdlib>
+#include <limits>
+#include <string_view>
 
 
 static void* Alloc(void*, void* ptr, size_t, size_t nsize)
@@ -125,4 +127,41 @@ TEST_CASE("LuaAbsIndex")
 		REQUIRE(CountMismatches(L) == 0);
 		REQUIRE(lua_absindex(L, -4000) == 1);
 	}
+}
+
+TEST_CASE("Lua number conversion preserves x86 results")
+{
+	State s;
+	lua_State* L = s.L;
+	REQUIRE(L != nullptr);
+
+	const auto toInteger = [L](float value) {
+		lua_pushnumber(L, value);
+		const int result = lua_tointeger(L, -1);
+		lua_pop(L, 1);
+		return result;
+	};
+
+	CHECK(toInteger(3.75f) == 3);
+	CHECK(toInteger(-3.75f) == -3);
+	CHECK(toInteger(2147483520.0f) == 2147483520); // last float below 2^31
+	CHECK(toInteger(2147483648.0f) == INT_MIN);
+	CHECK(toInteger(-2147483648.0f) == INT_MIN);
+	CHECK(toInteger(-2147483904.0f) == INT_MIN);
+	CHECK(toInteger(4294967296.0f) == INT_MIN); // Scavenger Boss signal mask
+	CHECK(toInteger(std::numeric_limits<float>::infinity()) == INT_MIN);
+	CHECK(toInteger(-std::numeric_limits<float>::infinity()) == INT_MIN);
+	CHECK(toInteger(std::numeric_limits<float>::quiet_NaN()) == INT_MIN);
+
+	// A numeric key outside the int range must still round-trip as a float.
+	lua_newtable(L);
+	lua_pushnumber(L, 2147483648.0f);
+	lua_pushboolean(L, true);
+	lua_rawset(L, -3);
+	lua_pushnumber(L, 2147483648.0f);
+	lua_rawget(L, -2);
+	CHECK(lua_toboolean(L, -1));
+
+	lua_pushnumber(L, 2147483648.0f);
+	CHECK(std::string_view(lua_tostring(L, -1)) == "2147483648");
 }

@@ -593,6 +593,11 @@
 
 	#endif
 
+#elif defined(LUA_CORE)
+	#include "System/SafeUtil.h"
+	#define lua_number2int(i, d)        ((i) = spring::SyncedFloatToInt(d))
+	#define lua_number2integer(i, d)    lua_number2int(i, d)
+
 /* this option always works, but may be slow */
 #else
 	#define lua_number2int(i, d)        ((i) = (int)(d))
