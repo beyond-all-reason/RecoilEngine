@@ -1080,11 +1080,11 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	case XZ_ATAN:
 		return int(RAD2TAANG*math::atan2((float)UNPACKX(p1), (float)UNPACKZ(p1)) + 32768 - unit->heading);
 	case XZ_HYPOT:
-		return int(math::hypot((float)UNPACKX(p1), (float)UNPACKZ(p1)) * COBSCALE);
+		return spring::SyncedFloatToInt(math::hypot((float)UNPACKX(p1), (float)UNPACKZ(p1)) * COBSCALE);
 	case ATAN:
 		return int(RAD2TAANG*math::atan2((float)p1, (float)p2));
 	case HYPOT:
-		return int(math::hypot((float)p1, (float)p2));
+		return spring::SyncedFloatToInt(math::hypot((float)p1, (float)p2));
 	case GROUND_HEIGHT:
 		return int(CGround::GetHeightAboveWater(UNPACKX(p1), UNPACKZ(p1)) * COBSCALE);
 	case GROUND_WATER_HEIGHT:
