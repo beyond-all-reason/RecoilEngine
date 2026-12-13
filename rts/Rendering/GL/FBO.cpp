@@ -5,6 +5,7 @@
  * EXT_framebuffer_object class implementation
  */
 
+#include <algorithm>
 #include <cassert>
 #include <vector>
 
@@ -65,6 +66,24 @@ GLenum FBO::GetTextureTargetByID(const GLuint id, const unsigned int i)
 	if (i < _targets.size() - 1)
 		return GetTextureTargetByID(id, i + 1);
 	return GL_INVALID_ENUM;
+}
+
+
+/**
+ * Name of the texture at attachment of the bound framebuffer, 0 if none
+ */
+GLuint FBO::GetAttachedTextureID(const GLenum attachment)
+{
+	GLint type = GL_NONE;
+	GLint id = 0;
+
+	glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_EXT, &type);
+
+	if (type != GL_TEXTURE)
+		return 0;
+
+	glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_EXT, &id);
+	return static_cast<GLuint>(id);
 }
 
 
@@ -202,11 +221,46 @@ void FBO::GLContextReinit()
 	if (!IsSupported())
 		return;
 
+	// fboTexData is keyed by texture name. A texture deleted after GLContextLost (water is
+	// recreated on every resize) can have passed its name on to an unrelated texture, e.g.
+	// a Lua texture; uploading into that would replace its storage and contents. Restore
+	// only names that are still attached to an FBO that asked for it, at the saved size.
+	std::vector<GLuint> attachedTextures;
+	const GLint oldFBO = GetCurrentBoundFBO();
+
+	for (const FBO* fbo: activeFBOs) {
+		if (!fbo->reloadOnAltTab)
+			continue;
+
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, fbo->fboId);
+
+		for (int i = 0; i < maxAttachments; ++i) {
+			attachedTextures.push_back(GetAttachedTextureID(GL_COLOR_ATTACHMENT0_EXT + i));
+		}
+		attachedTextures.push_back(GetAttachedTextureID(GL_DEPTH_ATTACHMENT_EXT));
+		attachedTextures.push_back(GetAttachedTextureID(GL_STENCIL_ATTACHMENT_EXT));
+	}
+
+	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, oldFBO);
+
 	for (auto ti = fboTexData.begin(); ti != fboTexData.end(); ++ti) {
 		const FBO::TexData& tex = ti->second;
 
+		if (std::find(attachedTextures.begin(), attachedTextures.end(), tex.id) == attachedTextures.end())
+			continue;
+
 		if (glIsTexture(tex.id)) {
 			glBindTexture(tex.target, tex.id);
+
+			GLint xsize = 0;
+			GLint ysize = 0;
+			GLint zsize = 0;
+			glGetTexLevelParameteriv(tex.target, 0, GL_TEXTURE_WIDTH, &xsize);
+			glGetTexLevelParameteriv(tex.target, 0, GL_TEXTURE_HEIGHT, &ysize);
+			glGetTexLevelParameteriv(tex.target, 0, GL_TEXTURE_DEPTH, &zsize);
+
+			if (xsize != tex.xsize || ysize != tex.ysize || zsize != tex.zsize)
+				continue;
 
 			// TODO regen mipmaps?
 			switch (tex.target) {
