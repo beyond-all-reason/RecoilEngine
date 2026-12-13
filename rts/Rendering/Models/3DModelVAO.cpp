@@ -29,7 +29,8 @@ namespace {
 		if (!vbo.IsSupported() || !vbo.IsSysMemFallback())
 			return;
 
-		vbo.Unbind();
+		if (vbo.bound)
+			vbo.Unbind();
 
 		const std::string msg = fmt::format("Out of GPU memory: could not allocate {:.1f} MB for model {} data", reqSize / (1024.0 * 1024.0), dataName);
 		LOG_L(L_ERROR, "[S3DModelVAO::UploadVBOs] %s", msg.c_str());
@@ -193,6 +194,9 @@ void S3DModelVAO::UploadVBOs()
 	RECOIL_DETAILED_TRACY_ZONE;
 	static constexpr size_t MEM_STEP = 8 * 1024 * 1024;
 	bool reinitVAO = (vao.GetIdRaw() == 0);
+
+	// allocated by the constructor, checked here so that a failure stops the load at the same point
+	CheckGPUAllocation(instVBO, instVBO.GetSize(), "instance");
 
 	if (vertData.size() > vertUploadIndex) {
 		assert(!safeToDeleteVectors);
