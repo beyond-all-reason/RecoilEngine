@@ -130,6 +130,13 @@ CGameServer* gameServer = nullptr;
 CGameServer::CGameServer(
 	const std::shared_ptr<const ClientSetup> newClientSetup,
 	const std::shared_ptr<const    GameData> newGameData,
+	const std::shared_ptr<const  CGameSetup> newGameSetup
+): CGameServer(newClientSetup, newGameData, newGameSetup, nullptr) {
+}
+
+CGameServer::CGameServer(
+	const std::shared_ptr<const ClientSetup> newClientSetup,
+	const std::shared_ptr<const    GameData> newGameData,
 	const std::shared_ptr<const  CGameSetup> newGameSetup,
 	std::unique_ptr<CDemoReader> newDemoReader
 ) {

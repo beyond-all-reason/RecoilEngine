@@ -69,8 +69,14 @@ public:
 	CGameServer(
 		const std::shared_ptr<const ClientSetup> newClientSetup,
 		const std::shared_ptr<const    GameData> newGameData,
+		const std::shared_ptr<const  CGameSetup> newGameSetup
+	);
+	// takes over a reader that already holds the demo (see Initialize)
+	CGameServer(
+		const std::shared_ptr<const ClientSetup> newClientSetup,
+		const std::shared_ptr<const    GameData> newGameData,
 		const std::shared_ptr<const  CGameSetup> newGameSetup,
-		std::unique_ptr<CDemoReader> newDemoReader = nullptr
+		std::unique_ptr<CDemoReader> newDemoReader
 	);
 
 	CGameServer(const CGameServer&) = delete; // no-copy
