@@ -24,6 +24,9 @@ public:
 	VBO& operator=(VBO&& other) noexcept;
 
 	bool IsSupported() const;
+	// true if the data is kept in main memory instead of a GL buffer: the buffer type is not
+	// supported, or a GL allocation in New() or Resize() failed and the VBO fell back to it
+	bool IsSysMemFallback() const { return !isSupported; }
 
 	// NOTE: if declared in global scope, user has to call these before exit
 	void Release() {
