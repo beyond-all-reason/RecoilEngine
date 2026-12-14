@@ -154,9 +154,15 @@ bool GameControllerTextInput::SendLabelInput() {
 
 void GameControllerTextInput::PasteText(std::string text) {
 	RECOIL_DETAILED_TRACY_ZONE;
-	// the input is a single line, so line breaks, tabs and other control characters become spaces
-	text = StringReplace(text, "\r\n", " ");
-	std::replace_if(text.begin(), text.end(), [](unsigned char c) { return (c < 0x20); }, ' ');
+	// Keep the input on one line. Count a CRLF pair as one break.
+	size_t out = 0;
+	for (size_t i = 0; i < text.size(); ++i) {
+		const char c = text[i];
+		if (c == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
+			++i;
+		text[out++] = (static_cast<unsigned char>(c) < 0x20) ? ' ' : c;
+	}
+	text.resize(out);
 
 	userInput.insert(writingPos, text);
 	writingPos += text.length();
