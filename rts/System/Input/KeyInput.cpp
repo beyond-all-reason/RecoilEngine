@@ -44,16 +44,6 @@ namespace KeyInput {
 		return (iter != scanVec.end() && iter->first == scanCode && iter->second);
 	}
 
-	void SetScanPressed(int scanCode, bool isPressed) {
-		const auto& pred = keyCmp;
-		const auto  iter = std::lower_bound(scanVec.begin(), scanVec.end(), Key{scanCode, false}, pred);
-
-		if (iter == scanVec.end() || iter->first != scanCode)
-			return;
-
-		iter->second = isPressed;
-	}
-
 	void SetKeyPressed(int keyCode, bool isPressed) {
 		const auto& pred = keyCmp;
 		const auto  iter = std::lower_bound(keyVec.begin(), keyVec.end(), Key{keyCode, false}, pred);
@@ -135,17 +125,12 @@ namespace KeyInput {
 		std::sort(keyVec.begin(), keyVec.end(), keyCmp);
 		std::sort(scanVec.begin(), scanVec.end(), keyCmp);
 
-		// Keep the physical GUI keys visible in the scans when fake Meta replaces the modifier.
-		const bool guiKeyDown = GetKeyModState(KMOD_GUI);
 		SetKeyModState(KMOD_GUI, IsKeyPressed(fakeMetaKey));
+		// Modifier aliases apply to keycodes. Leave physical scancodes as polled.
 		SetKeyPressed(SDLK_LALT  , GetKeyModState(KMOD_ALT  ));
 		SetKeyPressed(SDLK_LCTRL , GetKeyModState(KMOD_CTRL ));
 		SetKeyPressed(SDLK_LGUI  , GetKeyModState(KMOD_GUI  ));
 		SetKeyPressed(SDLK_LSHIFT, GetKeyModState(KMOD_SHIFT));
-		SetScanPressed(SDL_SCANCODE_LALT  , GetKeyModState(KMOD_ALT  ));
-		SetScanPressed(SDL_SCANCODE_LCTRL , GetKeyModState(KMOD_CTRL ));
-		SetScanPressed(SDL_SCANCODE_LGUI  , GetKeyModState(KMOD_GUI  ) || guiKeyDown);
-		SetScanPressed(SDL_SCANCODE_LSHIFT, GetKeyModState(KMOD_SHIFT));
 
 		// OR the emulated keys back in: the poll above only reflects real hardware,
 		// so anything held via debug.emulateKey* has to be re-applied here to show
