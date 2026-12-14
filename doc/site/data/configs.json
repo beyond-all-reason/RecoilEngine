@@ -2012,9 +2012,9 @@
   },
   "UseLuaMemPools": {
     "declarationFile": "/spring/rts/System/SpringApp.cpp",
-    "declarationLine": 107,
+    "declarationLine": 113,
     "description": "Whether Lua VM memory allocations are made from pools.",
-    "defaultValue": 1,
+    "defaultValue": 0,
     "type": "bool"
   },
   "UseNetMessageSmoothingBuffer": {
