@@ -749,7 +749,7 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 				return false;
 
 			if (reclaimeeUnit != nullptr) {
-				if (!reclaimeeUnit->unitDef->reclaimable)
+				if (!reclaimeeUnit->isReclaimable)
 					return false;
 				if (!reclaimeeUnit->AllowedReclaim(owner))
 					return false;
@@ -761,7 +761,7 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 				if (reclaimeeFeatureID >= unitHandler.MaxUnits()) {
 					reclaimeeFeature = featureHandler.GetFeature(reclaimeeFeatureID - unitHandler.MaxUnits());
 
-					if (reclaimeeFeature != nullptr && !reclaimeeFeature->def->reclaimable)
+					if (reclaimeeFeature != nullptr && !reclaimeeFeature->isReclaimable)
 						return false;
 				}
 			}

@@ -177,6 +177,7 @@ void CFeature::Initialize(const FeatureLoadParams& params)
 	health = def->health;
 	maxHealth = def->health;
 	reclaimTime = def->reclaimTime;
+	isReclaimable = def->reclaimable;
 
 	defResources = def->cost;
 	resources = def->cost;
@@ -321,6 +322,9 @@ bool CFeature::AddBuildPower(CUnit* builder, float amount)
 	}
 
 	// Reclaiming
+	if (!isReclaimable)
+		return false;
+
 	// avoid multisuck when reclaim has already completed during this frame
 	if (reclaimLeft <= 0.0f)
 		return false;
