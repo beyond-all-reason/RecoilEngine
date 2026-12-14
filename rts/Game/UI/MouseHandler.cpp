@@ -279,6 +279,9 @@ void CMouseHandler::MouseMove(int x, int y, int dx, int dy)
 	for (const int button: {SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT}) {
 		ButtonPressEvt& bp = buttons[button];
 
+		if (!bp.pressed)
+			continue;
+
 		bp.offset.x += dx;
 		bp.offset.y += dy;
 		bp.movement = std::max({bp.movement, std::abs(bp.offset.x), std::abs(bp.offset.y)});
@@ -362,8 +365,7 @@ void CMouseHandler::MousePress(int x, int y, int button)
 	bp.y        = y;
 	bp.camPos   = camera->GetPos();
 	bp.dir      = (dir = GetCursorCameraDir(x, y));
-	bp.movement = 0;
-	bp.offset   = {0, 0};
+	CancelButtonMovement(button);
 
 	pressedBitMask |= 1 << button;
 
