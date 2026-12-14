@@ -432,13 +432,14 @@ bool FileSystem::DirIsWritable(const std::string& dirStr)
 	// std::filesystem reports the ReadOnly attribute as missing write permission, but Windows
 	// ignores it on directories (Desktop, Documents and OneDrive folders often carry it),
 	// so test by creating a file
-	const auto testFile = dir / "__$testfile42$.test";
-	if (!nowide::ofstream(testFile).is_open())
+	// Never truncate a pre-existing file or remove it by name.
+	const auto testFile = dir / fmt::format(".recoil-write-{}-{}.tmp", GetCurrentProcessId(), GetCurrentThreadId());
+	const HANDLE file = CreateFileW(testFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+		FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+	if (file == INVALID_HANDLE_VALUE)
 		return false;
 
-	std::error_code ec;
-	fs::remove(testFile, ec);
-	return true;
+	return CloseHandle(file) != 0;
 #else
 	std::error_code ec;
 	auto perms = fs::status(dir, ec).permissions();
