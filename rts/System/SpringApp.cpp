@@ -1251,11 +1251,13 @@ bool SpringApp::MainEventHandler(const SDL_Event& event)
 		} break;
 		case SDL_EVENT_AUDIO_DEVICE_REMOVED: {
 			LOG("[SpringApp::%s][SDL_EVENT_AUDIO_DEVICE_REMOVED][1] which=%u, recording=%u", __func__, (unsigned)event.adevice.which, (unsigned)event.adevice.recording);
-			sound->DeviceChanged(event.adevice.which, false);
+			if (!event.adevice.recording)
+				sound->DeviceChanged(event.adevice.which, false);
 		} break;
 		case SDL_EVENT_AUDIO_DEVICE_ADDED: {
 			LOG("[SpringApp::%s][SDL_EVENT_AUDIO_DEVICE_ADDED][1] which=%u, recording=%u", __func__, (unsigned)event.adevice.which, (unsigned)event.adevice.recording);
-			sound->DeviceChanged(event.adevice.which, true);
+			if (!event.adevice.recording)
+				sound->DeviceChanged(event.adevice.which, true);
 		} break;
 		case SDL_EVENT_QUIT: {
 			RequestQuit();

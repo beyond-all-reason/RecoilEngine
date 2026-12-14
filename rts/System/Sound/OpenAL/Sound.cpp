@@ -139,14 +139,15 @@ void CSound::Kill()
 
 void CSound::Cleanup() {
 #ifdef ALC_SOFT_loopback
-		if (hasAlcSoftLoopBack && sdlAudioStream != nullptr) {
-			LOG("[Sound::%s][SDL_DestroyAudioStream(%p)]", __func__, sdlAudioStream);
+	// A failed reopen leaves the loopback alive while we wait for a device.
+	if (sdlOutput || sdlAudioStream != nullptr) {
+		if (sdlAudioStream != nullptr)
 			SDL_DestroyAudioStream(sdlAudioStream);
-			sdlAudioStream = nullptr;
-			sdlDeviceID = 0;
-			SDL_QuitSubSystem(SDL_INIT_AUDIO);
-		}
-	sdlOutput = false;
+		sdlAudioStream = nullptr;
+		sdlDeviceID = 0;
+		sdlOutput = false;
+		SDL_QuitSubSystem(SDL_INIT_AUDIO);
+	}
 #endif
 
 	if (curContext != nullptr) {
@@ -412,21 +413,10 @@ void CSound::DeviceChanged(uint32_t sdlDeviceIndex, bool added)
 {
 	// handles SDL_EVENT_AUDIO_DEVICE_REMOVED and SDL_EVENT_AUDIO_DEVICE_ADDED
 
-	if (!hasAlcSoftLoopBack)
+	// Removal can identify our logical device. Only retry on a playback
+	// addition when a previous SDL output has actually been lost.
+	if (!sdlOutput || (added ? (sdlDeviceID != 0) : (sdlDeviceIndex != sdlDeviceID)))
 		return;
-
-	// sdlDeviceIndex is an instance id for REMOVED events but a device index for ADDED ones
-	if (added ? (sdlDeviceID != 0) : (sdlDeviceIndex != sdlDeviceID))
-		return;
-
-	LOG("[Sound::%s] SDL failed to handle device change, reopening", __func__);
-	// In the default Recoil configuration, the default audio device is initialized via SDL3. (hasAlcSoftLoopBack == true)
-	// Most device changes are handled seamlessly by SDL3.
-	// In these cases, no event is emitted — SDL3 switches the active audio device internally through the OS-specific audio backend (WASAPI, PulseAudio, etc.).
-	// However, with certain device changes a short dropout may occur, and SDL3 will emit the SDL_EVENT_AUDIO_DEVICE_REMOVED event.
-	// Shortly afterwards, the default device can usually be reinitialized.
-
-	// This behavior can be reproduced on several test systems, for example when switching the Windows default device from monitor audio over HDMI to a sound card (HDMI->analog)
 
 	ReopenSdlDevice();
 }
@@ -436,11 +426,9 @@ void CSound::ReopenSdlDevice()
 	// also how a snd_device change is applied while SDL plays our output
 	std::lock_guard<spring::recursive_mutex> lck(soundMutex);
 
-	LOG("[Sound::%s] Pausing audio", __func__);
-	SDL_PauseAudioDevice(sdlDeviceID); // stop SDL-callback 'RenderSDLSamplesStream'
-
-	LOG("[Sound::%s] Closing audio stream", __func__);
-	SDL_DestroyAudioStream(sdlAudioStream);
+	// Destroying a stream from SDL_OpenAudioDeviceStream also closes its device.
+	if (sdlAudioStream != nullptr)
+		SDL_DestroyAudioStream(sdlAudioStream);
 	sdlAudioStream = nullptr;
 	sdlDeviceID = 0;
 
@@ -458,7 +446,13 @@ void CSound::ReopenSdlDevice()
 		return;
 	}
 
-	SDL_ResumeAudioDevice(sdlDeviceID);  // Resume SDL-callback 'RenderSDLSamplesStream'
+	if (!SDL_ResumeAudioDevice(sdlDeviceID)) {
+		LOG_L(L_ERROR, "[Sound::%s] failed to resume playback: %s", __func__, SDL_GetError());
+		SDL_DestroyAudioStream(sdlAudioStream);
+		sdlAudioStream = nullptr;
+		sdlDeviceID = 0;
+		return;
+	}
 	LOG("[Sound::%s] Reopened device", __func__);
 }
 
@@ -593,7 +587,7 @@ static const char* TypeName(ALCenum type)
 
 bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtainedSpec)
 {
-	if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+	if (!sdlOutput && !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
 		LOG("[Sound::%s] failed to initialize SDL audio, error:  \"%s\"", __func__, SDL_GetError());
 		return false;
 	}
@@ -606,6 +600,8 @@ bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtaine
 		if (n <= 0) {
 			LOG("[Sound::%s] UseSDLAudio is set, but no SDL sound devices for playback can be found. Falling back to openal-soft backends", __func__);
 			SDL_free(devices);
+			if (!sdlOutput)
+				SDL_QuitSubSystem(SDL_INIT_AUDIO);
 			return false;
 		}
 		LOG("[Sound::%s] SDL audio device(s): ", __func__);
@@ -628,7 +624,8 @@ bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtaine
 
 	if (sdlAudioStream == nullptr) {
 		LOG("[Sound::%s] failed to open SDL audio, error:  \"%s\"", __func__, SDL_GetError());
-		SDL_QuitSubSystem(SDL_INIT_AUDIO);
+		if (!sdlOutput)
+			SDL_QuitSubSystem(SDL_INIT_AUDIO);
 		return false;
 	}
 
@@ -641,7 +638,8 @@ bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtaine
 		SDL_DestroyAudioStream(sdlAudioStream);
 		sdlAudioStream = nullptr;
 		sdlDeviceID = 0;
-		SDL_QuitSubSystem(SDL_INIT_AUDIO);
+		if (!sdlOutput)
+			SDL_QuitSubSystem(SDL_INIT_AUDIO);
 		return false;
 	}
 
@@ -829,8 +827,8 @@ void CSound::InitThread(int cfgMaxSounds)
 
 	canLoadDefs = true;
 #ifdef ALC_SOFT_loopback
-	if (hasAlcSoftLoopBack && sdlDeviceID != 0)
-		SDL_ResumeAudioDevice(sdlDeviceID);
+	if (sdlOutput && !SDL_ResumeAudioDevice(sdlDeviceID))
+		LOG_L(L_ERROR, "[Sound::%s] failed to start playback: %s", __func__, SDL_GetError());
 #endif
 }
 
