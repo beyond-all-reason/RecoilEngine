@@ -2,6 +2,8 @@
 
 #include "List.h"
 
+#include <algorithm>
+#include <cmath>
 #include <SDL3/SDL_mouse.h>
 
 #include "Rendering/Fonts/glFont.h"
@@ -93,18 +95,6 @@ bool List::MousePress(int x, int y, int button)
 int List::NumDisplay()
 {
 	return std::max(1.0f, (size[1] - 2.0f * borderSpacing) / (itemHeight + itemSpacing));
-}
-
-void List::ScrollUpOne()
-{
-	if(topIndex > 0)
-		--topIndex;
-}
-
-void List::ScrollDownOne()
-{
-	if(topIndex + NumDisplay() < filteredItems->size())
-		++topIndex;
 }
 
 void List::MouseMove(int x, int y, int dx,int dy, int button)
@@ -319,16 +309,14 @@ bool List::HandleEventSelf(const SDL_Event& ev)
 			break;
 		}
 		case SDL_EVENT_MOUSE_WHEEL: {
-			float mousex, mousey;
-			SDL_GetMouseState(&mousex, &mousey);
-			if(hasFocus && MouseOver(int(mousex), int(mousey))) {
-				if (ev.wheel.y > 0) {
-					ScrollUpOne();
-				} else {
-					ScrollDownOne();
-				}
-				return true;
-			}
+			if (!hasFocus || ev.wheel.y == 0.0f || !MouseOver(int(ev.wheel.mouse_x), int(ev.wheel.mouse_y)))
+				break;
+
+			float rows;
+			wheelRemainder = std::modf(wheelRemainder + ev.wheel.y, &rows);
+			const int last = std::max(0, int(filteredItems->size()) - NumDisplay());
+			topIndex = std::clamp(topIndex - rows, 0.0f, float(last));
+			return true;
 		} break;
 		case SDL_EVENT_MOUSE_MOTION: {
 			if (!hasFocus)

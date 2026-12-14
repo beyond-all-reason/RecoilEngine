@@ -1,7 +1,6 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
-#ifndef LINE_EDIT_H
-#define LINE_EDIT_H
+#pragma once
 
 #include <string>
 
@@ -14,6 +13,7 @@ class LineEdit : public GuiElement
 {
 public:
 	LineEdit(GuiElement* parent = NULL);
+	~LineEdit() override;
 
 	std::string GetContent() const
 	{
@@ -30,11 +30,10 @@ private:
 	virtual void DrawSelf();
 	virtual bool HandleEventSelf(const SDL_Event& ev);
 
-	bool hasFocus;
+	bool startedTextInput = false;
 	bool crypt;
 	std::string content;
 	unsigned cursorPos;
 };
 
 }
-#endif

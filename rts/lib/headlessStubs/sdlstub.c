@@ -409,6 +409,10 @@ bool SDL_SetTextInputArea(SDL_Window* window, const SDL_Rect* rect, int cursor) 
 	return true;
 }
 
+bool SDL_TextInputActive(SDL_Window* window) {
+	return false;
+}
+
 bool SDL_StartTextInput(SDL_Window* window) {
 	return true;
 }
