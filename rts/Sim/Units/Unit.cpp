@@ -2217,6 +2217,9 @@ bool CUnit::AddBuildPower(CUnit* builder, float amount)
 bool CUnit::AllowedReclaim(CUnit* builder) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (!isReclaimable)
+		return false;
+
 	// Don't allow the reclaim if the unit is finished and we arent allowed to reclaim it
 	if (!beingBuilt) {
 		if (allyteam == builder->allyteam) {

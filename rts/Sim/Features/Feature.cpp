@@ -322,6 +322,9 @@ bool CFeature::AddBuildPower(CUnit* builder, float amount)
 	}
 
 	// Reclaiming
+	if (!isReclaimable)
+		return false;
+
 	// avoid multisuck when reclaim has already completed during this frame
 	if (reclaimLeft <= 0.0f)
 		return false;
