@@ -118,18 +118,9 @@ void CSound::Init()
 		soundItems.reserve(1024);
 		soundItems.emplace_back();
 	}
-	{
-		std::lock_guard<spring::mutex> lck(initMutex);
-		initDone = false;
-	}
 
+	initDone = false;
 	soundThread = Threading::CreateNewThread(std::bind(&CSound::UpdateThread, this, configHandler->GetInt("MaxSounds")));
-}
-
-void CSound::WaitForInit()
-{
-	std::unique_lock<spring::mutex> lck(initMutex);
-	initCond.wait(lck, [this]() { return initDone; });
 }
 
 void CSound::Kill()
@@ -849,11 +840,8 @@ void CSound::UpdateThread(int cfgMaxSounds)
 
 		LOG("[Sound::%s][2]", __func__);
 
-		{
-			std::lock_guard<spring::mutex> lck(initMutex);
-			initDone = true;
-		}
-		initCond.notify_all();
+		initDone = true;
+		initDone.notify_one();
 	}
 
 	while (!soundThreadQuit) {

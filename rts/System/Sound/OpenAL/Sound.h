@@ -66,7 +66,7 @@ public:
 
 	bool SoundThreadQuit() const override { return soundThreadQuit; }
 	bool CanLoadSoundDefs() const override { return canLoadDefs; }
-	void WaitForInit() override;
+	void WaitForInit() override { initDone.wait(false); }
 
 	bool LoadSoundDefsImpl(LuaParser* defsParser) override;
 	const float3& GetListenerPos() const override { return myPos; }
@@ -113,9 +113,7 @@ private:
 	spring::thread soundThread;
 
 	// set by soundThread when InitThread has returned (device ready or failed)
-	spring::mutex initMutex;
-	spring::condition_variable_any initCond;
-	bool initDone = false;
+	std::atomic<bool> initDone = {false};
 
 	spring::unordered_map<std::string, size_t> soundMap; // <name, id>
 	spring::unordered_set<std::string> preloadSet;
