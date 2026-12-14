@@ -196,7 +196,7 @@ void LocalModelPiece::SetScriptVisible(bool b)
 
 void LocalModelPiece::SavePrevModelSpaceTransform()
 {
-	prevModelSpaceTra = modelSpaceTra;
+	prevModelSpaceTra = GetModelSpaceTransform();
 }
 
 Transform LocalModelPiece::GetEffectivePrevModelSpaceTransform() const
