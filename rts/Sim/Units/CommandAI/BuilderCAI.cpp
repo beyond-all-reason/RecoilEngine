@@ -806,7 +806,7 @@ void CBuilderCAI::ExecuteRepair(Command& c)
 		// do not consider units under construction irreparable
 		// even if they can be repaired
 		bool canRepairUnit = true;
-		canRepairUnit &= ((unit->beingBuilt) || (owner->unitDef->canRepair && unit->unitDef->repairable && (unit->health < unit->maxHealth)));
+		canRepairUnit &= (unit->beingBuilt || ownerBuilder->CanRepairUnit(unit));
 		canRepairUnit &= ((unit != owner) || owner->unitDef->canSelfRepair);
 		canRepairUnit &= (!unit->soloBuilder || (unit->soloBuilder == owner));
 		canRepairUnit &= (!c.IsInternalOrder() || (c.GetOpts() & CONTROL_KEY) || !CBuilderCaches::IsUnitBeingReclaimed(unit, owner));
