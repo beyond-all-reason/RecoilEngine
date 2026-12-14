@@ -17,7 +17,7 @@ RUN apt-get update \
     zlib1g-dev libogg-dev libvorbis-dev libexpat1-dev \
     libcurl4-openssl-dev \
     xorg-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev libpci-dev \
-    libgl1-mesa-dev libglu1-mesa-dev \
+    libgl1-mesa-dev libglu1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libffi-dev pkg-config \
  && apt-get remove --purge --yes software-properties-common \
  && apt-get autoremove --purge --yes \
  && apt-get upgrade --yes \
@@ -44,16 +44,30 @@ RUN pip3 install --upgrade pip \
  && pip3 install scikit-build \
  && pip3 install cmake==3.27.*
 
+# SDL needs wayland-client >= 1.18 and wayland-scanner. Bionic ships an older version.
+RUN curl -fsSL https://wayland.freedesktop.org/releases/wayland-1.19.0.tar.xz -o wayland.tar.xz \
+ && echo 'baccd902300d354581cd5ad3cc49daa4921d55fb416a5883e218750fef166d15  wayland.tar.xz' | sha256sum -c - \
+ && tar xf wayland.tar.xz \
+ && cd wayland-1.19.0 \
+ && ./configure CC=gcc-13 CXX=g++-13 --disable-documentation --disable-dtd-validation \
+ && make -j$(nproc) && make install \
+ && cd .. && rm -rf wayland.tar.xz wayland-1.19.0
+
 # Build SDL3 from source (Ubuntu 18.04 has no SDL3 package)
 ARG SDL3_VERSION="3.2.10"
 RUN curl -fsSL "https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/SDL3-${SDL3_VERSION}.tar.gz" -o SDL3.tar.gz \
+ && echo 'f87be7b4dec66db4098e9c167b2aa34e2ca10aeb5443bdde95ae03185ed513e0  SDL3.tar.gz' | sha256sum -c - \
  && tar xzf SDL3.tar.gz \
  && mkdir -p SDL3-${SDL3_VERSION}/build \
  && cd SDL3-${SDL3_VERSION}/build \
  && /usr/local/bin/cmake .. -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 \
+    -DSDL_STATIC=ON -DSDL_SHARED=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DSDL_X11=ON -DSDL_WAYLAND=ON -DSDL_DEPS_SHARED=ON \
     -DSDL_TEST=OFF -DSDL_TESTS=OFF -DSDL_INSTALL_CMAKE_CONFIG=ON \
     -G "Unix Makefiles" \
+ && grep -qx '#define SDL_VIDEO_DRIVER_X11 1' include-config-release/build_config/SDL_build_config.h \
+ && grep -qx '#define SDL_VIDEO_DRIVER_WAYLAND 1' include-config-release/build_config/SDL_build_config.h \
  && /usr/local/bin/cmake --build . -j$(nproc) \
  && /usr/local/bin/cmake --install . \
  && cd / && rm -rf SDL3.tar.gz SDL3-${SDL3_VERSION}
