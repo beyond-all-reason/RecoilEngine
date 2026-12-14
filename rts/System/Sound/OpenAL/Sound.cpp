@@ -458,14 +458,6 @@ void CSound::ReopenSdlDevice()
 		return;
 	}
 
-	// The OpenAL loopback device remains unchanged.
-	// In fact, obtainedSpec.channels, obtainedSpec.format, and obtainedSpec.freq may have been modified by SDL3.
-	// This means the loopback device continues to run with the old values.
-	// As a result, RenderSDLSamples() may need to resample the audio.
-	// The new frameSize is already taken into account inside RenderSDLSamples().
-	//
-	// ToDo: Once OpenAL-Soft is updated, we can make use of alcReopenDeviceSOFT, etc.
-
 	SDL_ResumeAudioDevice(sdlDeviceID);  // Resume SDL-callback 'RenderSDLSamplesStream'
 	LOG("[Sound::%s] Reopened device", __func__);
 }
@@ -628,42 +620,11 @@ bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtaine
 		SDL_free(devices);
 	}
 
-	SDL_AudioSpec desiredSpec;
-	desiredSpec.format = SDL_AUDIO_S16;
-	desiredSpec.freq = 44100;
-	desiredSpec.channels = 0;
-
-	/* SDL bug: can return devices with >2 channels (3D surround), even if we ask for just 2.
-	 * This causes the 2 "primary" channels to be moved in the 3D space compared to their "normal" state
-	 * and directional sound doesn't work anymore (though volume change with distance still does).
-	 * For this reason, the engine rejects such devices down the road. Don't let it get that far and retry instead.
-	 *
-	 * Note that proper support for 3D surround sounds sounds hard, for example as of 2023 counter-strike has very weak support
-	 * for it, apparently noticeably worse than just stereo according to players, despite being in a more relevant genre. */
+	// Keep the app side identical to the OpenAL loopback across device changes.
+	// SDL converts this source to the playback device's format and channel layout.
+	const SDL_AudioSpec desiredSpec = {SDL_AUDIO_S16, 2, 44100};
 	selectedDeviceName = physicalDeviceID == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK ? "default" : ToSdlDeviceName(deviceName);
-	sdlAudioStream = nullptr;
-
-	for (int channelsDesired : {2, 1}) {
-		desiredSpec.channels = channelsDesired;
-
-		if (!deviceName.empty()) {
-			LOG("[Sound::%s] opening configured device \"%s\"", __func__, deviceName.c_str());
-		} else {
-			LOG("[Sound::%s] opening default device", __func__);
-		}
-
-		sdlAudioStream = SDL_OpenAudioDeviceStream(physicalDeviceID, &desiredSpec, RenderSDLSamplesStream, this);
-
-		if (sdlAudioStream != nullptr) {
-			SDL_GetAudioStreamFormat(sdlAudioStream, nullptr, &obtainedSpec);
-			if (obtainedSpec.channels == desiredSpec.channels) {
-				break;
-			}
-			LOG("[Sound::%s] SDL returned %d channels, when we asked for %d. Closing previously opened stream.", __func__, obtainedSpec.channels, desiredSpec.channels);
-			SDL_DestroyAudioStream(sdlAudioStream);
-			sdlAudioStream = nullptr;
-		}
-	}
+	sdlAudioStream = SDL_OpenAudioDeviceStream(physicalDeviceID, &desiredSpec, RenderSDLSamplesStream, this);
 
 	if (sdlAudioStream == nullptr) {
 		LOG("[Sound::%s] failed to open SDL audio, error:  \"%s\"", __func__, SDL_GetError());
@@ -673,21 +634,20 @@ bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtaine
 
 	sdlDeviceID = SDL_GetAudioStreamDevice(sdlAudioStream);
 
-	// Get the INPUT (source) format — this is what OpenAL must render into and
-	// what we push via SDL_PutAudioStreamData.  The OUTPUT (device) format may
-	// differ (e.g. SDL_AUDIO_F32 @ 48000 Hz) and SDL handles the conversion.
-	SDL_GetAudioStreamFormat(sdlAudioStream, &obtainedSpec, nullptr);
-
-	LOG("[Sound::%s] obtained SDL stream format: format=0x%04x channels=%d freq=%d", __func__, obtainedSpec.format, obtainedSpec.channels, obtainedSpec.freq);
-
-	// needs to be at least 1 or the callback will divide by 0
-	if ((frameSize = obtainedSpec.channels * SDL_AUDIO_BITSIZE(obtainedSpec.format) / 8) <= 0) {
-		LOG("[Sound::%s] failed to obtain valid SDL spec: numChannels=%d formatBits=%d", __func__, obtainedSpec.channels, SDL_AUDIO_BITSIZE(obtainedSpec.format));
-		Cleanup();
+	SDL_AudioSpec deviceSpec;
+	if (sdlDeviceID == 0 || !SDL_GetAudioStreamFormat(sdlAudioStream, &obtainedSpec, &deviceSpec)
+	    || obtainedSpec.format != desiredSpec.format || obtainedSpec.channels != desiredSpec.channels || obtainedSpec.freq != desiredSpec.freq) {
+		LOG_L(L_ERROR, "[Sound::%s] failed to establish the SDL mixer format", __func__);
+		SDL_DestroyAudioStream(sdlAudioStream);
+		sdlAudioStream = nullptr;
+		sdlDeviceID = 0;
+		SDL_QuitSubSystem(SDL_INIT_AUDIO);
 		return false;
 	}
 
-	LOG("[Sound::%s] frameSize=%d", __func__, frameSize);
+	frameSize = SDL_AUDIO_FRAMESIZE(obtainedSpec);
+	LOG("[Sound::%s] SDL stream source %dch %dHz %d bytes/frame, destination %dch %dHz", __func__,
+		obtainedSpec.channels, obtainedSpec.freq, frameSize, deviceSpec.channels, deviceSpec.freq);
 
 	return true;
 }
