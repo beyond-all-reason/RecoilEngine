@@ -255,7 +255,7 @@ bool CIconHandler::FreeIcon(const std::string& iconName)
 
 	auto it = iconsMap.find(iconName);
 
-	if (it == iconsMap.end())
+	if (it == iconsMap.end() || it->second == defaultIconIdx)
 		return false;
 
 	if (const auto& ai = iconsData[it->second].GetAtlasIndex(); ai > 0) {
