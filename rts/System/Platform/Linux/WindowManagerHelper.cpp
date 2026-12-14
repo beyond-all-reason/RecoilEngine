@@ -103,13 +103,11 @@ void SetWindowResizable(SDL_Window* window, bool resizable)
 void LowerWindow(SDL_Window* window)
 {
 #ifndef HEADLESS
-	SDL_SysWMinfo info;
-	SDL_VERSION(&info.version);
-	if (!SDL_GetWindowWMInfo(window, &info) || info.subsystem != SDL_SYSWM_X11)
+	const SDL_PropertiesID props = SDL_GetWindowProperties(window);
+	Display* display = (Display*)SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
+	const Window x11window = (Window)SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+	if (!display || !x11window)
 		return;
-
-	Display* display = info.info.x11.display;
-	const Window x11window = info.info.x11.window;
 
 	// mutter ignores XLowerWindow from the application itself but honours the EWMH
 	// request, sent as a pager (source 2), the client EWMH defines it for.
@@ -133,13 +131,11 @@ void LowerWindow(SDL_Window* window)
 void SetNoInitialFocus(SDL_Window* window)
 {
 #ifndef HEADLESS
-	SDL_SysWMinfo info;
-	SDL_VERSION(&info.version);
-	if (!SDL_GetWindowWMInfo(window, &info) || info.subsystem != SDL_SYSWM_X11)
+	const SDL_PropertiesID props = SDL_GetWindowProperties(window);
+	Display* display = (Display*)SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
+	const Window x11window = (Window)SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+	if (!display || !x11window)
 		return;
-
-	Display* display = info.info.x11.display;
-	const Window x11window = info.info.x11.window;
 
 	// EWMH: a _NET_WM_USER_TIME of 0 on a newly mapped window asks the window manager
 	// not to focus it; Xlib takes 32-bit property data as an array of long
