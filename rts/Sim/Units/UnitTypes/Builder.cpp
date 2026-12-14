@@ -305,6 +305,13 @@ bool CBuilder::UpdateBuild(const Command& fCommand)
 	if (curBuildee == nullptr || !cai->IsInBuildRange(curBuildee))
 		return false;
 
+	// An assist can finish between command updates. Do not turn it into a
+	// repair on the next frame. Leave the builder's own build orders alone.
+	if (!curBuildee->beingBuilt && !unitDef->canRepair && !fCommand.IsBuildCommand()) {
+		StopBuild();
+		return true;
+	}
+
 	if (fCommand.GetID() == CMD_WAIT) {
 		if (curBuildee->buildProgress < 1.0f) {
 			// prevent buildee from decaying (we cannot call StopBuild here)
