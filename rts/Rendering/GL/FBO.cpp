@@ -77,12 +77,12 @@ GLuint FBO::GetAttachedTextureID(const GLenum attachment)
 	GLint type = GL_NONE;
 	GLint id = 0;
 
-	glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_EXT, &type);
+	glGetFramebufferAttachmentParameterivEXT(GL_DRAW_FRAMEBUFFER_EXT, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_EXT, &type);
 
 	if (type != GL_TEXTURE)
 		return 0;
 
-	glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_EXT, &id);
+	glGetFramebufferAttachmentParameterivEXT(GL_DRAW_FRAMEBUFFER_EXT, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_EXT, &id);
 	return static_cast<GLuint>(id);
 }
 
@@ -226,13 +226,13 @@ void FBO::GLContextReinit()
 	// a Lua texture; uploading into that would replace its storage and contents. Restore
 	// only names that are still attached to an FBO that asked for it, at the saved size.
 	std::vector<GLuint> attachedTextures;
-	const GLint oldFBO = GetCurrentBoundFBO();
+	const GLint oldDrawFBO = GetCurrentBoundFBO();
 
 	for (const FBO* fbo: activeFBOs) {
 		if (!fbo->reloadOnAltTab)
 			continue;
 
-		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, fbo->fboId);
+		glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, fbo->fboId);
 
 		for (int i = 0; i < maxAttachments; ++i) {
 			attachedTextures.push_back(GetAttachedTextureID(GL_COLOR_ATTACHMENT0_EXT + i));
@@ -241,7 +241,7 @@ void FBO::GLContextReinit()
 		attachedTextures.push_back(GetAttachedTextureID(GL_STENCIL_ATTACHMENT_EXT));
 	}
 
-	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, oldFBO);
+	glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, oldDrawFBO);
 
 	for (auto ti = fboTexData.begin(); ti != fboTexData.end(); ++ti) {
 		const FBO::TexData& tex = ti->second;
