@@ -74,8 +74,8 @@ jobs:
             bazel-remote-sha256: 6a6b64666c2238ec6b49b7b29f5e41e4149de09417a0028897c9bffe40376876
     name: Build ${{ matrix.system.target }} engine
     runs-on:
-      # Run on 8 core, 16GiB ubuntu 24.04 machine.
-      - nscloud-ubuntu-24.04-${{ matrix.system.runs-on-arch }}-8x16-with-cache
+      # Run on 8 core, 16GiB ubuntu 26.04 machine.
+      - nscloud-ubuntu-26.04-${{ matrix.system.runs-on-arch }}-8x16-with-cache
       # Mount named cache volume `engine-${{ matrix.system.target }}`.
       - nscloud-cache-tag-engine-${{ matrix.system.target }}
       # The cache volume should be 20GiB (minimal size).
@@ -85,10 +85,10 @@ jobs:
       - nscloud-git-mirror-5gb
       # Also cache docker pulls in volume so images don't have to be pulled
       # and unpacked every time.
-      - nscloud-exp-container-image-cache
+      - nscloud-container-image-cache
     steps:
       - name: Checkout code
-        uses: namespacelabs/nscloud-checkout-action@v8
+        uses: namespacelabs/nscloud-checkout-action@c79409f8642d7fca9c1169a97f84d7ada5de1f9e # v9.0.2
         with:
           # We fetch full history because engine automatic version naming uses
           # that.
@@ -97,7 +97,7 @@ jobs:
           dissociate: true
           path: src
       - name: Setup ccache cache
-        uses: namespacelabs/nscloud-cache-action@v1
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
           path: |
             bazel-remote-data
@@ -105,7 +105,7 @@ jobs:
       - name: Restore pull request's bazel remote cache overlay
         id: pr-cache-restore
         if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: bazel-remote-data-overlay.tar
           key: pr-bazel-remote-data-${{ matrix.system.target }}-${{ github.run_id }}
@@ -120,7 +120,7 @@ jobs:
           mkdir -p overlay-workdir bazel-remote-data-merged
           sudo fuse-overlayfs -o lowerdir=bazel-remote-data,upperdir=bazel-remote-data-overlay,workdir=overlay-workdir bazel-remote-data-merged
       - name: Start remote ccache fetcher
-        uses: JarvusInnovations/background-action@2428e7b970a846423095c79d43f759abf979a635  # v1.0.7
+        uses: JarvusInnovations/background-action@1f5e5fa2462e48a95f97b54b4842d076d1008e3b # v2.0.0
         env:
           # S3 backend is enabled only when the bucket is set, so pull requests
           # use only the public endpoint. It has a Cloudflare rewrite rule
@@ -210,7 +210,7 @@ jobs:
           EOF
       - name: Save
         #if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         id: save-artifact
         with:
           name: engine-artifacts-${{ matrix.system.target }}-${{ inputs.package-suffix }}
@@ -225,7 +225,7 @@ jobs:
       - name: Save pull request's bazel remote cache overlay
         id: pr-cache-save
         if: always() && steps.pr-cache-restore.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: bazel-remote-data-overlay.tar
           key: ${{ steps.pr-cache-restore.outputs.cache-primary-key }}
