@@ -2996,13 +2996,13 @@ public:
 			{"drawprojectiles [0|1]", "Enable (1) or disable (0) drawing projectiles. No argument toggles."},
 			{"drawpings [0|1]", "Enable (1) or disable (0) drawing pings. No argument toggles. Disabling clears pings."},
 			{"simplecolors [0|1]", "Enable (1) or disable (0) simple minimap colors. No argument toggles."},
-			{"geo <geometry>", "Set minimap geometry (not available in dualscreen mode)."},
-			{"geometry <geometry>", "Set minimap geometry (not available in dualscreen mode)."},
+			{"geo <x> <y> <width> <height>", "Alias for geometry."},
+			{"geometry <x> <y> <width> <height>", "Set the minimap position from the top left and its size in pixels. The default 2 2 200 200 scales to the map aspect ratio. Unavailable in dualscreen mode."},
 			{"min [0|1]", "Minimize (1) or restore (0) minimap (not available in dualscreen mode). No argument toggles."},
 			{"minimize [0|1]", "Minimize (1) or restore (0) minimap (not available in dualscreen mode). No argument toggles."},
-			{"max [0|1]", "Maximize (1) or restore (0) minimap (not available in dualscreen mode). No argument toggles."},
-			{"maximize [0|1]", "Maximize (1) or restore (0) minimap (not available in dualscreen mode). No argument toggles."},
-			{"maxspect [0|1]", "Maximize (1) or restore (0) minimap with aspect ratio (not available in dualscreen mode). No argument toggles."},
+			{"max [0|1]", "Alias for maximize."},
+			{"maximize [0|1]", "Maximize the minimap as a square (1) or restore it (0). No argument toggles. Unavailable in dualscreen mode."},
+			{"maxspect [0|1]", "Maximize the minimap at the map aspect ratio (1) or restore it (0). No argument toggles. Unavailable in dualscreen mode."},
 			{"mouseevents [0|1]", "Enable (1) or disable (0) mouse interaction. No argument toggles."},
 			}) {
 	}
