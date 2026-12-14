@@ -61,6 +61,7 @@ public:
 	void Kill();
 
 	bool IsWorldPhase() const { return worldPhase; }
+	bool IsHDRActive() const { return sceneFBO != 0; }
 
 	// The framebuffer standing for "the window" (0 outside the world phase).
 	GLuint GetDefaultFBO() const { return worldPhase? sceneFBO: 0; }
