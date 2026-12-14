@@ -2,6 +2,9 @@
 
 #include "LineEdit.h"
 
+#include <SDL3/SDL_keyboard.h>
+
+#include "Rendering/GlobalRendering.h"
 #include "Rendering/GL/myGL.h"
 #include "Rendering/Fonts/glFont.h"
 #include "System/Misc/SpringTime.h"
@@ -10,17 +13,37 @@
 namespace agui
 {
 
+static LineEdit* focusedEdit = nullptr;
+
 LineEdit::LineEdit(GuiElement* parent)
 	: GuiElement(parent)
-	, hasFocus(false)
 	, crypt(false)
 	, cursorPos(0)
 {
 }
 
+LineEdit::~LineEdit()
+{
+	SetFocus(false);
+}
+
 void LineEdit::SetFocus(bool focus)
 {
-	hasFocus = focus;
+	if (focus == (focusedEdit == this))
+		return;
+
+	if (focus) {
+		if (focusedEdit != nullptr)
+			focusedEdit->SetFocus(false);
+		focusedEdit = this;
+		SDL_Window* window = globalRendering->GetWindow();
+		startedTextInput = !SDL_TextInputActive(window) && SDL_StartTextInput(window);
+	} else {
+		focusedEdit = nullptr;
+		if (startedTextInput)
+			SDL_StopTextInput(globalRendering->GetWindow());
+		startedTextInput = false;
+	}
 }
 
 void LineEdit::SetCrypt(bool focus)
@@ -45,7 +68,7 @@ void LineEdit::DrawSelf()
 	DrawBox(GL_QUADS, { 1.0f, 1.0f, 1.0f, opacity });
 
 	glLineWidth(1.49f);
-	if (hasFocus) {
+	if (focusedEdit == this) {
 		DrawBox(GL_LINE_LOOP, { 0.0f, 0.0f, 0.0f, opacity });
 	} else {
 		DrawBox(GL_LINE_LOOP, { 0.5f, 0.5f, 0.5f, opacity });
@@ -59,7 +82,7 @@ void LineEdit::DrawSelf()
 	}
 
 	const float textCenter = pos[1] + size[1]/2;
-	if (hasFocus) {
+	if (focusedEdit == this) {
 		// draw the caret
 		const std::string caretStr = tempText.substr(0, cursorPos);
         float caretWidth = font->GetSize() * font->GetTextWidth(caretStr) / float(screensize[0]);
@@ -85,19 +108,20 @@ bool LineEdit::HandleEventSelf(const SDL_Event& ev)
 {
 	switch (ev.type) {
 		case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-			if (MouseOver(int(ev.button.x), int(ev.button.y))) {
-				hasFocus = true;
-			} else {
-				hasFocus = false;
-			}
+			SetFocus(MouseOver(int(ev.button.x), int(ev.button.y)));
+			if (focusedEdit == this)
+				return true;
 			break;
 		}
 		case SDL_EVENT_TEXT_INPUT: {
+			if (focusedEdit != this)
+				break;
 			content.insert(cursorPos, ev.text.text);
-			cursorPos+=strlen(ev.text.text);
-		} break;
+			cursorPos += strlen(ev.text.text);
+			return true;
+		}
 		case SDL_EVENT_KEY_DOWN: {
-			if (!hasFocus) {
+			if (focusedEdit != this) {
 				break;
 			}
 			switch(ev.key.key)
@@ -115,7 +139,7 @@ bool LineEdit::HandleEventSelf(const SDL_Event& ev)
 					break;
 				}
 				case SDLK_ESCAPE: {
-					hasFocus = false;
+					SetFocus(false);
 					break;
 				}
 				case SDLK_RIGHT: {

@@ -1,7 +1,6 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
-#ifndef LIST_H
-#define LIST_H
+#pragma once
 
 #include <string>
 #include <vector>
@@ -54,8 +53,6 @@ private:
 	void DownPage();
 	bool MouseUpdate(int x, int y);
 	void UpdateTopIndex();
-	void ScrollUpOne();
-	void ScrollDownOne();
 	int NumDisplay();
 	float ScaleFactor();
 
@@ -71,6 +68,7 @@ private:
 	float itemHeight;
 	bool hasFocus;
 	int topIndex;
+	float wheelRemainder = 0.0f;
 
 	GuiElement scrollbar;
 	bool activeScrollbar;
@@ -84,5 +82,3 @@ private:
 };
 
 }
-
-#endif /* GLLIST_H */
