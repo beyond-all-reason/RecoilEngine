@@ -177,6 +177,7 @@ void CFeature::Initialize(const FeatureLoadParams& params)
 	health = def->health;
 	maxHealth = def->health;
 	reclaimTime = def->reclaimTime;
+	isReclaimable = def->reclaimable;
 
 	defResources = def->cost;
 	resources = def->cost;

@@ -392,7 +392,7 @@ bool CBuilderCAI::IsBuildPosBlocked(const BuildInfo& bi, const CUnit** nanoFrame
 	// there is a feature or the terrain is unsuitable
 	// (in the former case feature must be reclaimable)
 	if (u == nullptr)
-		return (feature == nullptr || !feature->def->reclaimable);
+		return (feature == nullptr || !feature->isReclaimable);
 
 	// unit blocks the pos, can it move away?
 	return (u->immobile);
@@ -573,7 +573,7 @@ void CBuilderCAI::SlowUpdate()
 void CBuilderCAI::ReclaimFeature(CFeature* f)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (!owner->unitDef->canReclaim || !f->def->reclaimable) {
+	if (!owner->unitDef->canReclaim || !f->isReclaimable) {
 		// FIXME user shouldn't be able to queue buildings on top of features
 		// in the first place (in this case).
 		StopMoveAndFinishCommand();
@@ -1100,7 +1100,7 @@ void CBuilderCAI::ExecuteReclaim(Command& c)
 				}
 			}
 
-			if (unit != nullptr && unit != owner && unit->unitDef->reclaimable && UpdateTargetLostTimer(unit->id) && unit->AllowedReclaim(owner)) {
+			if (unit != nullptr && unit != owner && unit->isReclaimable && UpdateTargetLostTimer(unit->id) && unit->AllowedReclaim(owner)) {
 				if (!ReclaimObject(unit)) {
 					StopMoveAndFinishCommand();
 				} else {
@@ -1388,7 +1388,7 @@ int CBuilderCAI::GetDefaultCmd(const CUnit* pointed, const CFeature* feature)
 			if (owner->unitDef->canAttack && (owner->maxRange > 0.0f))
 				return CMD_ATTACK;
 
-			if (owner->unitDef->canReclaim && pointed->unitDef->reclaimable)
+			if (owner->unitDef->canReclaim && pointed->isReclaimable)
 				return CMD_RECLAIM;
 		} else {
 			const bool canAssistPointed = ownerBuilder->CanAssistUnit(pointed);
@@ -1410,7 +1410,7 @@ int CBuilderCAI::GetDefaultCmd(const CUnit* pointed, const CFeature* feature)
 		if (owner->unitDef->canResurrect && feature->udef != nullptr)
 			return CMD_RESURRECT;
 
-		if (owner->unitDef->canReclaim && feature->def->reclaimable)
+		if (owner->unitDef->canReclaim && feature->isReclaimable)
 			return CMD_RECLAIM;
 	}
 
@@ -1451,7 +1451,7 @@ int CBuilderCAI::FindReclaimTarget(const float3& pos, float radius, unsigned cha
 		for (const CUnit* u: *qfQuery.units) {
 			if (u == owner)
 				continue;
-			if (!u->unitDef->reclaimable)
+			if (!u->isReclaimable)
 				continue;
 			if (!((!recEnemy && !recEnemyOnly) || !teamHandler.Ally(owner->allyteam, u->allyteam)))
 				continue;
@@ -1490,7 +1490,7 @@ int CBuilderCAI::FindReclaimTarget(const float3& pos, float radius, unsigned cha
 		bool metal = false;
 
 		for (const CFeature* f: *qfQuery.features) {
-			if (!f->def->reclaimable)
+			if (!f->isReclaimable)
 				continue;
 			if (!recSpecial && !f->def->autoreclaim)
 				continue;

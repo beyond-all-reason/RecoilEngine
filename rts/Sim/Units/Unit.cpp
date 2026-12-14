@@ -285,6 +285,7 @@ void CUnit::PreInit(const UnitLoadParams& params)
 	armorType = unitDef->armorType;
 	category = unitDef->category;
 	leaveTracks = unitDef->decalDef.leaveTrackDecals;
+	isReclaimable = unitDef->reclaimable;
 
 	unitToolTipMap.Set(id, unitDef->humanName + " - " + unitDef->tooltip);
 
