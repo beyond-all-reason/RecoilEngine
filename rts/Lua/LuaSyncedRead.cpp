@@ -251,6 +251,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetUnitBuildFacing);
 	REGISTER_LUA_CFUNC(GetUnitIsBuilding);
 	REGISTER_LUA_CFUNC(GetUnitWorkerTask);
+	REGISTER_LUA_CFUNC(GetUnitWorkerCapabilities);
 	REGISTER_LUA_CFUNC(GetUnitEffectiveBuildRange);
 	REGISTER_LUA_CFUNC(GetUnitCurrentBuildPower);
 	REGISTER_LUA_CFUNC(GetUnitHarvestStorage);
@@ -4757,6 +4758,31 @@ int LuaSyncedRead::GetUnitWorkerTask(lua_State* L)
 		return GetFactoryWorkerTask(L, factory);
 
 	return 0;
+}
+
+/***
+ * @function Spring.GetUnitWorkerCapabilities
+ * @param unitID UnitID
+ * @return boolean? canAssist
+ * @return boolean canRepair
+ * @return boolean canReclaim
+ * @return boolean canResurrect
+ * @return boolean canCapture
+ * @return boolean canRestore
+ */
+int LuaSyncedRead::GetUnitWorkerCapabilities(lua_State* L)
+{
+	const CUnit* unit = ParseInLosUnit(L, __func__, 1);
+	if (unit == nullptr)
+		return 0;
+
+	lua_pushboolean(L, unit->canAssist);
+	lua_pushboolean(L, unit->canRepair);
+	lua_pushboolean(L, unit->canReclaim);
+	lua_pushboolean(L, unit->canResurrect);
+	lua_pushboolean(L, unit->canCapture);
+	lua_pushboolean(L, unit->canRestore);
+	return 6;
 }
 
 /***

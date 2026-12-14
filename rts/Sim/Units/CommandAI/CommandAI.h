@@ -96,6 +96,7 @@ public:
 	void UpdateCommandDescription(unsigned int cmdDescIdx, SCommandDescription&& modCmdDesc);
 	void InsertCommandDescription(unsigned int cmdDescIdx, SCommandDescription&& cmdDesc);
 	bool RemoveCommandDescription(unsigned int cmdDescIdx);
+	void SetCommandDescriptionDisabled(int cmdID, bool disabled);
 
 	void UpdateNonQueueingCommands();
 

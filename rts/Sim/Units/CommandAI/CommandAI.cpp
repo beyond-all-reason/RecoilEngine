@@ -460,6 +460,22 @@ bool CCommandAI::RemoveCommandDescription(unsigned int cmdDescIdx)
 	return true;
 }
 
+void CCommandAI::SetCommandDescriptionDisabled(int cmdID, bool disabled)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	for (unsigned int n = 0; n < possibleCommands.size(); n++) {
+		if (possibleCommands[n]->id != cmdID)
+			continue;
+		if (possibleCommands[n]->disabled == disabled)
+			return;
+
+		SCommandDescription c = *possibleCommands[n];
+		c.disabled = disabled;
+		UpdateCommandDescription(n, std::move(c));
+		return;
+	}
+}
+
 
 void CCommandAI::UpdateNonQueueingCommands()
 {
@@ -733,7 +749,7 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 		case CMD_CAPTURE: {
 			const CUnit* capturee = GetCommandUnit(c, 0);
 
-			if (!ud->canCapture)
+			if (!owner->canCapture)
 				return false;
 			if (capturee != nullptr && !capturee->pos.IsInBounds())
 				return false;
@@ -745,7 +761,7 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 
 			if (c.IsAreaCommand())
 				return true;
-			if (!ud->canReclaim)
+			if (!owner->canReclaim)
 				return false;
 
 			if (reclaimeeUnit != nullptr) {
@@ -768,24 +784,24 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 		} break;
 
 		case CMD_RESTORE: {
-			if (!ud->canRestore || mapDamage->Disabled())
+			if (!owner->canRestore || mapDamage->Disabled())
 				return false;
 		} break;
 
 		case CMD_RESURRECT: {
-			if (!ud->canResurrect)
+			if (!owner->canResurrect)
 				return false;
 		} break;
 
 		case CMD_REPAIR: {
 			const CUnit* repairee = GetCommandUnit(c, 0);
 
-			if (!ud->canRepair && !ud->canAssist)
+			if (!owner->canRepair && !owner->canAssist)
 				return false;
 
 			if (repairee != nullptr && !repairee->pos.IsInBounds())
 				return false;
-			if (repairee != nullptr && ((repairee->beingBuilt && !ud->canAssist) || (!repairee->beingBuilt && !ud->canRepair)))
+			if (repairee != nullptr && ((repairee->beingBuilt && !owner->canAssist) || (!repairee->beingBuilt && !owner->canRepair)))
 				return false;
 		} break;
 	}
