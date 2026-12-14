@@ -20,13 +20,7 @@ ChatMessage::ChatMessage(int from, int dest, const std::string& chat)
 	if (msgSize > MAX_MSG_SIZE)
 		msgSize = utf8::PrevChar(chat, MAX_MSG_SIZE + 1);
 
-	msg.resize(msgSize);
-
-	const auto beg = chat.begin();
-	const auto end = chat.begin() + msg.size();
-
-	std::fill(msg.begin(), msg.end(), 0);
-	std::copy(beg, end, msg.begin());
+	msg.assign(chat, 0, msgSize);
 }
 
 ChatMessage::ChatMessage(std::shared_ptr<const netcode::RawPacket> data)
