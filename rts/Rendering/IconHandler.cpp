@@ -98,6 +98,12 @@ bool CIconHandler::UpdateAtlasData(size_t atlasIdx)
 		invalidIcons.erase(it);
 	}
 
+	const auto useDefaultForInvalidIcons = [&]() {
+		const auto& defTC = iconsData[defaultIconIdx].GetTexCoords();
+		for (const auto& iconName : invalidIcons)
+			iconsData[*iconsMap.try_get(iconName)].SetTexCoords(defTC);
+	};
+
 	// everything above was loaded from a single image atlas, no need to run CTextureRenderAtlas machinery
 	if (auto allFiles = atlas->GetAllFileNames(); allFiles.size() == 1) {
 		const auto& uniqueSubTexMap = atlas->GetUniqueSubTexMap();
@@ -107,11 +113,7 @@ bool CIconHandler::UpdateAtlasData(size_t atlasIdx)
 			item.SetTexCoords(AtlasedTexture{ it->second.subTexCoords, 0 });
 		}
 
-		const auto& defTC = iconsData[defaultIconIdx].GetTexCoords();
-		for (const auto& iconName : invalidIcons) {
-			auto& item = iconsData[*iconsMap.try_get(iconName)];
-			item.SetTexCoords(defTC);
-		}
+		useDefaultForInvalidIcons();
 
 		return true;
 	}
@@ -126,11 +128,7 @@ bool CIconHandler::UpdateAtlasData(size_t atlasIdx)
 		item.SetTexCoords(atlas->GetTexture(iconName));
 	}
 
-	const auto& defTC = iconsData[defaultIconIdx].GetTexCoords();
-	for (const auto& iconName : invalidIcons) {
-		auto& item = iconsData[*iconsMap.try_get(iconName)];
-		item.SetTexCoords(defTC);
-	}
+	useDefaultForInvalidIcons();
 
 	return true;
 }
