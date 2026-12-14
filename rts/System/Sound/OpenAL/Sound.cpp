@@ -522,6 +522,7 @@ static void SDLCALL RenderSDLSamples(void* userdata, Uint8* stream, int len)
 
 static int sdlCallbackDebugCount = 0;
 
+// SDL_AudioStreamCallback also passes the total queue request. Only supply the shortfall.
 static void SDLCALL RenderSDLSamplesStream(void* userdata, SDL_AudioStream *stream, int additional_amount, int /* total_amount */)
 {
 	if (additional_amount <= 0)
