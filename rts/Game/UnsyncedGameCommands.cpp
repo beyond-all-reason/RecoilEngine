@@ -4,6 +4,10 @@
 #include <functional>
 #include <tuple>
 
+// SDL declares parameters named camera. Include it before Camera.h defines that macro.
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_video.h>
+
 #include "UnsyncedGameCommands.h"
 
 #include "UnsyncedActionExecutor.h"
@@ -110,16 +114,6 @@
 #include "System/Sound/ISound.h"
 #include "System/Sound/ISoundChannels.h"
 #include "System/Sync/DumpState.h"
-
-#ifdef camera
-#undef camera
-#endif
-#include <SDL3/SDL_events.h>
-#include <SDL3/SDL_video.h>
-#ifdef camera
-#undef camera
-#endif
-#define camera (CCamera::GetActive())
 
 namespace { // prevents linking problems in case of duplicate symbols
 

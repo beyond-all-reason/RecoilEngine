@@ -217,10 +217,6 @@ IHardwareCursor* IHardwareCursor::Alloc(void* mem) {
 	static_assert(sizeof(HardwareCursorSDL) <= CMouseCursor::HWC_MEM_SIZE, "");
 
 	const SDL_PropertiesID props = SDL_GetWindowProperties(globalRendering->GetWindow());
-	const char* wmStr = SDL_GetStringProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr);
-	if (wmStr || SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr)) {
-		return (new (mem) HardwareCursorSDL());
-	}
 	if (SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr)) {
 		return (new (mem) HardwareCursorX11());
 	}
