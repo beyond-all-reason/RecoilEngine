@@ -19,13 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Validate library repository
-        env:
-          LIBRARY_REPOSITORY: ${{ vars.RECOIL_LUA_LIBRARY_RESPOSITORY }}
+        if: ${{ !contains(vars.RECOIL_LUA_LIBRARY_RESPOSITORY, '/') }}
         run: |
-          if [ -z "$LIBRARY_REPOSITORY" ]; then
-            echo "::error::Set RECOIL_LUA_LIBRARY_RESPOSITORY to the library repository."
-            exit 1
-          fi
+          echo "::error::Set RECOIL_LUA_LIBRARY_RESPOSITORY to owner/repository."
+          exit 1
 
       - name: Configure git
         run: |
