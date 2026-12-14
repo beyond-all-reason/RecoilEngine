@@ -743,10 +743,10 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 			const CUnit* reclaimeeUnit = GetCommandUnit(c, 0);
 			const CFeature* reclaimeeFeature = nullptr;
 
-			if (c.IsAreaCommand())
-				return true;
 			if (!ud->canReclaim)
 				return false;
+			if (c.IsAreaCommand())
+				return true;
 
 			if (reclaimeeUnit != nullptr) {
 				if (!reclaimeeUnit->unitDef->reclaimable)
