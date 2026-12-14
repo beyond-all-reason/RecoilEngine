@@ -573,7 +573,7 @@ void CBuilderCAI::SlowUpdate()
 void CBuilderCAI::ReclaimFeature(CFeature* f)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (!owner->unitDef->canReclaim || !f->isReclaimable) {
+	if (!owner->unitDef->canReclaim || (ownerBuilder->reclaimSpeed <= 0.0f) || !f->isReclaimable) {
 		// FIXME user shouldn't be able to queue buildings on top of features
 		// in the first place (in this case).
 		StopMoveAndFinishCommand();
@@ -917,20 +917,20 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 
 
 	if (CBuilder* b = dynamic_cast<CBuilder*>(guardee)) {
-		if (b->terraforming) {
+		if (b->terraforming && (ownerBuilder->terraformSpeed > 0.0f)) {
 			if (MoveInBuildRange(b->terraformCenter, b->terraformRadius * 0.7f)) {
 				ownerBuilder->HelpTerraform(b);
 			} else {
 				StopSlowGuard();
 			}
 			return;
-		} else if (b->curReclaim && !b->curReclaim->detached && owner->unitDef->canReclaim) {
+		} else if (b->curReclaim && !b->curReclaim->detached && owner->unitDef->canReclaim && (ownerBuilder->reclaimSpeed > 0.0f)) {
 			StopSlowGuard();
 			if (!ReclaimObject(b->curReclaim)) {
 				StopMove();
 			}
 			return;
-		} else if (b->curResurrect && !b->curResurrect->detached && owner->unitDef->canResurrect) {
+		} else if (b->curResurrect && !b->curResurrect->detached && owner->unitDef->canResurrect && (ownerBuilder->resurrectSpeed > 0.0f)) {
 			StopSlowGuard();
 			if (!ResurrectObject(b->curResurrect)) {
 				StopMove();
@@ -943,8 +943,8 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 		const bool pushRepairCommand =
 			(  b->curBuild != nullptr) &&
 			(  b->curBuild->soloBuilder == nullptr || b->curBuild->soloBuilder == owner) &&
-			(( b->curBuild->beingBuilt && owner->unitDef->canAssist) ||
-			( !b->curBuild->beingBuilt && owner->unitDef->canRepair));
+			(( b->curBuild->beingBuilt && owner->unitDef->canAssist && (ownerBuilder->buildSpeed  > 0.0f)) ||
+			( !b->curBuild->beingBuilt && owner->unitDef->canRepair && (ownerBuilder->repairSpeed > 0.0f)));
 
 		if (pushRepairCommand) {
 			StopSlowGuard();
@@ -963,8 +963,8 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 		const bool pushRepairCommand =
 			(  fac->curBuild != nullptr) &&
 			(  fac->curBuild->soloBuilder == nullptr || fac->curBuild->soloBuilder == owner) &&
-			(( fac->curBuild->beingBuilt && owner->unitDef->canAssist) ||
-			 (!fac->curBuild->beingBuilt && owner->unitDef->canRepair));
+			(( fac->curBuild->beingBuilt && owner->unitDef->canAssist && (ownerBuilder->buildSpeed  > 0.0f)) ||
+			 (!fac->curBuild->beingBuilt && owner->unitDef->canRepair && (ownerBuilder->repairSpeed > 0.0f)));
 
 		if (pushRepairCommand) {
 			StopSlowGuard();
@@ -988,8 +988,8 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 		const bool pushRepairCommand =
 			(  guardee->health < guardee->maxHealth) &&
 			(  guardee->soloBuilder == nullptr || guardee->soloBuilder == owner) &&
-			(( guardee->beingBuilt && owner->unitDef->canAssist) ||
-			 (!guardee->beingBuilt && owner->unitDef->canRepair));
+			(( guardee->beingBuilt && owner->unitDef->canAssist && (ownerBuilder->buildSpeed  > 0.0f)) ||
+			 (!guardee->beingBuilt && owner->unitDef->canRepair && (ownerBuilder->repairSpeed > 0.0f)));
 
 		if (pushRepairCommand) {
 			StopSlowGuard();
@@ -1540,6 +1540,9 @@ int CBuilderCAI::FindReclaimTarget(const float3& pos, float radius, unsigned cha
 bool CBuilderCAI::FindReclaimTargetAndReclaim(const float3& pos, float radius, unsigned char cmdopt, ReclaimOption recoptions)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (ownerBuilder->reclaimSpeed <= 0.0f)
+		return false;
+
 	const int rid = FindReclaimTarget(pos, radius, cmdopt, recoptions);
 
 	if (rid < 0)
@@ -1563,6 +1566,9 @@ bool CBuilderCAI::FindResurrectableFeatureAndResurrect(
 	bool freshOnly
 ) {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (ownerBuilder->resurrectSpeed <= 0.0f)
+		return false;
+
 	QuadFieldQuery qfQuery;
 	quadField.GetFeaturesExact(qfQuery, pos, radius, false);
 
@@ -1611,6 +1617,9 @@ bool CBuilderCAI::FindCaptureTargetAndCapture(
 	bool healthyOnly
 ) {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (ownerBuilder->captureSpeed <= 0.0f)
+		return false;
+
 	QuadFieldQuery qfQuery;
 	quadField.GetUnitsExact(qfQuery, pos, radius, false);
 
@@ -1691,7 +1700,10 @@ bool CBuilderCAI::FindRepairTargetAndRepair(
 					continue;
 
 				// don't assist or repair if can't assist or repair
-				if (!ownerBuilder->CanAssistUnit(unit) && !ownerBuilder->CanRepairUnit(unit))
+				const bool canAssist = (ownerBuilder->buildSpeed > 0.0f) && ownerBuilder->CanAssistUnit(unit);
+				const bool canRepair = (ownerBuilder->repairSpeed > 0.0f) && ownerBuilder->CanRepairUnit(unit);
+
+				if (!canAssist && !canRepair)
 					continue;
 
 				if (unit == owner) {
