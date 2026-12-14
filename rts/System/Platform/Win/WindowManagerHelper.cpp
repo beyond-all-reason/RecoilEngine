@@ -79,12 +79,12 @@ void SetWindowResizable(SDL_Window* window, bool resizable)
 void LowerWindow(SDL_Window* window)
 {
 #ifndef HEADLESS
-	SDL_SysWMinfo info;
-	SDL_VERSION(&info.version);
-	if (!SDL_GetWindowWMInfo(window, &info))
+	const SDL_PropertiesID props = SDL_GetWindowProperties(window);
+	HWND hwnd = (HWND)SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+	if (!hwnd)
 		return;
 
-	SetWindowPos(info.info.win.window, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 #endif
 }
 
@@ -93,7 +93,7 @@ void SetNoInitialFocus(SDL_Window* window)
 {
 #ifndef HEADLESS
 	// on Windows the hint alone keeps the focus away
-	assert(SDL_GetHintBoolean(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, SDL_FALSE));
+	assert(!SDL_GetHintBoolean(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, true));
 #endif
 }
 

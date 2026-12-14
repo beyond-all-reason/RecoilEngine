@@ -2501,7 +2501,7 @@ static void DrawQueuedBuildSquares(const CancelledBuildCommandTags& cancelledCom
 	if (cmdColors.buildBox[3] <= 0.0f || selectedUnitsHandler.selectedUnits.empty())
 		return;
 
-	const bool drawOnShift = cmdColors.BuildBoxesOnShift() && KeyInput::GetKeyModState(KMOD_SHIFT);
+	const bool drawOnShift = cmdColors.BuildBoxesOnShift() && KeyInput::GetKeyModState(SDL_KMOD_SHIFT);
 	const bool activeBuildCommand =
 		guihandler->inCommand >= 0 &&
 		guihandler->inCommand < int(guihandler->commands.size()) &&

@@ -1228,10 +1228,13 @@ std::vector<std::string> CSound::GetSoundDevices()
 
 	// SDL opens snd_device when it plays our output, so offer the names it knows
 	if (sdlOutput) {
-		for (int i = 0, n = SDL_GetNumAudioDevices(0); i < n; ++i) {
-			if (const char* deviceName = SDL_GetAudioDeviceName(i, 0); deviceName != nullptr)
+		int n = 0;
+		SDL_AudioDeviceID* ids = SDL_GetAudioPlaybackDevices(&n);
+		for (int i = 0; i < n; ++i) {
+			if (const char* deviceName = SDL_GetAudioDeviceName(ids[i]); deviceName != nullptr)
 				devices.emplace_back(deviceName);
 		}
+		SDL_free(ids);
 		return devices;
 	}
 

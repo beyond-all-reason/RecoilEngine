@@ -46,11 +46,6 @@
 // SDL3: SDL_syswm.h removed; use SDL_GetWindowProperties() instead
 #include <SDL3/SDL_rect.h>
 
-// SDL before 2.0.18 (the Linux builds use Ubuntu 18.04's 2.0.8) has no name for this hint and ignores it
-#ifndef SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN
-#define SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN "SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN"
-#endif
-
 #include "System/Misc/TracyDefs.h"
 #include "System/Misc/TracyGpu.h"
 
@@ -600,7 +595,7 @@ bool CGlobalRendering::CreateWindowAndContext(const char* title)
 	// a background window is created hidden and shown without activation, so it does
 	// not take the keyboard focus
 	if (backgroundWindow) {
-		SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "1");
+		SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
 		WindowManagerHelper::DisableWindowGhosting();
 	}
 
@@ -1259,14 +1254,13 @@ void CGlobalRendering::UpdateDisplayPeriod()
 {
 	static bool loggedFailure = false;
 
-	SDL_DisplayMode dmode;
-
 	displayPeriod = 0.0f;
 
 	if (sdlWindow == nullptr)
 		return;
 
-	if (SDL_GetCurrentDisplayMode(GetCurrentDisplayIndex(), &dmode) != 0 || dmode.refresh_rate <= 0) {
+	const SDL_DisplayMode* dmode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(sdlWindow));
+	if (dmode == nullptr || dmode->refresh_rate <= 0) {
 		if (!loggedFailure)
 			LOG_L(L_WARNING, "[GR::%s] display refresh rate unknown (%s), the presented frame time is the raw frame time", __func__, SDL_GetError());
 
@@ -1274,7 +1268,7 @@ void CGlobalRendering::UpdateDisplayPeriod()
 		return;
 	}
 
-	displayPeriod = 1000.0f / dmode.refresh_rate;
+	displayPeriod = 1000.0f / dmode->refresh_rate;
 }
 
 // With vsync on a frame is shown for whole display periods however unevenly draws start, so the
@@ -1496,7 +1490,7 @@ void CGlobalRendering::SetWindowAttributes(SDL_Window* window)
 	WindowManagerHelper::SetWindowResizable(window, !borderless && !fullScreen);
 
 	// openbox raises the window again on the border and geometry changes above
-	if (backgroundWindow && (SDL_GetWindowFlags(window) & SDL_WINDOW_SHOWN) != 0)
+	if (backgroundWindow && (SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN) == 0)
 		WindowManagerHelper::LowerWindow(window);
 }
 
