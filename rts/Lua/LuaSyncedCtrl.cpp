@@ -3664,9 +3664,10 @@ int LuaSyncedCtrl::SetUnitCategories(lua_State* L)
 		if (!lua_israwstring(L, LUA_TABLE_KEY_INDEX) || !lua_isboolean(L, LUA_TABLE_VALUE_INDEX))
 			continue;
 
-		const unsigned int bit = CCategoryHandler::Instance()->GetCategory(lua_tostring(L, LUA_TABLE_KEY_INDEX));
+		const bool add = lua_toboolean(L, LUA_TABLE_VALUE_INDEX);
+		const unsigned int bit = CCategoryHandler::Instance()->GetCategory(lua_tostring(L, LUA_TABLE_KEY_INDEX), add);
 
-		if (lua_toboolean(L, LUA_TABLE_VALUE_INDEX)) {
+		if (add) {
 			unit->category |= bit;
 		} else {
 			unit->category &= ~bit;
