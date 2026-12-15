@@ -104,7 +104,6 @@ class LuaUnsyncedRead {
 		static int GetLocalPlayerID(lua_State* L);
 		static int GetLocalTeamID(lua_State* L);
 		static int GetLocalAllyTeamID(lua_State* L);
-		static int GetSpectatorFullCommunications(lua_State* L);
 		static int GetSpectatingState(lua_State* L);
 
 		static int GetSelectedUnits(lua_State* L);

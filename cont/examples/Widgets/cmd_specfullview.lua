@@ -32,7 +32,14 @@ end
 
 local function specTeam(_, _, words)
 	local teamID = words[1] and tonumber(words[1]:match("^[+-]?%d+"))
-	return teamID ~= nil and Spring.SetSpectatorTeam(teamID)
+	local previousTeam = Spring.GetMyTeamID()
+	if teamID == nil or not Spring.SetSpectatorTeam(teamID) then
+		return false
+	end
+	if previousTeam ~= teamID then
+		Spring.Echo(("Now spectating team %d and allyteam %d"):format(teamID, Spring.GetMyAllyTeamID()))
+	end
+	return true
 end
 
 function widget:Initialize()

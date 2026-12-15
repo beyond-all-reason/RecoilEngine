@@ -151,12 +151,10 @@ bool LuaUnsyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(SetSoundStreamVolume);
 	REGISTER_LUA_CFUNC(SetSoundEffectParams);
 
-	if (!CLuaHandle::GetHandleSynced(L)) {
-		REGISTER_LUA_CFUNC(SetSpectatorTeam);
-		REGISTER_LUA_CFUNC(SetSpectatorFullCommunications);
-		REGISTER_LUA_CFUNC(SetSpectatorFullView);
-		REGISTER_LUA_CFUNC(SetSpectatorFullSelect);
-	}
+	REGISTER_LUA_CFUNC(SetSpectatorTeam);
+	REGISTER_LUA_CFUNC(SetSpectatorFullCommunications);
+	REGISTER_LUA_CFUNC(SetSpectatorFullView);
+	REGISTER_LUA_CFUNC(SetSpectatorFullSelect);
 
 	REGISTER_LUA_CFUNC(SetCameraState);
 	REGISTER_LUA_CFUNC(SetCameraTarget);
@@ -1208,6 +1206,9 @@ int LuaUnsyncedCtrl::DrawUnitCommands(lua_State* L)
  */
 int LuaUnsyncedCtrl::SetSpectatorFullCommunications(lua_State* L)
 {
+	if (CLuaHandle::GetHandleSynced(L))
+		return 0;
+
 	const bool enabled = luaL_checkboolean(L, 1);
 	if (gu->spectating)
 		gu->spectatingFullCommunications = enabled;
@@ -1222,18 +1223,26 @@ int LuaUnsyncedCtrl::SetSpectatorFullCommunications(lua_State* L)
  */
 int LuaUnsyncedCtrl::SetSpectatorTeam(lua_State* L)
 {
-	const lua_Number team = luaL_checknumber(L, 1);
-	const bool accepted = gu->spectating && team >= 0 && team < teamHandler.ActiveTeams() && team == static_cast<int>(team);
+	if (CLuaHandle::GetHandleSynced(L))
+		return 0;
 
+	const lua_Number value = luaL_checknumber(L, 1);
+	// Lua 5.1 truncates fractions. Reject out-of-range values before conversion.
+	if (!gu->spectating || !(value >= 0 && value < teamHandler.ActiveTeams())) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	const int team = luaL_checkinteger(L, 1);
+	const bool accepted = team == value;
 	if (accepted && gu->myTeam != team) {
-		gu->myTeam = static_cast<int>(team);
+		gu->myTeam = team;
 		gu->myAllyTeam = teamHandler.AllyTeam(gu->myTeam);
 		CLuaUI::UpdateTeams();
 		if (!gu->spectatingFullView && readMap != nullptr)
 			readMap->BecomeSpectator();
 
 		eventHandler.PlayerChanged(gu->myPlayerNum);
-		LOG("[SetSpectatorTeam] local client %d now spectating team %d and allyteam %d", gu->myPlayerNum, gu->myTeam, gu->myAllyTeam);
 	}
 
 	lua_pushboolean(L, accepted);
@@ -1249,6 +1258,9 @@ int LuaUnsyncedCtrl::SetSpectatorTeam(lua_State* L)
  */
 int LuaUnsyncedCtrl::SetSpectatorFullView(lua_State* L)
 {
+	if (CLuaHandle::GetHandleSynced(L))
+		return 0;
+
 	const bool fullView = luaL_checkboolean(L, 1);
 	if (!gu->spectating || gu->spectatingFullView == fullView)
 		return 0;
@@ -1271,6 +1283,9 @@ int LuaUnsyncedCtrl::SetSpectatorFullView(lua_State* L)
  */
 int LuaUnsyncedCtrl::SetSpectatorFullSelect(lua_State* L)
 {
+	if (CLuaHandle::GetHandleSynced(L))
+		return 0;
+
 	const bool fullSelect = luaL_checkboolean(L, 1);
 	if (!gu->spectating || gu->spectatingFullSelect == fullSelect)
 		return 0;
