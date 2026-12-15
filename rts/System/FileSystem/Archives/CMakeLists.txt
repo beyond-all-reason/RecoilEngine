@@ -50,3 +50,12 @@ target_include_directories(archives_nothreadpool
 	PRIVATE ${SOURCE_ROOT} ${SPRING_MINIZIP_INCLUDE_DIR} ${NOWIDE_INCLUDE_DIR})
 target_link_libraries(archives_nothreadpool
 	PRIVATE 7zip ${SPRING_MINIZIP_LIBRARY} nowide::nowide fmt::fmt)
+
+option(RAPID_LIBDEFLATE "Use libdeflate for single-member Rapid pool reads" OFF)
+if (RAPID_LIBDEFLATE)
+	find_package(libdeflate CONFIG REQUIRED)
+	foreach(target archives archives_nothreadpool)
+		target_compile_definitions(${target} PRIVATE RAPID_LIBDEFLATE)
+		target_link_libraries(${target} PRIVATE libdeflate::libdeflate_static)
+	endforeach()
+endif()
