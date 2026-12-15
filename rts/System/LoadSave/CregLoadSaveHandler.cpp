@@ -37,6 +37,8 @@
 #include "Sim/Misc/Wind.h"
 #include "Sim/Misc/YardmapStatusEffectsMap.h"
 #include "Sim/Projectiles/ProjectileHandler.h"
+#include "Sim/Path/IPathManager.h"
+#include "Sim/Path/QTPFS/PathManager.h"
 #include "Sim/Units/CommandAI/CommandDescription.h"
 #include "Sim/Units/Scripts/CobEngine.h"
 #include "Sim/Units/Scripts/UnitScriptEngine.h"
@@ -478,6 +480,15 @@ void CCregLoadSaveHandler::SerializeMidgameSnapshot(std::stringstream& oss)
 	{
 		SerializeGameStateCore(oss);
 
+		// pathfinder (QTPFS) midgame state goes right after the core creg
+		// state and before the trailer. It shares the stream's active
+		// serializers only via the os<< raw byte stream (native endian).
+		{
+			QTPFS::PathManager* pm = dynamic_cast<QTPFS::PathManager*>(pathManager);
+			if (pm != nullptr)
+				pm->SerializeMidgameState(oss);
+		}
+
 		// snapshot trailer: identifies the stream and carries the synced RNG
 		// state. gsRNG is not part of any creg object, so the game state core
 		// does not capture it (file saves reseed it from the initial game
@@ -541,6 +552,17 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 
 		creg::CInputStreamSerializer inputStream;
 
+		// the joiner may still be mid-load (its own LuaRules/LuaGaia creation
+		// has not run yet) when the snapshot arrives. Create empty dry-run
+		// handles so the serialized synced Lua VMs have a context to be
+		// restored into, mirroring the saved-game flow (which dry-runs LoadLua
+		// before LoadGame). Contrary to a normal load a dry run loads no script
+		// code and therefore consumes no gsRNG draws.
+		if (luaGaia == nullptr)
+			CLuaGaia::LoadHandler(true);
+		if (luaRules == nullptr)
+			CLuaRules::LoadHandler(true);
+
 		// load lua state first, as lua unit scripts depend on it
 		LoadLuaState(luaGaia, inputStream, iss);
 		LoadLuaState(luaRules, inputStream, iss);
@@ -549,12 +571,25 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 		void* pGSC = nullptr;
 		creg::Class* gsccls = nullptr;
 
+		// unit GroundMoveType::PostLoad would re-request paths and clobber the
+		// creg-restored pathID values; suppress it while the pathfinder state
+		// blob read below is still missing (midgame snapshot loading).
+		IPathManager::midgameSnapshotLoading = true;
 		inputStream.LoadPackage(&iss, pGSC, gsccls);
 		assert(pGSC && gsccls == CGameStateCollector::StaticClass());
 
 		// the only job of gsc is to collect gamestate data
 		CGameStateCollector* gsc = static_cast<CGameStateCollector*>(pGSC);
 		spring::SafeDelete(gsc);
+
+		// restore the pathfinder (QTPFS) midgame state carried right after
+		// the core creg state and before the trailer
+		{
+			QTPFS::PathManager* pm = dynamic_cast<QTPFS::PathManager*>(pathManager);
+			if (pm != nullptr)
+				pm->DeserializeMidgameState(iss);
+		}
+		IPathManager::midgameSnapshotLoading = false;
 
 		// read the snapshot trailer
 		std::uint64_t magic = 0;

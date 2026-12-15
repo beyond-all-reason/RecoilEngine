@@ -274,6 +274,11 @@ private:
 		/// background download state, polled by PollMidgameSnapshot() and drawn
 		/// by the midgame-join overlay
 		std::shared_ptr<SnapshotHttpClient::SnapshotDownload> dl;
+		/// set once the restored synced state (incl. LuaRules/LuaGaia VMs) has
+		/// been applied; the joiner's own load then skips the fresh LuaRules/
+		/// LuaGaia rebuild, which would otherwise consume gsRNG draws the
+		/// provider only made once during its initial load
+		bool applied = false;
 	};
 	MidgameSnapshotJoiner snapshotJoiner;
 };

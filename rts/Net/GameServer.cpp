@@ -512,6 +512,14 @@ bool CGameServer::SendDemoData(int targetFrameNum)
 				lastNewFrameTick = spring_gettime();
 				serverFrameNum++;
 
+// keep the frame-to-cache mapping in sync with the live-sim
+				// path (CreateNewFrame) so a midgame joiner on a demo-server
+				// gets a trimmed tail from its snapshot frame instead of the
+				// full cache replay (which would fast-forward its local frame
+				// counter past the server's and make it desync)
+				if (canReconnect || allowSpecJoin || !gameHasStarted)
+					frameToCacheIndex.push_back((uint32_t) packetCache.size());
+
 #ifdef SYNCCHECK
 				if (targetFrameNum == -1) {
 					// not skipping

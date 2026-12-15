@@ -14,6 +14,7 @@
 
 #include <asio/io_context.hpp>
 #include <asio/ip/tcp.hpp>
+#include <asio/ip/v6_only.hpp>
 #include <asio/read.hpp>
 #include <asio/read_until.hpp>
 #include <asio/steady_timer.hpp>
@@ -351,19 +352,36 @@ bool SnapshotHttpServer::Start(const std::string& hostIP, int port)
 
 		// always bind every interface: the clients dial the address the game
 		// server advertised to them (lobby/advertised IP), which may differ
-		// from the local myClientSetup->hostIP (e.g. NAT'd dedicated hosts)
-		const asio::ip::tcp::endpoint endpoint(asio::ip::address_v4::any(), (unsigned short) port);
+		// from the local myClientSetup->hostIP (e.g. NAT'd dedicated hosts).
+		// prefer a dual-stack IPv6 socket (accepts both IPv6 and IPv4-mapped
+		// connections), falling back to IPv4-only when IPv6 is unavailable.
+		asio::ip::tcp protocol = asio::ip::tcp::v6();
+		asio::ip::address anyAddr = asio::ip::address_v6::any();
 
 		impl->acceptor = std::make_unique<asio::ip::tcp::acceptor>(impl->io);
-		impl->acceptor->open(endpoint.protocol(), ec);
+		impl->acceptor->open(protocol, ec);
+		if (ec) {
+			protocol = asio::ip::tcp::v4();
+			anyAddr  = asio::ip::address_v4::any();
+			impl->acceptor->open(protocol, ec);
+		}
 		if (ec)
 			throw std::runtime_error("open failed: " + ec.message());
 
+		if (anyAddr.is_v6()) {
+			// dual-stack socket: a v4-mapped address in a "connect to IPv4"
+			// client resolves onto the same listener (like the UDP game server,
+			// which may bind either ::1 or 0.0.0.0 depending on the host cfg)
+			impl->acceptor->set_option(asio::ip::v6_only(false), ec);
+			if (ec)
+				LOG_L(L_WARNING, "[SnapshotHttpServer] IPV6_V6ONLY clear failed (%s), IPv4-only clients may be unable to connect", ec.message().c_str());
+		}
+
 		// allow rebinding quickly after a crash/restart (like the UDP listener)
 		impl->acceptor->set_option(asio::ip::tcp::acceptor::reuse_address(true), ec);
-		impl->acceptor->bind(endpoint, ec);
+		impl->acceptor->bind(asio::ip::tcp::endpoint(anyAddr, (unsigned short) port), ec);
 		if (ec)
-			throw std::runtime_error("bind on " + endpoint.address().to_string() + ":" + std::to_string(port) + " failed: " + ec.message());
+			throw std::runtime_error("bind on " + anyAddr.to_string() + ":" + std::to_string(port) + " failed: " + ec.message());
 
 		impl->acceptor->listen(asio::socket_base::max_listen_connections, ec);
 		if (ec)
@@ -373,7 +391,7 @@ bool SnapshotHttpServer::Start(const std::string& hostIP, int port)
 		impl->thread = std::thread([this]() { impl->io.run(); });
 		impl->Accept();
 
-		LOG("[SnapshotHttpServer] listening on 0.0.0.0:%d for midgame join transfers", port);
+		LOG("[SnapshotHttpServer] listening on %s:%d for midgame join transfers", anyAddr.to_string().c_str(), port);
 		return true;
 	} catch (const std::exception& ex) {
 		LOG_L(L_ERROR, "[SnapshotHttpServer] failed to start: %s (midgame joins will fall back to full replay)", ex.what());
@@ -477,6 +495,15 @@ bool ResolveEndpoint(asio::io_context& io, const std::string& hostIP, int port, 
 	asio::ip::tcp::resolver::results_type results =  resolver.resolve(hostIP, std::to_string(port), ec);
 	if (ec || results.empty())
 		return false;
+	// the server accepts connections on the IPv4 loopback/all interfaces, but
+	// "localhost" may resolve to an IPv6 address first; prefer an IPv4 endpoint
+	for (const auto& entry: results) {
+		const auto addr = entry.endpoint().address();
+		if (!addr.is_v4())
+			continue;
+		ep = entry.endpoint();
+		return true;
+	}
 	ep = results.begin()->endpoint();
 	return true;
 }
@@ -623,8 +650,21 @@ bool GetSnapshotImpl(const std::string& hostIP, int port,
 	const std::string request = "GET /snapshot HTTP/1.1\r\n" + headers + "\r\n";
 
 	RunWithDeadline(io, socket, timeoutMs, [&]() {
-		socket.async_connect(ep, [&](const asio::error_code& ec) {
+		auto retryTimer = std::make_shared<asio::steady_timer>(io);
+		auto connectTries = std::make_shared<int>(0);
+		auto tryConnect = std::make_shared<std::function<void(const asio::error_code&)>>();
+		*tryConnect = [&, retryTimer, connectTries, tryConnect](const asio::error_code& ec) {
 			if (ec) {
+				if (++*connectTries < 20) {
+					LOG("[SnapshotHttpClient::%s] connect to %s:%d failed (%s) - attempt %d, retrying", __func__, hostIP.c_str(), port, ec.message().c_str(), *connectTries);
+					retryTimer->expires_after(std::chrono::milliseconds(300));
+					retryTimer->async_wait([&, tryConnect](const asio::error_code& te) {
+						if (te)
+							return;
+						socket.async_connect(ep, *tryConnect);
+					});
+					return;
+				}
 				LOG_L(L_ERROR, "[SnapshotHttpClient::%s] connect to %s:%d failed: %s", __func__, hostIP.c_str(), port, ec.message().c_str());
 				io.stop();
 				return;
@@ -706,7 +746,8 @@ bool GetSnapshotImpl(const std::string& hostIP, int port,
 						(*readBody)();
 					});
 			});
-		});
+		};
+		socket.async_connect(ep, *tryConnect);
 	});
 
 	if (gate.ok) {

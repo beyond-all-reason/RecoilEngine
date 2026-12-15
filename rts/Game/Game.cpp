@@ -880,6 +880,13 @@ void CGame::LoadLua(bool dryRun, bool onlyUnsynced)
 	CSplitLuaHandle* handles[] = {luaRules, luaGaia};
 	decltype(&CLuaRules::LoadFreeHandler) loaders[] = {CLuaRules::LoadFreeHandler, CLuaGaia::LoadFreeHandler};
 
+	// the joiner is mid-load when it applies a midgame snapshot; the serialized
+	// LuaRules/LuaGaia VMs it restored would be overwritten (and gsRNG shifted)
+	// by re-running the fresh loads, so keep the restored handles unloaded
+	const bool keepRestoredLua = (snapshotJoiner.applied && !dryRun && !onlyUnsynced);
+	if (keepRestoredLua)
+		LOG("[Game::%s] midgame snapshot applied, keeping restored LuaRules/LuaGaia", __func__);
+
 	for (int i = 0; i < 2; i++) {
 		// the loadscreen is destroyed as soon as the initial load completes,
 		// but ApplyMidgameSnapshot re-enters LoadLua afterwards, so there is
@@ -889,7 +896,7 @@ void CGame::LoadLua(bool dryRun, bool onlyUnsynced)
 
 		if (onlyUnsynced && handles[i] != nullptr) {
 			handles[i]->InitUnsynced();
-		} else {
+		} else if (!keepRestoredLua || handles[i] == nullptr) {
 			loaders[i](dryRun);
 		}
 	}

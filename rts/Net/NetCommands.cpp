@@ -605,6 +605,13 @@ void CGame::ClientReadNet()
 				if (!gameOver) {
 					const int32_t serverFrameNum = *(int32_t*)(inbuf + 1);
 
+					// Midgame joiner on demo-server: after applying a snapshot at frame N,
+					// the server may still be sending demo keyframes from frame 0.
+					// Ignore keyframes up to and including our snapshot frame.
+					if (game->snapshotJoiner.applied && serverFrameNum <= game->snapshotJoiner.frameNum) {
+						break;
+					}
+
 					if (gs->frameNum != (serverFrameNum - 1)) {
 						LOG_L(L_ERROR, "[Game::%s] keyframe difference: %i (client: %d, server: %d)", __func__, gs->frameNum - (serverFrameNum - 1), gs->frameNum, serverFrameNum);
 						break;
@@ -1891,18 +1898,18 @@ bool CGame::ApplyMidgameSnapshot()
 
 		{
 			ENTER_SYNCED_CODE();
-			// the snapshot may carry a different map state than the one the
-			// joiner preloaded (it cannot, but be safe) and the pathfinder
-			// caches must be refreshed against the loaded terrain
+			// height bounds must reflect the loaded terrain (the snapshot may
+			// carry a different map state than the one the joiner preloaded)
 			readMap->UpdateHeightBounds();
-			// the pathfinder builds its node layers lazily as damage is queued
-			// (buildings/features queued it on the provider over 1000s of
-			// frames); the creg restore repopulates those blockers without
-			// re-queueing damage, so force a full-map rescan to re-derive the
-			// layers from the restored blocking map or the joiner would path
-			// against an empty map and diverge from the provider
-			pathManager->TerrainChange(0, 0, mapDims.mapx * SQUARE_SIZE, mapDims.mapy * SQUARE_SIZE, 0);
-			pathManager->PostFinalizeRefresh();
+
+			// The full QTPFS pathfinder state (node layers incl. any
+			// mid-update ProgressState, speed-mod infos, path cache, dirty
+			// paths, shared paths, and every QTPFS registry entity) is
+			// serialized into the snapshot and restored by
+			// LoadMidgameSnapshot. Do NOT rescan the map here: re-deriving
+			// the layers from a full TerrainChange produces instantly-final
+			// layers on the joiner while the provider is mid-progressive-
+			// update, which diverges their pathfinding and yields Sync errors.
 			LEAVE_SYNCED_CODE();
 		}
 
@@ -1911,6 +1918,26 @@ bool CGame::ApplyMidgameSnapshot()
 		// nothing may have changed it but re-assert it here so the joiner
 		// resumes exactly where the server expects it to
 		gs->frameNum = frameNum;
+
+		// the restored state already includes the serialized LuaRules/LuaGaia
+		// VMs; make CGame::Load skip their fresh rebuild (it would re-run the
+		// gadgets' Load callins and consume gsRNG draws the provider only made
+		// during its initial load)
+		snapshotJoiner.applied = true;
+
+		// Re-fire the player/team UI events against the restored roster so that
+		// unsynced widgets (player list, minimap commander icons) resync with the
+		// snapshot state. The CREATE_NEWPLAYER net messages that would normally
+		// carry these are trimmed from the joiner's replay tail when the snapshot
+		// is taken after the join, so the UI never receives the join notifications.
+		for (int i = 0; i < playerHandler.ActivePlayers(); ++i) {
+			CPlayer* p = playerHandler.Player(i);
+			if (p == nullptr)
+				continue;
+			eventHandler.PlayerAdded(i);
+			if (!p->spectator)
+				eventHandler.TeamChanged(p->team);
+		}
 	} catch (const std::exception& ex) {
 		LOG_L(L_ERROR, "[Game::%s] applying the midgame snapshot failed: %s", __func__, ex.what());
 		// the server already flushed the packet tail, there is no way to
