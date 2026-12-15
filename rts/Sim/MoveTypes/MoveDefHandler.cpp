@@ -14,6 +14,7 @@
 #include "System/Exceptions.h"
 #include "System/CRC.h"
 #include "System/SpringMath.h"
+#include "System/SafeUtil.h"
 #include "System/StringHash.h"
 #include "System/StringUtil.h"
 
@@ -373,12 +374,12 @@ bool MoveDef::DoRawSearch(
 	const float goalRadiusSq = Square(goalRadius);
 
 	const int2 startBlock
-		( std::clamp(int(startPos.x / SQUARE_SIZE), 0, mapDims.mapxm1)
-		, std::clamp(int(startPos.z / SQUARE_SIZE), 0, mapDims.mapym1)
+		( std::clamp(spring::SyncedFloatToInt(startPos.x / SQUARE_SIZE), 0, mapDims.mapxm1)
+		, std::clamp(spring::SyncedFloatToInt(startPos.z / SQUARE_SIZE), 0, mapDims.mapym1)
 		);
 	const int2 endBlock
-		( std::clamp(int((endPos.x + rightDir) / SQUARE_SIZE), 0, mapDims.mapxm1)
-		, std::clamp(int((endPos.z + upDir) / SQUARE_SIZE), 0, mapDims.mapym1)
+		( std::clamp(spring::SyncedFloatToInt((endPos.x + rightDir) / SQUARE_SIZE), 0, mapDims.mapxm1)
+		, std::clamp(spring::SyncedFloatToInt((endPos.z + upDir) / SQUARE_SIZE), 0, mapDims.mapym1)
 		);
 	const int2 diffBlk = {std::abs(endBlock.x - startBlock.x), std::abs(endBlock.y - startBlock.y)};
 	const float speedModThreshold = modInfo.pfRawMoveSpeedThreshold;
