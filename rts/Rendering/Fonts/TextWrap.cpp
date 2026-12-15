@@ -13,7 +13,7 @@
 
 #include "System/Misc/TracyDefs.h"
 
-
+static const std::string ellipsisUTF8 = utf8::FromUnicode(ellipsisUTF16);
 
 static constexpr const char* spaceStringTable[1 + 10] = {
 	"",
@@ -97,7 +97,7 @@ static inline float GetPenalty(const char32_t& c, uint32_t strpos, uint32_t strl
 }
 
 
-TextWrapHelpers::word CTextWrap::SplitWord(TextWrapHelpers::word& w, float wantedWidth, bool smart)
+CTextWrap::word CTextWrap::SplitWord(CTextWrap::word& w, float wantedWidth, bool smart)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	// returns two pieces 'L'eft and 'R'ight of the split word (returns L, *wi becomes R)
@@ -412,7 +412,7 @@ void CTextWrap::WrapTextConsole(std::list<word>& words, float maxWidth, float ma
 	wi = words.erase(wi, words.end());
 }
 
-struct SplitWordsHandler final : TextIteratorHandler {
+struct CTextWrap::SplitWordsHandler final : TextIteratorHandler {
 	CTextWrap& wrap;
 	const spring::u8string& text;
 

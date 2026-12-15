@@ -225,7 +225,7 @@ void CglFont::GetStats(std::array<size_t, 8>& stats) const {}
 
 #else
 
-class WidthCalculator : public TextIteratorHandler {
+class WidthCalculator final : public TextIteratorHandler {
 private:
 	CglFont* font;
 	float curw = 0.0f;
@@ -298,7 +298,7 @@ float CglFont::GetCharacterWidth(const char32_t c)
 	return glyph.advance;
 }
 
-class HeightCalculator : public TextIteratorHandler {
+class HeightCalculator final : public TextIteratorHandler {
 private:
 	CglFont* font;
 	float h = 0.0f;
@@ -311,13 +311,13 @@ public:
 		, d(f->GetLineHeight() + f->GetDescender())
 	{}
 
-	bool OnNewline(const CharEvent& e) {
+	bool OnNewline(const CharEvent& e) override {
 		multiLine++;
 		d = font->GetLineHeight() + font->GetDescender();
 		return true;
 	}
 
-	bool OnPrintable(const CharEvent& e) {
+	bool OnPrintable(const CharEvent& e) override {
 		const GlyphInfo& g = font->GetGlyph(std::get<char32_t>(e.value));
 		assert(&g != &CFontTexture::dummyGlyph);
 
@@ -326,11 +326,11 @@ public:
 		return true;
 	}
 
-	bool OnSpace(const CharEvent& e) {
+	bool OnSpace(const CharEvent& e) override {
 		return OnPrintable(e); // Treat space as printable
 	}
 
-	void OnEnd() {
+	void OnEnd() override {
 		d -= ((multiLine - 1) * font->GetLineHeight() * (multiLine > 1));
 	}
 public:
@@ -362,7 +362,7 @@ float CglFont::GetTextHeight_(const spring::u8string& text, float* descender, in
 	return calc.getHeight();
 }
 
-class GlyphScanner : public TextIteratorHandler {
+class GlyphScanner final : public TextIteratorHandler {
 private:
 	CglFont* font;
 	std::vector<char32_t>& missingGlyphs;
@@ -373,7 +373,7 @@ public:
 		, missingGlyphs(missing)
 	{}
 
-	bool OnPrintable(const CharEvent& e) {
+	bool OnPrintable(const CharEvent& e) override {
 		const GlyphInfo& curGlyph = font->GetGlyph(std::get<char32_t>(e.value));
 		if (&curGlyph == &CFontTexture::dummyGlyph)
 			missingGlyphs.emplace_back(std::get<char32_t>(e.value));
@@ -408,48 +408,34 @@ struct SplitIntoLinesHandler final : TextIteratorHandler {
 
 	void AppendBytesToCurrentLine(const CharEvent& e)
 	{
-		auto& out = lines.back(); // last element [web:18]
-		for (int i = e.startIdx; i < e.endIdx; ++i) {
-			out.push_back(static_cast<char>(text[i]));
-		}
+		lines.back().append(text, e.startIdx, e.endIdx - e.startIdx);
 	}
 
 	void StartNewLineWithActiveColor()
 	{
 		lines.emplace_back("");
 
-		// Old code used only top-of-stack (#else path).
 		if (!colorCodeStack.empty())
-			lines.back() = colorCodeStack.back(); // back() is O(1) [web:18]
+			lines.back() = colorCodeStack.back();
 	}
 
 	bool OnColorCode(const CharEvent& e) override
 	{
 		// Only keep it if there is more text after the full code sequence (old: idx+4 < end).
 		if (e.endIdx < static_cast<int>(text.size())) {
-			auto cc = text.substr(e.startIdx, e.endIdx - e.startIdx);
-			colorCodeStack.emplace_back(cc);
-			lines.back() += cc;
+			colorCodeStack.emplace_back(text, e.startIdx, e.endIdx - e.startIdx);
+			lines.back() += colorCodeStack.back();
 		}
 		return true;
 	}
 
-	bool OnColorCodeEx(const CharEvent& e) override
-	{
-		// Only keep it if there is more text after the full code sequence (old: idx+9 < end).
-		if (e.endIdx < static_cast<int>(text.size())) {
-			auto cc = text.substr(e.startIdx, e.endIdx - e.startIdx);
-			colorCodeStack.emplace_back(cc);
-			lines.back() += cc;
-		}
-		return true;
-	}
+	bool OnColorCodeEx(const CharEvent& e) override { return OnColorCode(e); }
 
 	bool OnColorReset(const CharEvent& e) override
 	{
 		if (!colorCodeStack.empty())
-			colorCodeStack.pop_back(); // removes last element [web:16]
-		AppendBytesToCurrentLine(e);   // keep the reset marker in the output like the old code did
+			colorCodeStack.pop_back();
+		AppendBytesToCurrentLine(e);
 		return true;
 	}
 
@@ -607,7 +593,7 @@ void CglFont::DrawWorldBuffered(bool userDefinedBlending)
 }
 
 template<int shiftXC, int shiftYC, bool outline>
-class StringRenderer : public TextIteratorHandler {
+class StringRenderer final : public TextIteratorHandler {
 private:
 	CglFont* font;
 	float x, y, startx, scaleX, scaleY, lineHeight_;
@@ -617,8 +603,8 @@ private:
 public:
 	StringRenderer(CglFont* f, float x, float y, float sX, float sY)
 		: font(f), x(x), y(y), startx(x), scaleX(sX), scaleY(sY)
-		, lineHeight_(sY* f->GetLineHeight()) {
-	}
+		, lineHeight_(sY * f->GetLineHeight())
+	{}
 
 	bool OnColorCode(const CharEvent& e) override {
 		const auto& newTextColor = std::get<SColor>(e.value);
@@ -842,200 +828,6 @@ void CglFont::glPrint(float x, float y, float s, const int options, const std::s
 	SetColors(&baseTextColor, &baseOutlineColor);
 }
 
-// leave unmodified for now
-#if 0
-class TablePrinter : public TextIteratorHandler {
-private:
-    const spring::u8string& text;
-    std::vector<std::string>& colLines;
-    std::vector<SColor>& colColor;
-    SColor& curColor;
-    const SColor& defColor;
-    int& col;
-    int& row;
-    
-public:
-    TablePrinter(
-        const spring::u8string& text,
-        std::vector<std::string>& colLines,
-        std::vector<SColor>& colColor,
-        SColor& curColor,
-        const SColor& defColor,
-        int& col,
-        int& row
-    )
-        : text(text)
-        , colLines(colLines)
-        , colColor(colColor)
-        , curColor(curColor)
-        , defColor(defColor)
-        , col(col)
-        , row(row)
-    {}
-    
-    bool OnColorCode(const CharEvent& e) override {
-        // Add color code bytes to current column
-        for (int i = e.startIdx; i < e.endIdx && i < text.length(); ++i) {
-            colLines[col] += text[i];
-        }
-        
-		curColor = std::get<SColor>(e.value);
-        return true;
-    }
-
-    bool OnColorReset(const CharEvent& e) override {
-        colLines[col] += ColorResetIndicator;
-        return true;
-    }
-    
-    bool OnNewline(const CharEvent& e) override {
-        for (auto& colLine : colLines)
-            colLine += LF;
-        
-        // Reset color in first column if needed
-        if (colColor[0] != curColor) {
-            for (int i = 0; i < 4; ++i)
-                colLines[0] += curColor[i];
-            colColor[0] = curColor;
-        }
-        
-        col = 0;
-        row += 1;
-        return true;
-    }
-    
-    bool OnSpace(const CharEvent& e) override {
-        if (std::get<char32_t>(e.value) == '\t') {
-            // Tab is column separator
-            if ((col += 1) >= colLines.size()) {
-                colLines.emplace_back("");
-                // Add newlines for current row
-                for (int i = 0; i < row; ++i)
-                    colLines[col] += LF;
-                colColor.push_back(defColor);
-            }
-            // Apply current color to new column if different
-            if (colColor[col] != curColor) {
-                for (int i = 0; i < 4; ++i)
-                    colLines[col] += curColor[i];
-                colColor[col] = curColor;
-            }
-        } else {
-            // Regular space - add original bytes
-            for (int i = e.startIdx; i < e.endIdx; ++i) {
-                colLines[col] += text[i];
-            }
-        }
-        return true;
-    }
-    
-    bool OnPrintable(const CharEvent& e) override {
-        // Add original character bytes to current column
-        for (int i = e.startIdx; i < e.endIdx; ++i) {
-            colLines[col] += text[i];
-        }
-        return true;
-    }
-};
-
-void CglFont::glPrintTable(float x, float y, float s, const int options, const std::string& text)
-{
-	RECOIL_DETAILED_TRACY_ZONE;
-
-	const spring::u8string& ustr = toustring(text);
-
-	std::vector<std::string> colLines;
-	std::vector<float> colWidths;
-	std::vector<SColor> colColor;
-
-	SColor defColor(255, 0, 0);
-	SColor curColor(255, 0, 0);
-
-	for (int i = 0; i < 3; ++i) {
-		defColor[i + 1] = textColor[i];
-		curColor[i + 1] = defColor[i + 1];
-	}
-
-	colLines.emplace_back("");
-	colColor.push_back(defColor);
-
-	int col = 0;
-	int row = 0;
-
-	// Parse text into columns using TextIterator
-	TablePrinter printer(ustr, colLines, colColor, curColor, defColor, col, row);
-	TextIterator iterator(ustr, printer);
-	iterator.Execute();
-
-	// Calculate dimensions
-	float totalWidth = 0.0f;
-	float maxHeight = 0.0f;
-	float minDescender = 0.0f;
-
-	colWidths.resize(colLines.size(), 0.0f);
-
-	for (size_t i = 0; i < colLines.size(); ++i) {
-		colWidths[i] = GetTextWidth(colLines[i]);
-		totalWidth += colWidths[i];
-
-		float textDescender;
-		float textHeight = GetTextHeight(colLines[i], &textDescender);
-
-		maxHeight = std::max(maxHeight, textHeight);
-		minDescender = std::min(minDescender, textDescender);
-	}
-
-	// Calculate size
-	float ss = s;
-	if (options & FONT_SCALE)
-		ss *= fontSize;
-
-	float sizeX = ss;
-	float sizeY = ss;
-
-	// Render in normalized coords (0..1) instead of screencoords (0..~1024)
-	if (options & FONT_NORM) {
-		sizeX *= globalRendering->pixelX;
-		sizeY *= globalRendering->pixelY;
-	}
-
-	// Horizontal alignment (FONT_LEFT is default)
-	if (options & FONT_CENTER) {
-		x -= (sizeX * 0.5f * totalWidth);
-	}
-	else if (options & FONT_RIGHT) {
-		x -= (sizeX * totalWidth);
-	}
-
-	// Vertical alignment
-	if (options & FONT_BASELINE) {
-		// nothing
-	}
-	else if (options & FONT_DESCENDER) {
-		y -= (sizeY * GetDescender());
-	}
-	else if (options & FONT_VCENTER) {
-		y -= (sizeY * 0.5f * maxHeight);
-		y -= (sizeY * 0.5f * minDescender);
-	}
-	else if (options & FONT_TOP) {
-		y -= (sizeY * maxHeight);
-	}
-	else if (options & FONT_ASCENDER) {
-		y -= (sizeY * (GetDescender() + 1.0f));
-	}
-	else if (options & FONT_BOTTOM) {
-		y -= (sizeY * minDescender);
-	}
-
-	// Render each column
-	for (size_t i = 0; i < colLines.size(); ++i) {
-		glPrint(x, y, s, (options | FONT_BASELINE) & ~(FONT_RIGHT | FONT_CENTER), colLines[i]);
-		x += (sizeX * colWidths[i]);
-	}
-}
-
-#else
 // TODO: remove, only used by PlayerRosterDrawer
 void CglFont::glPrintTable(float x, float y, float s, const int options, const std::string& text)
 {
@@ -1191,7 +983,6 @@ void CglFont::glPrintTable(float x, float y, float s, const int options, const s
 		x += (sizeX * colWidths[i]);
 	}
 }
-#endif
 
 void CglFont::GetStats(std::array<size_t, 8>& stats) const
 {

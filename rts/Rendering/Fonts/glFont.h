@@ -92,11 +92,9 @@ public:
 	void SetTextColor(float r, float g, float b, float a) { const SColor f{r, g, b, a}; SetTextColor(&f); }
 	void SetOutlineColor(float r, float g, float b, float a) { const SColor f{r, g, b, a}; SetOutlineColor(&f); }
 	void SetTextColor(SColor rgba) { SetTextColor(&rgba); }
-	void SetOutlineColor(SColor rgba) {SetOutlineColor(&rgba); }
+	void SetOutlineColor(SColor rgba) { SetOutlineColor(&rgba); }
 	void SetTextDepth(float z = 0.0f) { textDepth.x = z; }
 	void SetOutlineDepth(float z = 0.0f) { textDepth.y = z; }
-
-
 
 	float GetCharacterWidth(const char32_t c);
 
@@ -115,7 +113,6 @@ private:
 	friend class WidthCalculator;
 	friend class HeightCalculator;
 	friend class GlyphScanner;
-	friend struct SplitIntoLinesHandler;
 	template<int, int, bool> friend class StringRenderer;
 
 	template<int shiftXC, int shiftYC, bool outline>

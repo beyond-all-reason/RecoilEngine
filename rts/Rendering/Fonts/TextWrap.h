@@ -4,15 +4,29 @@
 
 #include <string>
 #include <list>
-#include <array>
+#include <cstdint>
 
-#include "TextIterator.hpp"
 #include "FontHandler.h"
 #include "CFontTexture.h"
 #include "ustring.h"
 #include "System/Color.h"
 
-namespace TextWrapHelpers {
+class CTextWrap : public CFontTexture
+{
+public:
+	//! Adds \n's (and '...' if it would be too high) until the text fits into maxWidth/maxHeight
+	inline int WrapInPlace(std::string& text, float fontSize,  float maxWidth, float maxHeight = MAX_HEIGHT_DEFAULT);
+	inline std::string Wrap(const std::string& text, float fontSize, float maxWidth, float maxHeight = MAX_HEIGHT_DEFAULT);
+
+	static constexpr float MAX_HEIGHT_DEFAULT = 1e3;
+protected:
+	CTextWrap(const std::string& fontfile, int size, int outlinesize, float  outlineweight);
+	virtual ~CTextWrap() {}
+public:
+	virtual float GetTextWidth(const std::string& text) = 0;
+	virtual void ScanForWantedGlyphs(const spring::u8string& str) = 0;
+private:
+	struct SplitWordsHandler;
 	struct ColorCode {
 		std::string bytes;
 		uint32_t pos;
@@ -49,29 +63,7 @@ namespace TextWrapHelpers {
 		float cost;
 		bool forceLineBreak;
 	};
-}
 
-using namespace TextWrapHelpers;
-
-class CTextWrap : public CFontTexture
-{
-public:
-	//! Adds \n's (and '...' if it would be too high) until the text fits into maxWidth/maxHeight
-	inline int WrapInPlace(std::string& text, float fontSize,  float maxWidth, float maxHeight = MAX_HEIGHT_DEFAULT);
-	inline std::string Wrap(const std::string& text, float fontSize, float maxWidth, float maxHeight = MAX_HEIGHT_DEFAULT);
-
-	static constexpr float MAX_HEIGHT_DEFAULT = 1e3;
-
-
-public:
-
-protected:
-	CTextWrap(const std::string& fontfile, int size, int outlinesize, float  outlineweight);
-	virtual ~CTextWrap() {}
-public:
-	virtual float GetTextWidth(const std::string& text) = 0;
-	virtual void ScanForWantedGlyphs(const spring::u8string& str) = 0;
-private:
 	word SplitWord(word& w, float wantedWidth, bool smart = true);
 
 	void SplitTextInWords(const spring::u8string& text, std::list<word>* words, std::list<ColorCode>& colorCodes);
