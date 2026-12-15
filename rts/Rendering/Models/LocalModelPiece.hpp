@@ -46,7 +46,6 @@ struct LocalModelPiece
 
 	// on-demand functions
 	void UpdatePieceSpaceTransform();
-	void UpdateModelSpaceTransform(const Transform& pTra);
 	void UpdateModelSpaceTransform(const LocalModelPiece* parent);
 	void UpdateChildTransformRec(bool updateChildMatrices) const;
 	void UpdateParentMatricesRec() const;
@@ -83,8 +82,6 @@ struct LocalModelPiece
 
 	const float3& GetDirection() const { return dir; }
 
-	// raw: for CUnitScript::TickAllAnims only, may be stale for dirty pieces
-	const Transform& GetModelSpaceTransformRaw() const { return modelSpaceTra; }
 	const Transform&  GetModelSpaceTransform() const;
 	const CMatrix44f& GetModelSpaceMatrix()    const;
 
