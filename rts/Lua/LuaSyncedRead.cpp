@@ -16,6 +16,7 @@
 #include "LuaUtils.h"
 #include "ExternalAI/SkirmishAIHandler.h"
 #include "Game/Game.h"
+#include "Game/TraceRay.h"
 #include "Game/GameSetup.h"
 #include "Game/Camera.h"
 #include "Game/GameHelper.h"
@@ -5458,28 +5459,36 @@ int LuaSyncedRead::GetUnitWeaponVectors(lua_State* L)
 }
 
 
-/***
- *
+/*** Options for an extended weapon targeting query (synced Lua only).
+ * Without options, GetUnitWeaponTryTarget retains its single boolean result.
+ * With options it also returns the first failed check and visible blocker identity.
+ * No script aiming, reload or firing-readiness checks are performed.
+ * @class WeaponTargetQuery
+ * @field avoidFlags integer? Query-only replacement for avoidance flags
+ */
+/*** Test a unit target.
  * @function Spring.GetUnitWeaponTryTarget
  * @param unitID UnitID
  * @param weaponNum integer
  * @param targetID UnitID
- * @return boolean canTarget
+ * @param options WeaponTargetQuery? Synced Lua only
+ * @return boolean? canTarget
+ * @return string? reason With options: clear, invalidTarget, range, terrain, friendly, neutral, feature, blocked
+ * @return string? blockerType With options: unit or feature, when visible to the caller
+ * @return integer? blockerID First blocker in native scan order, not necessarily nearest
  */
-/***
- *
+/*** Test a ground target.
  * @function Spring.GetUnitWeaponTryTarget
  * @param unitID UnitID
  * @param weaponNum integer
  * @param posX number
  * @param posY number
  * @param posZ number
- * @return boolean canTarget
- */
-/*** Synced options-table extension: pass {avoidFlags=mask} after the target
- * arguments to replace avoidance flags for this query only. Returns the native
- * boolean, first failure reason and visible blocker type/ID. Without options,
- * legacy argument handling and the single boolean return are unchanged.
+ * @param options WeaponTargetQuery? Synced Lua only
+ * @return boolean? canTarget
+ * @return string? reason With options: first failed check
+ * @return string? blockerType With options: unit or feature, when visible to the caller
+ * @return integer? blockerID
  */
 int LuaSyncedRead::GetUnitWeaponTryTarget(lua_State* L)
 {
@@ -5520,7 +5529,7 @@ int LuaSyncedRead::GetUnitWeaponTryTarget(lua_State* L)
 	lua_getfield(L, optionsIndex, "avoidFlags");
 	if (!lua_isnil(L, -1)) {
 		const auto value = luaL_checknumber(L, -1);
-		if (!std::isfinite(value) || value < 0 || value > 1023 || value != int(value))
+		if (!std::isfinite(value) || value < 0 || value > Collision::QUERY_MASK || value != int(value))
 			return luaL_error(L, "invalid avoidance flags");
 		avoidFlags = int(value);
 	}
@@ -5529,6 +5538,7 @@ int LuaSyncedRead::GetUnitWeaponTryTarget(lua_State* L)
 	const TargetCheckResult result = weapon->TryTarget(target, avoidFlags);
 	lua_pushboolean(L, result == TargetCheckResult::Clear);
 	lua_pushstring(L, TargetCheckResultName(result));
+	// Spring.CallAsTeam can restrict read access even in synced Lua.
 	const bool visible =
 		(result.objectType == TargetCheckResult::ObjectType::Unit && LuaUtils::IsUnitVisible(L, unitHandler.GetUnit(result.objectID))) ||
 		(result.objectType == TargetCheckResult::ObjectType::Feature && LuaUtils::IsFeatureVisible(L, featureHandler.GetFeature(result.objectID)));
