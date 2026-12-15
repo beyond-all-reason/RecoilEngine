@@ -118,7 +118,6 @@ void recursive_futex::unlock()
 
 linux_signal::linux_signal() noexcept
 : sleepers(false)
-, gen(0)
 , mtx(0)
 {
 }
@@ -126,37 +125,37 @@ linux_signal::linux_signal() noexcept
 
 linux_signal::~linux_signal()
 {
-	gen = 0;
 	mtx = 0;
 }
 
 
 void linux_signal::wait()
 {
-	int m; // cur gen
-	const int g = gen.load(); // our gen
+	std::atomic_ref generation(mtx);
+	const auto observed = generation.load();
 	sleepers++;
-	while ((g - (m = mtx)) >= 0) {
-		do_futex(&mtx, FUTEX_WAIT_PRIVATE, m, NULL);
-	}
+	while (generation.load() == observed)
+		do_futex(&mtx, FUTEX_WAIT_PRIVATE, observed, NULL);
 	sleepers--;
 }
 
 
 void linux_signal::wait_for(spring_time t)
 {
-	int m; // cur gen
-	const int g = gen.load(); // our gen
+	std::atomic_ref generation(mtx);
+	const auto observed = generation.load();
+	const spring_time deadline = spring_now() + t;
 	sleepers++;
 
-	struct timespec linux_t;
-	linux_t.tv_sec  = 0;
-	linux_t.tv_nsec = t.toNanoSecsi();
+	while (generation.load() == observed) {
+		const auto remaining = (deadline - spring_now()).toNanoSecsi();
+		if (remaining <= 0)
+			break;
 
-	const spring_time endTimer = spring_now() + t;
-
-	while (((g - (m = mtx)) >= 0) && (spring_now() < endTimer)) {
-		do_futex(&mtx, FUTEX_WAIT_PRIVATE, m, &linux_t);
+		struct timespec timeout;
+		timeout.tv_sec = remaining / 1000000000;
+		timeout.tv_nsec = remaining % 1000000000;
+		do_futex(&mtx, FUTEX_WAIT_PRIVATE, observed, &timeout);
 	}
 	sleepers--;
 }
@@ -167,7 +166,8 @@ void linux_signal::notify_all(const int min_sleepers)
 	if (sleepers.load() < std::max(1, min_sleepers))
 		return;
 
-	mtx = gen++;
+	// Publish the new generation in the word the kernel checks. A waiter
+	// racing the wake will either see the change or fail the futex comparison.
+	std::atomic_ref(mtx).fetch_add(1);
 	do_futex(&mtx, FUTEX_WAKE_PRIVATE, INT_MAX, NULL);
 }
-
