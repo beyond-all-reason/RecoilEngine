@@ -28,6 +28,17 @@ inline bool CRowAtlasAlloc::CompareTex(const SAtlasEntry* tex1, const SAtlasEntr
 }
 
 
+bool CRowAtlasAlloc::IncreaseSize()
+{
+	if (atlasSize.x >= maxsize.x && atlasSize.y >= maxsize.y)
+		return false;
+
+	atlasSize.x = std::min(maxsize.x, atlasSize.x << 1);
+	atlasSize.y = std::min(maxsize.y, atlasSize.y << 1);
+	return true;
+}
+
+
 void CRowAtlasAlloc::EstimateNeededSize()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -42,20 +53,11 @@ void CRowAtlasAlloc::EstimateNeededSize()
 	}
 
 	while (spaceFree < spaceNeeded * 1.2f) {
-		if (atlasSize.x >= maxsize.x && atlasSize.y >= maxsize.y)
+		const auto oldArea = atlasSize.x * atlasSize.y;
+		if (!IncreaseSize())
 			break;
 
-		// Resize texture
-		if (atlasSize.x < maxsize.x) {
-			const auto newWidth = std::min(maxsize.x, atlasSize.x << 1);
-			spaceFree += (newWidth - atlasSize.x) * atlasSize.y;
-			atlasSize.x = newWidth;
-		}
-		if (atlasSize.y < maxsize.y) {
-			const auto newHeight = std::min(maxsize.y, atlasSize.y << 1);
-			spaceFree += atlasSize.x * (newHeight - atlasSize.y);
-			atlasSize.y = newHeight;
-		}
+		spaceFree += atlasSize.x * atlasSize.y - oldArea;
 	}
 }
 
@@ -66,14 +68,8 @@ CRowAtlasAlloc::Row* CRowAtlasAlloc::AddRow(int glyphWidth, int glyphHeight)
 	const int wantedRowHeight = glyphHeight;
 
 	while (atlasSize.x < glyphWidth || atlasSize.y < (nextRowPos + wantedRowHeight)) {
-		if (atlasSize.x >= maxsize.x && atlasSize.y >= maxsize.y) {
-			//throw texture_size_exception();
+		if (!IncreaseSize())
 			return nullptr;
-		}
-
-		// Resize texture
-		atlasSize.x = std::min(maxsize.x, atlasSize.x << 1);
-		atlasSize.y = std::min(maxsize.y, atlasSize.y << 1);
 	}
 
 	imageRows.emplace_back(nextRowPos, wantedRowHeight);
