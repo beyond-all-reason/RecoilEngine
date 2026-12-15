@@ -86,8 +86,9 @@ private:
 
 	/**
 	 * @param builtOnly skips units that are under construction
+	 * @param throttled skips assist or repair when the builder's speed for it is 0
 	 */
-	bool FindRepairTargetAndRepair(const float3& pos, float radius, unsigned char options, bool attackEnemy, bool builtOnly);
+	bool FindRepairTargetAndRepair(const float3& pos, float radius, unsigned char options, bool attackEnemy, bool builtOnly, bool throttled);
 	/**
 	 * @param pos         position where to search for units to capture
 	 * @param radius      radius in which are searched units to capture

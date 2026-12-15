@@ -573,7 +573,7 @@ void CBuilderCAI::SlowUpdate()
 void CBuilderCAI::ReclaimFeature(CFeature* f)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (!owner->unitDef->canReclaim || (ownerBuilder->reclaimSpeed <= 0.0f) || !f->isReclaimable) {
+	if (!owner->unitDef->canReclaim || !f->isReclaimable) {
 		// FIXME user shouldn't be able to queue buildings on top of features
 		// in the first place (in this case).
 		StopMoveAndFinishCommand();
@@ -823,7 +823,7 @@ void CBuilderCAI::ExecuteRepair(Command& c)
 		const float radius = c.GetParam(3);
 
 		ownerBuilder->StopBuild();
-		if (FindRepairTargetAndRepair(pos, radius, c.GetOpts(), false, (c.GetOpts() & META_KEY))) {
+		if (FindRepairTargetAndRepair(pos, radius, c.GetOpts(), false, (c.GetOpts() & META_KEY), false)) {
 			inCommand = CMD_STOP;
 			SlowUpdate();
 			return;
@@ -1304,7 +1304,7 @@ void CBuilderCAI::ExecuteFight(Command& c)
 	const float searchRadius = (owner->immobile ? 0.0f : (300.0f * owner->moveState)) + ownerBuilder->buildDistance;
 
 	// Priority 1: Repair
-	if (!reclaimEnemyOnlyMode && (ownerDef->canRepair || ownerDef->canAssist) && FindRepairTargetAndRepair(curPosOnLine, searchRadius, c.GetOpts(), true, resurrectMode)){
+	if (!reclaimEnemyOnlyMode && (ownerDef->canRepair || ownerDef->canAssist) && FindRepairTargetAndRepair(curPosOnLine, searchRadius, c.GetOpts(), true, resurrectMode, true)){
 		tempOrder = true;
 		inCommand = CMD_STOP;
 
@@ -1317,7 +1317,7 @@ void CBuilderCAI::ExecuteFight(Command& c)
 	}
 
 	// Priority 2: Resurrect (optional)
-	if (!reclaimEnemyOnlyMode && resurrectMode && ownerDef->canResurrect && FindResurrectableFeatureAndResurrect(curPosOnLine, searchRadius, c.GetOpts(), false)) {
+	if (!reclaimEnemyOnlyMode && resurrectMode && ownerDef->canResurrect && (ownerBuilder->resurrectSpeed > 0.0f) && FindResurrectableFeatureAndResurrect(curPosOnLine, searchRadius, c.GetOpts(), false)) {
 		tempOrder = true;
 		inCommand = CMD_STOP;
 
@@ -1330,7 +1330,7 @@ void CBuilderCAI::ExecuteFight(Command& c)
 	}
 
 	// Priority 3: Reclaim / reclaim non resurrectable (optional) / reclaim enemy units (optional)
-	if (ownerDef->canReclaim && FindReclaimTargetAndReclaim(curPosOnLine, searchRadius, c.GetOpts(), recopt)) {
+	if (ownerDef->canReclaim && (ownerBuilder->reclaimSpeed > 0.0f) && FindReclaimTargetAndReclaim(curPosOnLine, searchRadius, c.GetOpts(), recopt)) {
 		tempOrder = true;
 		inCommand = CMD_STOP;
 
@@ -1540,9 +1540,6 @@ int CBuilderCAI::FindReclaimTarget(const float3& pos, float radius, unsigned cha
 bool CBuilderCAI::FindReclaimTargetAndReclaim(const float3& pos, float radius, unsigned char cmdopt, ReclaimOption recoptions)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (ownerBuilder->reclaimSpeed <= 0.0f)
-		return false;
-
 	const int rid = FindReclaimTarget(pos, radius, cmdopt, recoptions);
 
 	if (rid < 0)
@@ -1566,9 +1563,6 @@ bool CBuilderCAI::FindResurrectableFeatureAndResurrect(
 	bool freshOnly
 ) {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (ownerBuilder->resurrectSpeed <= 0.0f)
-		return false;
-
 	QuadFieldQuery qfQuery;
 	quadField.GetFeaturesExact(qfQuery, pos, radius, false);
 
@@ -1617,9 +1611,6 @@ bool CBuilderCAI::FindCaptureTargetAndCapture(
 	bool healthyOnly
 ) {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (ownerBuilder->captureSpeed <= 0.0f)
-		return false;
-
 	QuadFieldQuery qfQuery;
 	quadField.GetUnitsExact(qfQuery, pos, radius, false);
 
@@ -1673,7 +1664,8 @@ bool CBuilderCAI::FindRepairTargetAndRepair(
 	float radius,
 	unsigned char options,
 	bool attackEnemy,
-	bool builtOnly
+	bool builtOnly,
+	bool throttled
 ) {
 	RECOIL_DETAILED_TRACY_ZONE;
 	QuadFieldQuery qfQuery;
@@ -1700,8 +1692,8 @@ bool CBuilderCAI::FindRepairTargetAndRepair(
 					continue;
 
 				// don't assist or repair if can't assist or repair
-				const bool canAssist = (ownerBuilder->buildSpeed > 0.0f) && ownerBuilder->CanAssistUnit(unit);
-				const bool canRepair = (ownerBuilder->repairSpeed > 0.0f) && ownerBuilder->CanRepairUnit(unit);
+				const bool canAssist = (!throttled || ownerBuilder->buildSpeed > 0.0f) && ownerBuilder->CanAssistUnit(unit);
+				const bool canRepair = (!throttled || ownerBuilder->repairSpeed > 0.0f) && ownerBuilder->CanRepairUnit(unit);
 
 				if (!canAssist && !canRepair)
 					continue;
