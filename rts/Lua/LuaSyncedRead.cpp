@@ -17,6 +17,7 @@
 #include "LuaUtils.h"
 #include "ExternalAI/SkirmishAIHandler.h"
 #include "Game/Game.h"
+#include "Game/TraceRay.h"
 #include "Game/GameSetup.h"
 #include "Game/Camera.h"
 #include "Game/GameHelper.h"
@@ -5548,7 +5549,7 @@ int LuaSyncedRead::GetUnitWeaponTryTarget(lua_State* L)
 	lua_getfield(L, optionsIndex, "avoidFlags");
 	if (!lua_isnil(L, -1)) {
 		const auto value = luaL_checknumber(L, -1);
-		if (!std::isfinite(value) || value < 0 || value > 1023 || value != int(value))
+		if (!std::isfinite(value) || value < 0 || value > Collision::QUERY_MASK || value != int(value))
 			return luaL_error(L, "invalid avoidance flags");
 		avoidFlags = int(value);
 	}
@@ -5569,6 +5570,7 @@ int LuaSyncedRead::GetUnitWeaponTryTarget(lua_State* L)
 	}
 	lua_pushboolean(L, result == TargetCheckResult::Clear);
 	lua_pushstring(L, TargetCheckResultName(result));
+	// Spring.CallAsTeam can restrict read access even in synced Lua.
 	const bool visible =
 		(result.objectType == TargetCheckResult::ObjectType::Unit && LuaUtils::IsUnitVisible(L, unitHandler.GetUnit(result.objectID))) ||
 		(result.objectType == TargetCheckResult::ObjectType::Feature && LuaUtils::IsFeatureVisible(L, featureHandler.GetFeature(result.objectID)));
