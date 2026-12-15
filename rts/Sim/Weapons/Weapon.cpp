@@ -1131,7 +1131,7 @@ bool CWeapon::TestRange(const float3& tgtPos, const SWeaponTarget& trg) const
 TargetCheckResult CWeapon::HaveFreeLineOfFire(const float3& srcPos, const float3& tgtPos, const SWeaponTarget& trg, int avoidFlagsOverride) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	const int traceFlags = (avoidFlagsOverride < 0) ? (avoidFlags & 255) : avoidFlagsOverride;
+	const int traceFlags = (avoidFlagsOverride < 0) ? (avoidFlags & Collision::STORED_MASK) : avoidFlagsOverride;
 	// Match the pre-fire muzzle check before considering the ground-hit AoE exception.
 	if ((traceFlags & Collision::NOGROUND) == 0 && srcPos.y < CGround::GetHeightReal(srcPos))
 		return TargetCheckResult::Terrain;

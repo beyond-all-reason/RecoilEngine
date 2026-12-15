@@ -29,6 +29,9 @@ namespace Collision {
 		NOSTATICFRIENDLIES = 1 << 9,
 		NOUNITS      = NOENEMIES | NOFRIENDLIES | NONEUTRALS
 	};
+	constexpr int STORED_MASK = NOUNITS | NOFEATURES | NOFIREBASES | NONONTARGETS | NOGROUND | NOCLOAKED;
+	constexpr int QUERY_MASK = STORED_MASK | NOMOBILEFRIENDLIES | NOSTATICFRIENDLIES;
+
 	bool SkipFriendly(const CUnit* unit, int traceFlags);
 }
 

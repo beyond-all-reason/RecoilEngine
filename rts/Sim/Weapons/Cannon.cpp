@@ -60,7 +60,7 @@ void CCannon::UpdateRange(const float val)
 TargetCheckResult CCannon::HaveFreeLineOfFire(const float3& srcPos, const float3& tgtPos, const SWeaponTarget& trg, int avoidFlagsOverride) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	const int traceFlags = (avoidFlagsOverride < 0) ? (avoidFlags & 255) : avoidFlagsOverride;
+	const int traceFlags = (avoidFlagsOverride < 0) ? (avoidFlags & Collision::STORED_MASK) : avoidFlagsOverride;
 	// Use real terrain height: the trajectory scan's approximate height can be above a clear source.
 	if ((traceFlags & Collision::NOGROUND) == 0 && srcPos.y < CGround::GetHeightReal(srcPos))
 		return TargetCheckResult::Terrain;
