@@ -2,6 +2,9 @@
 
 #include "Rendering/GL/myGL.h"
 
+#include <fstream>
+#include <stdexcept>
+
 #include <Rml/Backends/RmlUi_Backend.h>
 #include <RmlUi/Core.h>
 #include "Game.h"
@@ -124,6 +127,7 @@
 #include "System/SpringMath.h"
 #include "System/FileSystem/FileSystem.h"
 #include "System/LoadSave/LoadSaveHandler.h"
+#include "System/LoadSave/CregLoadSaveHandler.h"
 #include "System/LoadSave/DemoRecorder.h"
 #include "System/Log/ILog.h"
 #include "System/Platform/Misc.h"
@@ -188,6 +192,7 @@ CR_REG_METADATA(CGame, (
 	// transient midgame join snapshot transfer state, never serialized
 	CR_IGNORED(snapshotProvider),
 	CR_IGNORED(snapshotJoiner),
+	CR_IGNORED(pendingMidgameSnapshotFile),
 
 	CR_IGNORED(gameDrawMode),
 	CR_MEMBER(showFPS),
@@ -476,6 +481,12 @@ void CGame::Load(const std::string& mapFileName)
 					saveFileHandler->LoadGame();
 					Watchdog::ClearTimer(WDT_LOAD);
 				}
+				if (saveFileHandler->IsMidgameSnapshot()) {
+					// the restored state already carries the provider's frame and
+					// RNG; ignore the fresh local server's startup GAMEID/RANDSEED
+					snapshotJoiner.applied = true;
+					snapshotJoiner.frameNum = gs->frameNum;
+				}
 				LoadLua(false, true);
 				Watchdog::ClearTimer(WDT_LOAD);
 			} else {
@@ -495,7 +506,11 @@ void CGame::Load(const std::string& mapFileName)
 				//needed in case pre-game terraform changed the map
 				readMap->UpdateHeightBounds();
 				Watchdog::ClearTimer(WDT_LOAD);
-				pathManager->PostFinalizeRefresh();
+				// midgame snapshots carry the complete restored QTPFS state
+				// (including any partially processed damage queue); running the
+				// post-finalize refresh would advance it past the provider's state
+				if (saveFileHandler == nullptr || !saveFileHandler->IsMidgameSnapshot())
+					pathManager->PostFinalizeRefresh();
 				Watchdog::ClearTimer(WDT_LOAD);
 				LEAVE_SYNCED_CODE();
 			}
@@ -1941,8 +1956,45 @@ void CGame::SimFrame() {
 	// useful for desync-debugging (enter instead of -1 start & end frame of the range you want to debug)
 	DumpState(-1, -1, 1, std::nullopt);
 
+	FlushPendingMidgameSnapshotFile();
+
 	ASSERT_SYNCED(gsRNG.GetGenState());
 	LEAVE_SYNCED_CODE();
+}
+
+
+void CGame::QueueMidgameSnapshotFile(const std::string& fileName)
+{
+	pendingMidgameSnapshotFile = fileName;
+}
+
+void CGame::FlushPendingMidgameSnapshotFile()
+{
+	if (pendingMidgameSnapshotFile.empty())
+		return;
+
+	const std::string fileName = std::move(pendingMidgameSnapshotFile);
+	pendingMidgameSnapshotFile.clear();
+
+	try {
+		std::stringstream oss;
+		CCregLoadSaveHandler handler;
+		handler.SaveInfo(gameSetup->mapName, gameSetup->modName);
+		handler.SerializeMidgameSnapshot(oss);
+
+		const std::string data = oss.str();
+		std::ofstream ofs(fileName.c_str(), std::ios::out | std::ios::binary | std::ios::trunc);
+		if (!ofs.is_open())
+			throw std::runtime_error("could not open \"" + fileName + "\" for writing");
+
+		ofs.write(data.data(), data.size());
+		ofs.close();
+
+		LOG("[Game::%s] wrote midgame snapshot for frame %d to \"%s\" (%u bytes)",
+			__func__, gs->frameNum, fileName.c_str(), (unsigned int) data.size());
+	} catch (const std::exception& ex) {
+		LOG_L(L_ERROR, "[Game::%s] writing midgame snapshot to \"%s\" failed: %s", __func__, fileName.c_str(), ex.what());
+	}
 }
 
 

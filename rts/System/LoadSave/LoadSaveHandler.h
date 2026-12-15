@@ -37,6 +37,7 @@ public:
 	virtual void LoadAIData() = 0;
 	/// after the AIs loaded, before the loading thread ends
 	virtual void PostLoad() {}
+	virtual bool IsMidgameSnapshot() const { return false; }
 
 	void SaveInfo(const std::string& _mapName, const std::string& _modName) {
 		mapName = _mapName;

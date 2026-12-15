@@ -18,6 +18,7 @@ public:
 	void LoadAIData() override;
 	void PostLoad() override;
 	void SaveGame(const std::string& path) override;
+	bool IsMidgameSnapshot() const override { return midgameSnapshot; }
 
 	// midgame join snapshot: in-memory savegame taken at a frame boundary
 	// by a client running the sim, streamed to a joining client.
@@ -35,6 +36,7 @@ protected:
 	void SerializeGameStateCore(std::stringstream& oss);
 
 	std::stringstream iss;
+	bool midgameSnapshot = false;
 };
 
 #endif // CREG_LOAD_SAVE_HANDLER_H

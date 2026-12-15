@@ -103,6 +103,9 @@ public:
 	void ParseInputTextGeometry(const std::string& geo);
 
 	void Save(std::string&& fileName, std::string&& saveArgs);
+	/// queues a raw midgame-snapshot serialization to be written to
+	/// <fileName> at the end of the current simulation frame
+	void QueueMidgameSnapshotFile(const std::string& fileName);
 
 	void ResizeEvent() override;
 
@@ -165,6 +168,8 @@ private:
 	/// midgame join: polls the background download and applies the snapshot
 	/// when it is ready (called every frame from CGame::Update)
 	void PollMidgameSnapshot();
+
+	void FlushPendingMidgameSnapshotFile();
 
 public:
 	GameDrawMode gameDrawMode = gameNotDrawing;
@@ -281,6 +286,8 @@ private:
 		bool applied = false;
 	};
 	MidgameSnapshotJoiner snapshotJoiner;
+
+	std::string pendingMidgameSnapshotFile;
 };
 
 

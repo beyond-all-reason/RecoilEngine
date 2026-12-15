@@ -543,13 +543,17 @@ void CGame::ClientReadNet()
 
 			case NETMSG_RANDSEED: {
 				ZoneScopedN("Net::RandSeed");
-				gsRNG.SetSeed(*((uint32_t*)&inbuf[1]), true);
+				// a snapshot-restored game already carries the provider's RNG
+				// state; the fresh local server's startup seed must not reset it
+				if (!snapshotJoiner.applied)
+					gsRNG.SetSeed(*((uint32_t*)&inbuf[1]), true);
 				AddTraffic(-1, packetCode, dataLength);
 			} break;
 
 			case NETMSG_GAMEID: {
 				ZoneScopedN("Net::GameId");
-				const uint8_t* p = &inbuf[1];
+				// keep the provider's gameID when loading a snapshot file
+				const uint8_t* p = snapshotJoiner.applied ? gameID : &inbuf[1];
 				CDemoRecorder* record = clientNet->GetDemoRecorder();
 
 				if (record != nullptr)

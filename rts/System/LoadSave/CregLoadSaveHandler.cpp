@@ -1,5 +1,6 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
+#include <fstream>
 #include <sstream>
 #include <zlib.h>
 
@@ -37,8 +38,10 @@
 #include "Sim/Misc/Wind.h"
 #include "Sim/Misc/YardmapStatusEffectsMap.h"
 #include "Sim/Projectiles/ProjectileHandler.h"
+#include "Sim/MoveTypes/GroundMoveType.h"
 #include "Sim/Path/IPathManager.h"
 #include "Sim/Path/QTPFS/PathManager.h"
+#include "Sim/Units/Unit.h"
 #include "Sim/Units/CommandAI/CommandDescription.h"
 #include "Sim/Units/Scripts/CobEngine.h"
 #include "Sim/Units/Scripts/UnitScriptEngine.h"
@@ -50,6 +53,7 @@
 #include "System/Platform/errorhandler.h"
 #include "System/FileSystem/DataDirsAccess.h"
 #include "System/FileSystem/FileQueryFlags.h"
+#include "System/FileSystem/FileSystem.h"
 #include "System/FileSystem/GZFileHandler.h"
 #include "System/Threading/ThreadPool.h"
 #include "System/creg/SerializeLuaState.h"
@@ -353,17 +357,31 @@ void CCregLoadSaveHandler::SaveGame(const std::string& path)
 /// loads the data (map&mod-name,setup-script) needed by PreGame
 bool CCregLoadSaveHandler::LoadGameStartInfo(const std::string& path)
 {
-	CGZFileHandler saveFile(dataDirsAccess.LocateFile(FindSaveFile(path)), SPRING_VFS_RAW_FIRST);
+	midgameSnapshot = (FileSystem::GetExtensionLowerCase(path) == "mgss");
 
-	std::stringbuf* sbuf = iss.rdbuf();
+	iss.str("");
+	iss.clear();
+
+	if (midgameSnapshot) {
+		const std::string fileName = dataDirsAccess.LocateFile(FindSaveFile(path));
+		std::ifstream ifs(fileName.c_str(), std::ios::in | std::ios::binary);
+		if (!ifs.is_open()) {
+			LOG_L(L_ERROR, "[LSH::%s] cannot open midgame snapshot \"%s\"", __func__, path.c_str());
+			return false;
+		}
+		iss << ifs.rdbuf();
+	} else {
+		CGZFileHandler saveFile(dataDirsAccess.LocateFile(FindSaveFile(path)), SPRING_VFS_RAW_FIRST);
+
+		std::stringbuf* sbuf = iss.rdbuf();
+		char buf[4096];
+		int len;
+		while ((len = saveFile.Read(buf, sizeof(buf))) > 0)
+			sbuf->sputn(buf, len);
+	}
+
 	std::string saveVersion;
 	std::string syncVersion = SpringVersion::GetSync();
-
-	char buf[4096];
-	int len;
-	while ((len = saveFile.Read(buf, sizeof(buf))) > 0)
-		sbuf->sputn(buf, len);
-
 	ReadString(iss, saveVersion);
 
 	// check saved engine version against current build
@@ -378,6 +396,12 @@ bool CCregLoadSaveHandler::LoadGameStartInfo(const std::string& path)
 	ReadString(iss, mapName);
 
 	CGameSetup::LoadSavedScript(path, scriptText);
+
+	if (midgameSnapshot) {
+		// LoadMidgameSnapshot() consumes the header again from the start
+		iss.clear();
+		iss.seekg(0, std::ios::beg);
+	}
 	return (saveVersion == syncVersion);
 }
 
@@ -385,6 +409,10 @@ bool CCregLoadSaveHandler::LoadGameStartInfo(const std::string& path)
 void CCregLoadSaveHandler::LoadGame()
 {
 #ifdef USING_CREG
+	if (midgameSnapshot) {
+		LoadMidgameSnapshot(iss);
+		return;
+	}
 	ENTER_SYNCED_CODE();
 	{
 		Sim::LoadComponents(iss);
@@ -489,6 +517,30 @@ void CCregLoadSaveHandler::SerializeMidgameSnapshot(std::stringstream& oss)
 				pm->SerializeMidgameState(oss);
 		}
 
+		// CGroundMoveType ignores nextPathId/deletePathId in normal savegames
+		// because the QTPFS entity registry is not persisted there. Midgame
+		// snapshots do persist it, so carry the moving units' lookahead and
+		// pending-delete path ids explicitly; losing them makes restored
+		// moving units keep following the old path and diverges from the
+		// provider.
+		{
+			std::vector<const CGroundMoveType*> groundMoveTypes;
+			groundMoveTypes.reserve(unitHandler.GetActiveUnits().size());
+
+			for (const CUnit* unit: unitHandler.GetActiveUnits()) {
+				const CGroundMoveType* gmt = dynamic_cast<const CGroundMoveType*>(unit->moveType);
+				if (gmt != nullptr && (gmt->GetNextPathId() != 0 || gmt->GetDeletePathId() != 0))
+					groundMoveTypes.push_back(gmt);
+			}
+
+			creg::WriteUInt(&oss, groundMoveTypes.size());
+			for (const CGroundMoveType* gmt: groundMoveTypes) {
+				creg::WriteUInt(&oss, (std::uint64_t) gmt->owner->id);
+				creg::WriteUInt(&oss, (std::uint64_t) gmt->GetNextPathId());
+				creg::WriteUInt(&oss, (std::uint64_t) gmt->GetDeletePathId());
+			}
+		}
+
 		// snapshot trailer: identifies the stream and carries the synced RNG
 		// state. gsRNG is not part of any creg object, so the game state core
 		// does not capture it (file saves reseed it from the initial game
@@ -588,6 +640,30 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 			QTPFS::PathManager* pm = dynamic_cast<QTPFS::PathManager*>(pathManager);
 			if (pm != nullptr)
 				pm->DeserializeMidgameState(iss);
+		}
+
+		// restore the moving units' path ids that creg does not carry (see
+		// SerializeMidgameSnapshot); QTPFS entities are valid again by now
+		{
+			std::uint64_t numGroundMoveTypes = 0;
+			creg::ReadUInt(&iss, &numGroundMoveTypes);
+
+			for (std::uint64_t i = 0; i < numGroundMoveTypes; ++i) {
+				std::uint64_t unitID = 0;
+				std::uint64_t nextPathId = 0;
+				std::uint64_t deletePathId = 0;
+				creg::ReadUInt(&iss, &unitID);
+				creg::ReadUInt(&iss, &nextPathId);
+				creg::ReadUInt(&iss, &deletePathId);
+
+				CUnit* unit = unitHandler.GetUnit((unsigned int) unitID);
+				CGroundMoveType* gmt = (unit != nullptr)? dynamic_cast<CGroundMoveType*>(unit->moveType) : nullptr;
+				if (gmt == nullptr)
+					continue;
+
+				gmt->SetNextPathId((unsigned int) nextPathId);
+				gmt->SetDeletePathId((unsigned int) deletePathId);
+			}
 		}
 		IPathManager::midgameSnapshotLoading = false;
 

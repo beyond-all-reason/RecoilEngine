@@ -120,6 +120,10 @@ public:
 	float GetGoalRadius(float s = 0.0f) const override { return (goalRadius + extraRadius * s); }
 
 	unsigned int GetPathID() const { return pathID; }
+	unsigned int GetNextPathId() const { return nextPathId; }
+	unsigned int GetDeletePathId() const { return deletePathId; }
+	void SetNextPathId(unsigned int id) { nextPathId = id; }
+	void SetDeletePathId(unsigned int id) { deletePathId = id; }
 
 	const SyncedFloat3& GetCurrWayPoint() const { return currWayPoint; }
 	const SyncedFloat3& GetNextWayPoint() const { return nextWayPoint; }
