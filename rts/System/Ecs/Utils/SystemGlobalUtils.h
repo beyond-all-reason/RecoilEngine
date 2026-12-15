@@ -45,6 +45,9 @@ public:
     template<class Archive>
     void serialize(Archive &ar) { ar(systemGlobalsEntity); }
 
+    auto GetSystemGlobalsEntity() const { return systemGlobalsEntity; }
+    void SetSystemGlobalsEntity(const typename RegType::entity_type entity) { systemGlobalsEntity = entity; }
+
 private:
     RegType::entity_type systemGlobalsEntity = entt::null;
     RegType& registry;

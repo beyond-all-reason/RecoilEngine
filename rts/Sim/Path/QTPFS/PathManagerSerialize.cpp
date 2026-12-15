@@ -19,6 +19,10 @@
 #include "Utils/DestroyEntityUtils.h"
 #include "Utils/SyncUpdatedPathsSystemUtils.h"
 
+#include "Sim/Objects/SolidObject.h"
+#include "Sim/Units/Unit.h"
+#include "Sim/Units/UnitHandler.h"
+
 #include "System/Ecs/Utils/SystemGlobalUtils.h"
 #include "System/Exceptions.h"
 #include "System/HashSpec.h"
@@ -54,7 +58,12 @@ enum : std::uint32_t {
 	CB_PathSearch                     = 1u << 18,
 	CB_UnsyncedPathSearch             = 1u << 19,
 	CB_ExternallyManagedPathSearch    = 1u << 20,
+	CB_PendingPathRequestDetails      = 1u << 21,
+	CB_ExternalPathEntityId           = 1u << 22,
+	CB_InternalPathEntityId           = 1u << 23,
 };
+
+using Registry = entt::basic_registry<entity>;
 
 // --------------------------------------------------------------------
 // Per-storage serialization helpers.
@@ -67,8 +76,8 @@ enum : std::uint32_t {
 // on entity iteration order.
 // --------------------------------------------------------------------
 template<typename T, typename WriteComp>
-static void WriteStorage(std::ostream& os, WriteComp&& wc) {
-	auto view = registry.view<T>();
+static void WriteStorage(std::ostream& os, Registry& reg, WriteComp&& wc) {
+	auto view = reg.view<T>();
 	ser::WriteVal<std::uint64_t>(os, view.size());
 	for (auto e : view) {
 		ser::WriteVal(os, entt::to_integral(e));
@@ -78,30 +87,265 @@ static void WriteStorage(std::ostream& os, WriteComp&& wc) {
 
 // VOID components have no data: only the entity list is written.
 template<typename T>
-static void WriteVoidStorage(std::ostream& os) {
-	auto view = registry.view<T>();
+static void WriteVoidStorage(std::ostream& os, Registry& reg) {
+	auto view = reg.view<T>();
 	ser::WriteVal<std::uint64_t>(os, view.size());
 	for (auto e : view)
 		ser::WriteVal(os, entt::to_integral(e));
 }
 
 template<typename T, typename ReadComp>
-static void ReadStorage(std::istream& is, ReadComp&& rc) {
+static void ReadStorage(std::istream& is, Registry& reg, ReadComp&& rc) {
 	const std::uint64_t count = ser::ReadVal<std::uint64_t>(is);
 	for (std::uint64_t i = 0; i < count; i++) {
 		auto e = static_cast<entity>(ser::ReadVal<std::int32_t>(is));
-		auto& comp = registry.emplace<T>(e);
+		auto& comp = reg.emplace<T>(e);
 		rc(is, comp);
 	}
 }
 
 template<typename T>
-static void ReadVoidStorage(std::istream& is) {
+static void ReadVoidStorage(std::istream& is, Registry& reg) {
 	const std::uint64_t count = ser::ReadVal<std::uint64_t>(is);
 	for (std::uint64_t i = 0; i < count; i++) {
 		auto e = static_cast<entity>(ser::ReadVal<std::int32_t>(is));
-		registry.emplace<T>(e);
+		reg.emplace<T>(e);
 	}
+}
+
+static void WriteRegistryEntityStore(std::ostream& os, Registry& reg) {
+	const auto& entityStore = reg.storage<entity>();
+	ser::WriteVal<std::uint64_t>(os, entityStore.size());
+	const auto* store = entityStore.data();
+	for (std::size_t i = 0; i < entityStore.size(); i++)
+		ser::WriteVal(os, entt::to_integral(store[i]));
+	ser::WriteVal<std::uint32_t>(os, static_cast<std::uint32_t>(entityStore.free_list()));
+}
+
+static void ReadRegistryEntityStore(std::istream& is, Registry& reg) {
+	const std::uint64_t storeSize = ser::ReadVal<std::uint64_t>(is);
+	std::vector<entity> store(storeSize);
+	for (auto& e : store)
+		e = static_cast<entity>(ser::ReadVal<std::uint32_t>(is));
+	const std::uint64_t freeListHead = ser::ReadVal<std::uint32_t>(is);
+
+	// wipe all component pools and both the live and destroyed entity slots;
+	// EnTT 3.16 has no registry.assign() anymore
+	reg.clear();
+
+	auto& entityStorage = reg.storage<entity>();
+	entityStorage.clear();
+	entityStorage.reserve(storeSize);
+
+	std::uint32_t maxEntity = 0;
+	for (const auto e : store) {
+		const auto made = reg.create(e);
+		assert(made == e);
+		(void)made;
+		maxEntity = std::max(maxEntity, entt::to_integral(e));
+	}
+
+	if (!store.empty()) {
+		using traits_type = entt::entt_traits<entity>;
+		entityStorage.start_from(traits_type::next(static_cast<entity>(maxEntity)));
+	}
+	entityStorage.free_list(freeListHead);
+}
+
+static void WriteSearchStorage(std::ostream& os, const PathSearch& ps);
+static void ReadSearchStorage(std::istream& is, PathSearch& ps);
+
+static void WriteRegistryComponents(std::ostream& os, Registry& reg) {
+	using namespace ser;
+
+	WriteStorage<IPath>(os, reg, [](std::ostream& stream, const IPath& p) {
+		p.SerializeState(stream);
+	});
+	WriteStorage<UnsyncedIPath>(os, reg, [](std::ostream& stream, const UnsyncedIPath& p) {
+		p.SerializeState(stream);
+	});
+	WriteStorage<ExternallyManagedSyncedIPath>(os, reg, [](std::ostream& stream, const ExternallyManagedSyncedIPath& p) {
+		p.SerializeState(stream);
+	});
+	WriteStorage<SearchModeIPath>(os, reg, [](std::ostream& stream, const SearchModeIPath& p) {
+		p.SerializeState(stream);
+	});
+
+	WriteStorage<SharedPathChain>(os, reg, [](std::ostream& stream, const SharedPathChain& c) {
+		WriteVal(stream, entt::to_integral(c.prev));
+		WriteVal(stream, entt::to_integral(c.next));
+	});
+	WriteStorage<PartialSharedPathChain>(os, reg, [](std::ostream& stream, const PartialSharedPathChain& c) {
+		WriteVal(stream, entt::to_integral(c.prev));
+		WriteVal(stream, entt::to_integral(c.next));
+	});
+
+	WriteVoidStorage<PathIsTemp>(os, reg);
+	WriteVoidStorage<PathIsDirty>(os, reg);
+	WriteVoidStorage<PathIsToBeUpdated>(os, reg);
+	WriteVoidStorage<PathUpdatedCounterIncrease>(os, reg);
+	WriteVoidStorage<ProcessPath>(os, reg);
+
+	WriteStorage<PathRequeueSearch>(os, reg, [](std::ostream& stream, const PathRequeueSearch& c) {
+		WriteVal(stream, c.value);
+	});
+	WriteStorage<PathDelayedDelete>(os, reg, [](std::ostream& stream, const PathDelayedDelete& c) {
+		WriteVal(stream, c.value);
+	});
+	WriteStorage<PathSearchRef>(os, reg, [](std::ostream& stream, const PathSearchRef& c) {
+		WriteVal(stream, entt::to_integral(c.value));
+	});
+
+	WriteStorage<NodeLayerSpeedInfoSweep>(os, reg, [](std::ostream& stream, const NodeLayerSpeedInfoSweep& sw) {
+		WriteVal(stream, sw.updateMaxNodes);
+		WriteVal(stream, sw.updateCurMaxSpeed);
+		WriteVal(stream, sw.updateCurSumSpeed);
+		WriteVal(stream, sw.updateNumLeafNodes);
+		WriteVal(stream, sw.layerNum);
+		WriteVal(stream, sw.updateInProgress);
+	});
+	WriteStorage<RemoveDeadPathsComponent>(os, reg, [](std::ostream& stream, const RemoveDeadPathsComponent& c) {
+		WriteVal(stream, c.refreshRate);
+		WriteVal(stream, c.refreshOffset);
+		WriteVal(stream, c.deleteAll);
+	});
+	WriteStorage<PathSpeedModInfoSystemComponent>(os, reg, [](std::ostream& stream, const PathSpeedModInfoSystemComponent& c) {
+		for (const auto& psi : c.relSpeedModinfos) {
+			WriteVal(stream, psi.mean);
+			WriteVal(stream, psi.max);
+		}
+		WriteVal(stream, c.refreshTimeInFrames);
+		WriteVal(stream, c.startRefreshOnFrame);
+		WriteVal(stream, c.refeshDelayInFrames);
+		WriteVal(stream, c.state);
+	});
+	WriteStorage<SyncUpdatedPathsComponent>(os, reg, [](std::ostream&, const SyncUpdatedPathsComponent&) {
+		// backgroundTask was drained+reset above; restored as null.
+	});
+
+	WriteStorage<PathSearch>(os, reg, [](std::ostream& stream, const PathSearch& ps) {
+		WriteSearchStorage(stream, ps);
+	});
+	WriteStorage<UnsyncedPathSearch>(os, reg, [](std::ostream& stream, const UnsyncedPathSearch& ps) {
+		WriteSearchStorage(stream, ps);
+	});
+	WriteStorage<ExternallyManagedPathSearch>(os, reg, [](std::ostream& stream, const ExternallyManagedPathSearch& ps) {
+		WriteSearchStorage(stream, ps);
+	});
+
+	WriteStorage<PendingPathRequestDetails>(os, reg, [](std::ostream& stream, const PendingPathRequestDetails& req) {
+		WriteVal<std::int32_t>(stream, (req.object != nullptr) ? req.object->id : -1);
+		WriteVal<std::uint32_t>(stream, req.pathType);
+		WriteVal(stream, req.radius);
+		WriteFloat3(stream, req.startPos);
+		WriteFloat3(stream, req.endPos);
+		WriteVal(stream, req.synced);
+		WriteVal(stream, req.externalRequest);
+		WriteVal(stream, req.allowRawSearch);
+	});
+	WriteStorage<ExternalPathEntityId>(os, reg, [](std::ostream& stream, const ExternalPathEntityId& c) {
+		WriteVal(stream, entt::to_integral(c.value));
+	});
+	WriteStorage<InternalPathEntityId>(os, reg, [](std::ostream& stream, const InternalPathEntityId& c) {
+		WriteVal(stream, entt::to_integral(c.value));
+	});
+}
+
+static void ReadRegistryComponents(std::istream& is, Registry& reg) {
+	using namespace ser;
+
+	ReadStorage<IPath>(is, reg, [](std::istream& stream, IPath& p) {
+		p.DeserializeState(stream);
+	});
+	ReadStorage<UnsyncedIPath>(is, reg, [](std::istream& stream, UnsyncedIPath& p) {
+		p.DeserializeState(stream);
+	});
+	ReadStorage<ExternallyManagedSyncedIPath>(is, reg, [](std::istream& stream, ExternallyManagedSyncedIPath& p) {
+		p.DeserializeState(stream);
+	});
+	ReadStorage<SearchModeIPath>(is, reg, [](std::istream& stream, SearchModeIPath& p) {
+		p.DeserializeState(stream);
+	});
+
+	ReadStorage<SharedPathChain>(is, reg, [](std::istream& stream, SharedPathChain& c) {
+		c.prev = static_cast<entity>(ReadVal<std::int32_t>(stream));
+		c.next = static_cast<entity>(ReadVal<std::int32_t>(stream));
+	});
+	ReadStorage<PartialSharedPathChain>(is, reg, [](std::istream& stream, PartialSharedPathChain& c) {
+		c.prev = static_cast<entity>(ReadVal<std::int32_t>(stream));
+		c.next = static_cast<entity>(ReadVal<std::int32_t>(stream));
+	});
+
+	ReadVoidStorage<PathIsTemp>(is, reg);
+	ReadVoidStorage<PathIsDirty>(is, reg);
+	ReadVoidStorage<PathIsToBeUpdated>(is, reg);
+	ReadVoidStorage<PathUpdatedCounterIncrease>(is, reg);
+	ReadVoidStorage<ProcessPath>(is, reg);
+
+	ReadStorage<PathRequeueSearch>(is, reg, [](std::istream& stream, PathRequeueSearch& c) {
+		c.value = ReadVal<bool>(stream);
+	});
+	ReadStorage<PathDelayedDelete>(is, reg, [](std::istream& stream, PathDelayedDelete& c) {
+		c.value = ReadVal<int>(stream);
+	});
+	ReadStorage<PathSearchRef>(is, reg, [](std::istream& stream, PathSearchRef& c) {
+		c.value = static_cast<entity>(ReadVal<std::int32_t>(stream));
+	});
+
+	ReadStorage<NodeLayerSpeedInfoSweep>(is, reg, [](std::istream& stream, NodeLayerSpeedInfoSweep& sw) {
+		sw.updateMaxNodes = ReadVal<int>(stream);
+		sw.updateCurMaxSpeed = ReadVal<float>(stream);
+		sw.updateCurSumSpeed = ReadVal<float>(stream);
+		sw.updateNumLeafNodes = ReadVal<float>(stream);
+		sw.layerNum = ReadVal<int>(stream);
+		sw.updateInProgress = ReadVal<bool>(stream);
+	});
+	ReadStorage<RemoveDeadPathsComponent>(is, reg, [](std::istream& stream, RemoveDeadPathsComponent& c) {
+		c.refreshRate = ReadVal<int>(stream);
+		c.refreshOffset = ReadVal<int>(stream);
+		c.deleteAll = ReadVal<bool>(stream);
+	});
+	ReadStorage<PathSpeedModInfoSystemComponent>(is, reg, [](std::istream& stream, PathSpeedModInfoSystemComponent& c) {
+		for (auto& psi : c.relSpeedModinfos) {
+			psi.mean = ReadVal<float>(stream);
+			psi.max = ReadVal<float>(stream);
+		}
+		c.refreshTimeInFrames = ReadVal<int>(stream);
+		c.startRefreshOnFrame = ReadVal<int>(stream);
+		c.refeshDelayInFrames = ReadVal<int>(stream);
+		c.state = ReadVal<int>(stream);
+	});
+	ReadStorage<SyncUpdatedPathsComponent>(is, reg, [](std::istream&, SyncUpdatedPathsComponent&) {
+		// backgroundTask stays null (the provider drained it before writing).
+	});
+
+	ReadStorage<PathSearch>(is, reg, [](std::istream& stream, PathSearch& ps) {
+		ReadSearchStorage(stream, ps);
+	});
+	ReadStorage<UnsyncedPathSearch>(is, reg, [](std::istream& stream, UnsyncedPathSearch& ps) {
+		ReadSearchStorage(stream, ps);
+	});
+	ReadStorage<ExternallyManagedPathSearch>(is, reg, [](std::istream& stream, ExternallyManagedPathSearch& ps) {
+		ReadSearchStorage(stream, ps);
+	});
+
+	ReadStorage<PendingPathRequestDetails>(is, reg, [](std::istream& stream, PendingPathRequestDetails& req) {
+		const std::int32_t objectId = ReadVal<std::int32_t>(stream);
+		req.object = (objectId >= 0) ? static_cast<const CSolidObject*>(unitHandler.GetUnit(objectId)) : nullptr;
+		req.pathType = ReadVal<std::uint32_t>(stream);
+		req.radius = ReadVal<float>(stream);
+		req.startPos = ReadFloat3(stream);
+		req.endPos = ReadFloat3(stream);
+		req.synced = ReadVal<bool>(stream);
+		req.externalRequest = ReadVal<bool>(stream);
+		req.allowRawSearch = ReadVal<bool>(stream);
+	});
+	ReadStorage<ExternalPathEntityId>(is, reg, [](std::istream& stream, ExternalPathEntityId& c) {
+		c.value = static_cast<entity>(ReadVal<std::int32_t>(stream));
+	});
+	ReadStorage<InternalPathEntityId>(is, reg, [](std::istream& stream, InternalPathEntityId& c) {
+		c.value = static_cast<entity>(ReadVal<std::int32_t>(stream));
+	});
 }
 
 // The three search component types share the same base serialization; this
@@ -169,9 +413,9 @@ static std::uint32_t SectionChecksum(WriteFn&& writeFn) {
 // Hash a component storage the same way WriteStorage serializes it (forward
 // packed order: count, then per-entity id + component bytes).
 template<typename T, typename WriteComp>
-static std::uint32_t StorageChecksum(WriteComp&& wc) {
+static std::uint32_t StorageChecksum(Registry& reg, WriteComp&& wc) {
 	return SectionChecksum([&](std::ostream& s) {
-		auto view = registry.view<T>();
+		auto view = reg.view<T>();
 		ser::WriteVal<std::uint64_t>(s, view.size());
 		for (auto e : view) {
 			ser::WriteVal(s, entt::to_integral(e));
@@ -182,9 +426,9 @@ static std::uint32_t StorageChecksum(WriteComp&& wc) {
 
 // VOID components carry no data: hash the count + entity list only.
 template<typename T>
-static std::uint32_t VoidStorageChecksum() {
+static std::uint32_t VoidStorageChecksum(Registry& reg) {
 	return SectionChecksum([&](std::ostream& s) {
-		auto view = registry.view<T>();
+		auto view = reg.view<T>();
 		ser::WriteVal<std::uint64_t>(s, view.size());
 		for (auto e : view)
 			ser::WriteVal(s, entt::to_integral(e));
@@ -222,7 +466,7 @@ void PathManager::SerializeMidgameState(std::ostream& os) {
 			FinishPathSearch(this, search);
 
 			if (registry.valid(searchEntity))
-				DestroyPathSearchEntity(searchEntity);
+				DestroyPathSearchEntity(registry, searchEntity);
 		}
 	}
 
@@ -240,6 +484,8 @@ void PathManager::SerializeMidgameState(std::ostream& os) {
 	WriteVal(os, updateDirtyPathRemainder);
 	WriteVal(os, rootSize);
 	WriteVal(os, entt::to_integral(systemEntity));
+	WriteVal(os, entt::to_integral(extReserveEntity));
+	WriteVal(os, entt::to_integral(systemGlobals.GetSystemGlobalsEntity()));
 
 	// Node layers
 	WriteVal<std::uint64_t>(os, nodeLayers.size());
@@ -290,100 +536,14 @@ void PathManager::SerializeMidgameState(std::ostream& os) {
 		WriteVal(os, entt::to_integral(e));
 	}
 
-	// ------------------------------------------------------------------
-	// Registry entity store.  Writing the raw `entities` vector (including
-	// tombstones) and the free-list head means `registry.assign` on the
-	// joiner restores the exact provider entity store; subsequent create()
-	// calls then recycle identical entity ids (essential: a stray requeued
-	// search must own the same ids on both sides).
-	// ------------------------------------------------------------------
-	WriteVal<std::uint64_t>(os, registry.size());
-	{
-		const auto* store = registry.data();
-		for (std::size_t i = 0; i < registry.size(); i++)
-			WriteVal(os, entt::to_integral(store[i]));
-	}
-	WriteVal(os, entt::to_integral(registry.released()));
-
-	// ------------------------------------------------------------------
-	// Per-component storages (forward packed order).  The order these types
-	// are written must stay in sync with the reader below.
-	// ------------------------------------------------------------------
-	WriteStorage<IPath>(os, [](std::ostream& stream, const IPath& p) {
-		p.SerializeState(stream);
-	});
-	WriteStorage<UnsyncedIPath>(os, [](std::ostream& stream, const UnsyncedIPath& p) {
-		p.SerializeState(stream);
-	});
-	WriteStorage<ExternallyManagedSyncedIPath>(os, [](std::ostream& stream, const ExternallyManagedSyncedIPath& p) {
-		p.SerializeState(stream);
-	});
-	WriteStorage<SearchModeIPath>(os, [](std::ostream& stream, const SearchModeIPath& p) {
-		p.SerializeState(stream);
-	});
-
-	WriteStorage<SharedPathChain>(os, [](std::ostream& stream, const SharedPathChain& c) {
-		WriteVal(stream, entt::to_integral(c.prev));
-		WriteVal(stream, entt::to_integral(c.next));
-	});
-	WriteStorage<PartialSharedPathChain>(os, [](std::ostream& stream, const PartialSharedPathChain& c) {
-		WriteVal(stream, entt::to_integral(c.prev));
-		WriteVal(stream, entt::to_integral(c.next));
-	});
-
-	// VOID components: entity list only
-	WriteVoidStorage<PathIsTemp>(os);
-	WriteVoidStorage<PathIsDirty>(os);
-	WriteVoidStorage<PathIsToBeUpdated>(os);
-	WriteVoidStorage<PathUpdatedCounterIncrease>(os);
-	WriteVoidStorage<ProcessPath>(os);
-
-	WriteStorage<PathRequeueSearch>(os, [](std::ostream& stream, const PathRequeueSearch& c) {
-		WriteVal(stream, c.value);
-	});
-	WriteStorage<PathDelayedDelete>(os, [](std::ostream& stream, const PathDelayedDelete& c) {
-		WriteVal(stream, c.value);
-	});
-	WriteStorage<PathSearchRef>(os, [](std::ostream& stream, const PathSearchRef& c) {
-		WriteVal(stream, entt::to_integral(c.value));
-	});
-
-	WriteStorage<NodeLayerSpeedInfoSweep>(os, [](std::ostream& stream, const NodeLayerSpeedInfoSweep& sw) {
-		WriteVal(stream, sw.updateMaxNodes);
-		WriteVal(stream, sw.updateCurMaxSpeed);
-		WriteVal(stream, sw.updateCurSumSpeed);
-		WriteVal(stream, sw.updateNumLeafNodes);
-		WriteVal(stream, sw.layerNum);
-		WriteVal(stream, sw.updateInProgress);
-	});
-	WriteStorage<RemoveDeadPathsComponent>(os, [](std::ostream& stream, const RemoveDeadPathsComponent& c) {
-		WriteVal(stream, c.refreshRate);
-		WriteVal(stream, c.refreshOffset);
-		WriteVal(stream, c.deleteAll);
-	});
-	WriteStorage<PathSpeedModInfoSystemComponent>(os, [](std::ostream& stream, const PathSpeedModInfoSystemComponent& c) {
-		for (const auto& psi : c.relSpeedModinfos) {
-			WriteVal(stream, psi.mean);
-			WriteVal(stream, psi.max);
-		}
-		WriteVal(stream, c.refreshTimeInFrames);
-		WriteVal(stream, c.startRefreshOnFrame);
-		WriteVal(stream, c.refeshDelayInFrames);
-		WriteVal(stream, c.state);
-	});
-	WriteStorage<SyncUpdatedPathsComponent>(os, [](std::ostream&, const SyncUpdatedPathsComponent&) {
-		// backgroundTask was drained+reset above; restored as null.
-	});
-
-	WriteStorage<PathSearch>(os, [](std::ostream& stream, const PathSearch& ps) {
-		WriteSearchStorage(stream, ps);
-	});
-	WriteStorage<UnsyncedPathSearch>(os, [](std::ostream& stream, const UnsyncedPathSearch& ps) {
-		WriteSearchStorage(stream, ps);
-	});
-	WriteStorage<ExternallyManagedPathSearch>(os, [](std::ostream& stream, const ExternallyManagedPathSearch& ps) {
-		WriteSearchStorage(stream, ps);
-	});
+	// Internal and external QTPFS registries (entity stores + components).
+	// The external registry holds pending synced path requests (and external
+	// immediate paths); it is part of the synced pathfinder state and must
+	// be restored alongside the internal registry.
+	WriteRegistryEntityStore(os, registry);
+	WriteRegistryComponents(os, registry);
+	WriteRegistryEntityStore(os, externalRegistry);
+	WriteRegistryComponents(os, externalRegistry);
 }
 
 // --------------------------------------------------------------------
@@ -411,6 +571,8 @@ void PathManager::DeserializeMidgameState(std::istream& is) {
 	updateDirtyPathRemainder = ReadVal<std::int32_t>(is);
 	rootSize = ReadVal<int>(is);
 	systemEntity = static_cast<entity>(ReadVal<std::int32_t>(is));
+	extReserveEntity = static_cast<entity>(ReadVal<std::int32_t>(is));
+	const entity systemGlobalsEntity = static_cast<entity>(ReadVal<std::int32_t>(is));
 
 	// Node layers (must match provider's moveDef count)
 	const std::uint64_t numLayers = ReadVal<std::uint64_t>(is);
@@ -476,111 +638,12 @@ void PathManager::DeserializeMidgameState(std::istream& is) {
 		}
 	}
 
-	// ------------------------------------------------------------------
-	// Registry entity store.  Replace the joiner's own entity store (built
-	// during its normal Init) with the provider's exact store: raw entity
-	// values (including destroyed/tombstone slots) + free-list head.  After
-	// this, create() recycles the same ids as the provider.
-	// ------------------------------------------------------------------
-	{
-		const std::uint64_t storeSize = ReadVal<std::uint64_t>(is);
-		std::vector<std::int32_t> store(storeSize);
-		for (auto& raw : store)
-			raw = ReadVal<std::int32_t>(is);
-		const std::int32_t freeListHead = ReadVal<std::int32_t>(is);
-
-		// assign() requires a registry with no alive entities.
-		std::vector<std::int32_t> oldEntities;
-		registry.each([&](entity e) {
-			oldEntities.push_back(entt::to_integral(e));
-		});
-		for (auto raw : oldEntities) {
-			auto e = static_cast<entity>(raw);
-			if (registry.valid(e))
-				registry.destroy(e);
-		}
-
-		registry.assign(store.begin(), store.end(), static_cast<entity>(freeListHead));
-	}
-
-	// ------------------------------------------------------------------
-	// Per-component storages, in the same order written by the serializer.
-	// ------------------------------------------------------------------
-	ReadStorage<IPath>(is, [](std::istream& stream, IPath& p) {
-		p.DeserializeState(stream);
-	});
-	ReadStorage<UnsyncedIPath>(is, [](std::istream& stream, UnsyncedIPath& p) {
-		p.DeserializeState(stream);
-	});
-	ReadStorage<ExternallyManagedSyncedIPath>(is, [](std::istream& stream, ExternallyManagedSyncedIPath& p) {
-		p.DeserializeState(stream);
-	});
-	ReadStorage<SearchModeIPath>(is, [](std::istream& stream, SearchModeIPath& p) {
-		p.DeserializeState(stream);
-	});
-
-	ReadStorage<SharedPathChain>(is, [](std::istream& stream, SharedPathChain& c) {
-		c.prev = static_cast<entity>(ReadVal<std::int32_t>(stream));
-		c.next = static_cast<entity>(ReadVal<std::int32_t>(stream));
-	});
-	ReadStorage<PartialSharedPathChain>(is, [](std::istream& stream, PartialSharedPathChain& c) {
-		c.prev = static_cast<entity>(ReadVal<std::int32_t>(stream));
-		c.next = static_cast<entity>(ReadVal<std::int32_t>(stream));
-	});
-
-	// VOID components: entity list only
-	ReadVoidStorage<PathIsTemp>(is);
-	ReadVoidStorage<PathIsDirty>(is);
-	ReadVoidStorage<PathIsToBeUpdated>(is);
-	ReadVoidStorage<PathUpdatedCounterIncrease>(is);
-	ReadVoidStorage<ProcessPath>(is);
-
-	ReadStorage<PathRequeueSearch>(is, [](std::istream& stream, PathRequeueSearch& c) {
-		c.value = ReadVal<bool>(stream);
-	});
-	ReadStorage<PathDelayedDelete>(is, [](std::istream& stream, PathDelayedDelete& c) {
-		c.value = ReadVal<int>(stream);
-	});
-	ReadStorage<PathSearchRef>(is, [](std::istream& stream, PathSearchRef& c) {
-		c.value = static_cast<entity>(ReadVal<std::int32_t>(stream));
-	});
-
-	ReadStorage<NodeLayerSpeedInfoSweep>(is, [](std::istream& stream, NodeLayerSpeedInfoSweep& sw) {
-		sw.updateMaxNodes = ReadVal<int>(stream);
-		sw.updateCurMaxSpeed = ReadVal<float>(stream);
-		sw.updateCurSumSpeed = ReadVal<float>(stream);
-		sw.updateNumLeafNodes = ReadVal<float>(stream);
-		sw.layerNum = ReadVal<int>(stream);
-		sw.updateInProgress = ReadVal<bool>(stream);
-	});
-	ReadStorage<RemoveDeadPathsComponent>(is, [](std::istream& stream, RemoveDeadPathsComponent& c) {
-		c.refreshRate = ReadVal<int>(stream);
-		c.refreshOffset = ReadVal<int>(stream);
-		c.deleteAll = ReadVal<bool>(stream);
-	});
-	ReadStorage<PathSpeedModInfoSystemComponent>(is, [](std::istream& stream, PathSpeedModInfoSystemComponent& c) {
-		for (auto& psi : c.relSpeedModinfos) {
-			psi.mean = ReadVal<float>(stream);
-			psi.max = ReadVal<float>(stream);
-		}
-		c.refreshTimeInFrames = ReadVal<int>(stream);
-		c.startRefreshOnFrame = ReadVal<int>(stream);
-		c.refeshDelayInFrames = ReadVal<int>(stream);
-		c.state = ReadVal<int>(stream);
-	});
-	ReadStorage<SyncUpdatedPathsComponent>(is, [](std::istream&, SyncUpdatedPathsComponent&) {
-		// backgroundTask stays null (the provider drained it before writing).
-	});
-
-	ReadStorage<PathSearch>(is, [](std::istream& stream, PathSearch& ps) {
-		ReadSearchStorage(stream, ps);
-	});
-	ReadStorage<UnsyncedPathSearch>(is, [](std::istream& stream, UnsyncedPathSearch& ps) {
-		ReadSearchStorage(stream, ps);
-	});
-	ReadStorage<ExternallyManagedPathSearch>(is, [](std::istream& stream, ExternallyManagedPathSearch& ps) {
-		ReadSearchStorage(stream, ps);
-	});
+	// Internal and external QTPFS registries (same layout as serializer).
+	ReadRegistryEntityStore(is, registry);
+	ReadRegistryComponents(is, registry);
+	ReadRegistryEntityStore(is, externalRegistry);
+	ReadRegistryComponents(is, externalRegistry);
+	systemGlobals.SetSystemGlobalsEntity(systemGlobalsEntity);
 }
 
 // --------------------------------------------------------------------
@@ -613,6 +676,8 @@ void PathManager::DumpStateChecksums(std::ostream& os) {
 		WriteVal(s, updateDirtyPathRemainder);
 		WriteVal(s, rootSize);
 		WriteVal(s, entt::to_integral(systemEntity));
+		WriteVal(s, entt::to_integral(extReserveEntity));
+		WriteVal(s, entt::to_integral(systemGlobals.GetSystemGlobalsEntity()));
 	}));
 
 	// Node layers
@@ -678,52 +743,53 @@ void PathManager::DumpStateChecksums(std::ostream& os) {
 
 	// Registry entity store
 	tap("registryStore", SectionChecksum([&](std::ostream& s) {
-		WriteVal<std::uint64_t>(s, registry.size());
-		const auto* store = registry.data();
-		for (std::size_t i = 0; i < registry.size(); i++)
+		const auto& entityStore = registry.storage<entity>();
+		WriteVal<std::uint64_t>(s, entityStore.size());
+		const auto* store = entityStore.data();
+		for (std::size_t i = 0; i < entityStore.size(); i++)
 			WriteVal(s, entt::to_integral(store[i]));
-		WriteVal(s, entt::to_integral(registry.released()));
+		WriteVal<std::uint32_t>(s, static_cast<std::uint32_t>(entityStore.free_list()));
 	}));
 
 	// Per-component storages (mirror SerializeMidgameState order)
-	tap("IPath", StorageChecksum<IPath>([](std::ostream& s, const IPath& p) {
+	tap("IPath", StorageChecksum<IPath>(registry, [](std::ostream& s, const IPath& p) {
 		p.SerializeState(s);
 	}));
-	tap("UnsyncedIPath", StorageChecksum<UnsyncedIPath>([](std::ostream& s, const UnsyncedIPath& p) {
+	tap("UnsyncedIPath", StorageChecksum<UnsyncedIPath>(registry, [](std::ostream& s, const UnsyncedIPath& p) {
 		p.SerializeState(s);
 	}));
-	tap("ExternallyManagedSyncedIPath", StorageChecksum<ExternallyManagedSyncedIPath>([](std::ostream& s, const ExternallyManagedSyncedIPath& p) {
+	tap("ExternallyManagedSyncedIPath", StorageChecksum<ExternallyManagedSyncedIPath>(registry, [](std::ostream& s, const ExternallyManagedSyncedIPath& p) {
 		p.SerializeState(s);
 	}));
-	tap("SearchModeIPath", StorageChecksum<SearchModeIPath>([](std::ostream& s, const SearchModeIPath& p) {
+	tap("SearchModeIPath", StorageChecksum<SearchModeIPath>(registry, [](std::ostream& s, const SearchModeIPath& p) {
 		p.SerializeState(s);
 	}));
-	tap("SharedPathChain", StorageChecksum<SharedPathChain>([](std::ostream& s, const SharedPathChain& c) {
+	tap("SharedPathChain", StorageChecksum<SharedPathChain>(registry, [](std::ostream& s, const SharedPathChain& c) {
 		WriteVal(s, entt::to_integral(c.prev));
 		WriteVal(s, entt::to_integral(c.next));
 	}));
-	tap("PartialSharedPathChain", StorageChecksum<PartialSharedPathChain>([](std::ostream& s, const PartialSharedPathChain& c) {
+	tap("PartialSharedPathChain", StorageChecksum<PartialSharedPathChain>(registry, [](std::ostream& s, const PartialSharedPathChain& c) {
 		WriteVal(s, entt::to_integral(c.prev));
 		WriteVal(s, entt::to_integral(c.next));
 	}));
 
-	tap("PathIsTemp", VoidStorageChecksum<PathIsTemp>());
-	tap("PathIsDirty", VoidStorageChecksum<PathIsDirty>());
-	tap("PathIsToBeUpdated", VoidStorageChecksum<PathIsToBeUpdated>());
-	tap("PathUpdatedCounterIncrease", VoidStorageChecksum<PathUpdatedCounterIncrease>());
-	tap("ProcessPath", VoidStorageChecksum<ProcessPath>());
+	tap("PathIsTemp", VoidStorageChecksum<PathIsTemp>(registry));
+	tap("PathIsDirty", VoidStorageChecksum<PathIsDirty>(registry));
+	tap("PathIsToBeUpdated", VoidStorageChecksum<PathIsToBeUpdated>(registry));
+	tap("PathUpdatedCounterIncrease", VoidStorageChecksum<PathUpdatedCounterIncrease>(registry));
+	tap("ProcessPath", VoidStorageChecksum<ProcessPath>(registry));
 
-	tap("PathRequeueSearch", StorageChecksum<PathRequeueSearch>([](std::ostream& s, const PathRequeueSearch& c) {
+	tap("PathRequeueSearch", StorageChecksum<PathRequeueSearch>(registry, [](std::ostream& s, const PathRequeueSearch& c) {
 		WriteVal(s, c.value);
 	}));
-	tap("PathDelayedDelete", StorageChecksum<PathDelayedDelete>([](std::ostream& s, const PathDelayedDelete& c) {
+	tap("PathDelayedDelete", StorageChecksum<PathDelayedDelete>(registry, [](std::ostream& s, const PathDelayedDelete& c) {
 		WriteVal(s, c.value);
 	}));
-	tap("PathSearchRef", StorageChecksum<PathSearchRef>([](std::ostream& s, const PathSearchRef& c) {
+	tap("PathSearchRef", StorageChecksum<PathSearchRef>(registry, [](std::ostream& s, const PathSearchRef& c) {
 		WriteVal(s, entt::to_integral(c.value));
 	}));
 
-	tap("NodeLayerSpeedInfoSweep", StorageChecksum<NodeLayerSpeedInfoSweep>([](std::ostream& s, const NodeLayerSpeedInfoSweep& sw) {
+	tap("NodeLayerSpeedInfoSweep", StorageChecksum<NodeLayerSpeedInfoSweep>(registry, [](std::ostream& s, const NodeLayerSpeedInfoSweep& sw) {
 		WriteVal(s, sw.updateMaxNodes);
 		WriteVal(s, sw.updateCurMaxSpeed);
 		WriteVal(s, sw.updateCurSumSpeed);
@@ -731,12 +797,12 @@ void PathManager::DumpStateChecksums(std::ostream& os) {
 		WriteVal(s, sw.layerNum);
 		WriteVal(s, sw.updateInProgress);
 	}));
-	tap("RemoveDeadPathsComponent", StorageChecksum<RemoveDeadPathsComponent>([](std::ostream& s, const RemoveDeadPathsComponent& c) {
+	tap("RemoveDeadPathsComponent", StorageChecksum<RemoveDeadPathsComponent>(registry, [](std::ostream& s, const RemoveDeadPathsComponent& c) {
 		WriteVal(s, c.refreshRate);
 		WriteVal(s, c.refreshOffset);
 		WriteVal(s, c.deleteAll);
 	}));
-	tap("PathSpeedModInfoSystemComponent", StorageChecksum<PathSpeedModInfoSystemComponent>([](std::ostream& s, const PathSpeedModInfoSystemComponent& c) {
+	tap("PathSpeedModInfoSystemComponent", StorageChecksum<PathSpeedModInfoSystemComponent>(registry, [](std::ostream& s, const PathSpeedModInfoSystemComponent& c) {
 		for (const auto& psi : c.relSpeedModinfos) {
 			WriteVal(s, psi.mean);
 			WriteVal(s, psi.max);
@@ -746,18 +812,72 @@ void PathManager::DumpStateChecksums(std::ostream& os) {
 		WriteVal(s, c.refeshDelayInFrames);
 		WriteVal(s, c.state);
 	}));
-	tap("SyncUpdatedPathsComponent", StorageChecksum<SyncUpdatedPathsComponent>([](std::ostream&, const SyncUpdatedPathsComponent&) {
+	tap("SyncUpdatedPathsComponent", StorageChecksum<SyncUpdatedPathsComponent>(registry, [](std::ostream&, const SyncUpdatedPathsComponent&) {
 		// backgroundTask is non-serializable and intentionally omitted.
 	}));
 
-	tap("PathSearch", StorageChecksum<PathSearch>([](std::ostream& s, const PathSearch& ps) {
+	tap("PathSearch", StorageChecksum<PathSearch>(registry, [](std::ostream& s, const PathSearch& ps) {
 		WriteSearchStorage(s, ps);
 	}));
-	tap("UnsyncedPathSearch", StorageChecksum<UnsyncedPathSearch>([](std::ostream& s, const UnsyncedPathSearch& ps) {
+	tap("UnsyncedPathSearch", StorageChecksum<UnsyncedPathSearch>(registry, [](std::ostream& s, const UnsyncedPathSearch& ps) {
 		WriteSearchStorage(s, ps);
 	}));
-	tap("ExternallyManagedPathSearch", StorageChecksum<ExternallyManagedPathSearch>([](std::ostream& s, const ExternallyManagedPathSearch& ps) {
+	tap("ExternallyManagedPathSearch", StorageChecksum<ExternallyManagedPathSearch>(registry, [](std::ostream& s, const ExternallyManagedPathSearch& ps) {
 		WriteSearchStorage(s, ps);
+	}));
+	tap("ExternalPathEntityId", StorageChecksum<ExternalPathEntityId>(registry, [](std::ostream& s, const ExternalPathEntityId& c) {
+		WriteVal(s, entt::to_integral(c.value));
+	}));
+	tap("InternalPathEntityId", StorageChecksum<InternalPathEntityId>(registry, [](std::ostream& s, const InternalPathEntityId& c) {
+		WriteVal(s, entt::to_integral(c.value));
+	}));
+	tap("PendingPathRequestDetails", StorageChecksum<PendingPathRequestDetails>(registry, [](std::ostream& s, const PendingPathRequestDetails& req) {
+		WriteVal<std::int32_t>(s, (req.object != nullptr) ? req.object->id : -1);
+		WriteVal<std::uint32_t>(s, req.pathType);
+		WriteVal(s, req.radius);
+		WriteFloat3(s, req.startPos);
+		WriteFloat3(s, req.endPos);
+		WriteVal(s, req.synced);
+		WriteVal(s, req.externalRequest);
+		WriteVal(s, req.allowRawSearch);
+	}));
+
+	// External registry
+	tap("extRegistryStore", SectionChecksum([&](std::ostream& s) {
+		const auto& entityStore = externalRegistry.storage<entity>();
+		WriteVal<std::uint64_t>(s, entityStore.size());
+		const auto* store = entityStore.data();
+		for (std::size_t i = 0; i < entityStore.size(); i++)
+			WriteVal(s, entt::to_integral(store[i]));
+		WriteVal<std::uint32_t>(s, static_cast<std::uint32_t>(entityStore.free_list()));
+	}));
+	tap("extUnsyncedIPath", StorageChecksum<UnsyncedIPath>(externalRegistry, [](std::ostream& s, const UnsyncedIPath& p) {
+		p.SerializeState(s);
+	}));
+	tap("extExternallyManagedSyncedIPath", StorageChecksum<ExternallyManagedSyncedIPath>(externalRegistry, [](std::ostream& s, const ExternallyManagedSyncedIPath& p) {
+		p.SerializeState(s);
+	}));
+	tap("extPathSearchRef", StorageChecksum<PathSearchRef>(externalRegistry, [](std::ostream& s, const PathSearchRef& c) {
+		WriteVal(s, entt::to_integral(c.value));
+	}));
+	tap("extUnsyncedPathSearch", StorageChecksum<UnsyncedPathSearch>(externalRegistry, [](std::ostream& s, const UnsyncedPathSearch& ps) {
+		WriteSearchStorage(s, ps);
+	}));
+	tap("extExternallyManagedPathSearch", StorageChecksum<ExternallyManagedPathSearch>(externalRegistry, [](std::ostream& s, const ExternallyManagedPathSearch& ps) {
+		WriteSearchStorage(s, ps);
+	}));
+	tap("extPendingPathRequestDetails", StorageChecksum<PendingPathRequestDetails>(externalRegistry, [](std::ostream& s, const PendingPathRequestDetails& req) {
+		WriteVal<std::int32_t>(s, (req.object != nullptr) ? req.object->id : -1);
+		WriteVal<std::uint32_t>(s, req.pathType);
+		WriteVal(s, req.radius);
+		WriteFloat3(s, req.startPos);
+		WriteFloat3(s, req.endPos);
+		WriteVal(s, req.synced);
+		WriteVal(s, req.externalRequest);
+		WriteVal(s, req.allowRawSearch);
+	}));
+	tap("extInternalPathEntityId", StorageChecksum<InternalPathEntityId>(externalRegistry, [](std::ostream& s, const InternalPathEntityId& c) {
+		WriteVal(s, entt::to_integral(c.value));
 	}));
 
 	os << "  qtpfs overall: " << overall << "\n";

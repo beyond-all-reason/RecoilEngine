@@ -54,7 +54,7 @@ inline float3 ReadFloat3(std::istream& is) {
 // net-selection + gsRNG trailer both start with a distinct value, so a
 // version/size mismatch fails loudly instead of silently misaligning.
 static constexpr std::uint32_t PFS_MAGIC = 0x50534351; // "QCSP"
-static constexpr std::uint32_t PFS_VERSION = 1;
+static constexpr std::uint32_t PFS_VERSION = 2;
 
 }
 }
