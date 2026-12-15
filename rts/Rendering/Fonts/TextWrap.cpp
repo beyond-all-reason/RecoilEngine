@@ -150,7 +150,9 @@ CTextWrap::word CTextWrap::SplitWord(CTextWrap::word& w, float wantedWidth, bool
 				if (prevGlyph == nullptr) {
 					prevChar = c;
 					prevGlyph = curGlyph;
-					if (e.endIdx == textLen && curGlyph->advance <= wantedWidth)
+					// The old lookahead pairs a lone glyph with the end
+					// sentinel, which can give a different advance before an ellipsis.
+					if (e.endIdx == textLen && font->GetKerning(*curGlyph, font->GetGlyph(0)) <= wantedWidth)
 						goodbreak = e.endIdx;
 					return true;
 				}
