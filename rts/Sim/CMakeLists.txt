@@ -106,6 +106,7 @@ add_library(engineSim STATIC
 		"${CMAKE_CURRENT_SOURCE_DIR}/Projectiles/WeaponProjectiles/WeaponProjectile.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Projectiles/WeaponProjectiles/WeaponProjectileFactory.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Units/BuildInfo.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Units/QueuedBuildOverlap.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Units/CommandAI/AirCAI.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Units/CommandAI/BuilderCAI.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Units/CommandAI/Command.cpp"
@@ -134,7 +135,6 @@ add_library(engineSim STATIC
 		"${CMAKE_CURRENT_SOURCE_DIR}/Units/UnitLoader.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Units/UnitToolTipMap.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Units/UnitTypes/Builder.cpp"
-		"${CMAKE_CURRENT_SOURCE_DIR}/Units/UnitTypes/Building.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Units/UnitTypes/ExtractorBuilding.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Units/UnitTypes/Factory.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Weapons/BeamLaser.cpp"
@@ -159,7 +159,7 @@ add_library(engineSim STATIC
 		"${CMAKE_CURRENT_SOURCE_DIR}/Weapons/WeaponTarget.cpp"
 	)
 
-target_link_libraries(engineSim SDL2::SDL2 Tracy::TracyClient nowide::nowide fmt::fmt)
+target_link_libraries(engineSim $<COMPILE_ONLY:SDL2::SDL2> Tracy::TracyClient nowide::nowide fmt::fmt)
 
 if(ENABLE_STREFLOP)
 	target_link_libraries(engineSim streflop)

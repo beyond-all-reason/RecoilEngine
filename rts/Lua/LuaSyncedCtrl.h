@@ -104,6 +104,7 @@ class LuaSyncedCtrl
 		static int SetUnitSonarStealth(lua_State* L);
 		static int SetUnitSeismicSignature(lua_State* L);
 		static int SetUnitLeavesGhost(lua_State* L);
+		static int SetUnitSelfDTime(lua_State* L);
 		static int SetUnitAlwaysVisible(lua_State* L);
 		static int SetUnitUseAirLos(lua_State* L);
 		static int SetUnitResourcing(lua_State* L);
@@ -126,6 +127,7 @@ class LuaSyncedCtrl
 		static int SetUnitLandGoal(lua_State* L);
 		static int ClearUnitGoal(lua_State* L);
 		static int SetUnitNeutral(lua_State* L);
+		static int SetUnitReclaimable(lua_State* L);
 		static int SetUnitCategories(lua_State* L);
 		static int SetUnitTarget(lua_State* L);
 		static int SetUnitMidAndAimPos(lua_State* L);
@@ -168,6 +170,7 @@ class LuaSyncedCtrl
 		static int SetFeatureHealth(lua_State* L);
 		static int SetFeatureMaxHealth(lua_State* L);
 		static int SetFeatureReclaim(lua_State* L);
+		static int SetFeatureReclaimable(lua_State* L);
 		static int SetFeatureResources(lua_State* L);
 		static int SetFeatureResurrect(lua_State* L);
 

@@ -57,6 +57,7 @@
 #include "Sim/Projectiles/WeaponProjectiles/WeaponProjectile.h"
 #include "Sim/Projectiles/ProjectileHandler.h"
 #include "Sim/Units/BuildInfo.h"
+#include "Sim/Units/QueuedBuildOverlap.h"
 #include "Sim/Units/Unit.h"
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Units/UnitHandler.h"
@@ -215,6 +216,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetUnitTeam);
 	REGISTER_LUA_CFUNC(GetUnitAllyTeam);
 	REGISTER_LUA_CFUNC(GetUnitNeutral);
+	REGISTER_LUA_CFUNC(GetUnitReclaimable);
 	REGISTER_LUA_CFUNC(GetUnitCategories);
 	REGISTER_LUA_CFUNC(GetUnitHealth);
 	REGISTER_LUA_CFUNC(GetUnitIsDead);
@@ -284,6 +286,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 
 	REGISTER_LUA_CFUNC(GetUnitBlocking);
 	REGISTER_LUA_CFUNC(GetUnitMoveTypeData);
+	REGISTER_LUA_CFUNC(GetUnitMaxWantedSpeed);
 
 	REGISTER_LUA_CFUNC(GetUnitCommandCount);
 	REGISTER_LUA_CFUNC(GetUnitCommands);
@@ -311,6 +314,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetFeatureTeam);
 	REGISTER_LUA_CFUNC(GetFeatureAllyTeam);
 	REGISTER_LUA_CFUNC(GetFeatureHealth);
+	REGISTER_LUA_CFUNC(GetFeatureReclaimable);
 	REGISTER_LUA_CFUNC(GetFeatureHeight);
 	REGISTER_LUA_CFUNC(GetFeatureRadius);
 	REGISTER_LUA_CFUNC(GetFeaturePosition);
@@ -367,6 +371,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 
 	REGISTER_LUA_CFUNC(TestMoveOrder);
 	REGISTER_LUA_CFUNC(TestBuildOrder);
+	REGISTER_LUA_CFUNC(TestBuildOrderOverlap);
 	REGISTER_LUA_CFUNC(Pos2BuildPos);
 	REGISTER_LUA_CFUNC(ClosestBuildPos);
 
@@ -3885,7 +3890,7 @@ int LuaSyncedRead::GetUnitLeavesGhost(lua_State* L)
  *
  * @function Spring.GetUnitSelfDTime
  * @param unitID UnitID
- * @return integer? selfDTime
+ * @return number? selfDTime Seconds until the unit self-destructs, `nil` if it is not counting down.
  */
 int LuaSyncedRead::GetUnitSelfDTime(lua_State* L)
 {
@@ -3893,7 +3898,12 @@ int LuaSyncedRead::GetUnitSelfDTime(lua_State* L)
 	if (unit == nullptr)
 		return 0;
 
-	lua_pushnumber(L, unit->selfDCountdown);
+	const std::optional<float> secondsLeft = unit->GetSelfDSecondsLeft();
+	if (secondsLeft.has_value())
+		lua_pushnumber(L, *secondsLeft);
+	else
+		lua_pushnil(L);
+
 	return 1;
 }
 
@@ -4151,6 +4161,22 @@ int LuaSyncedRead::GetUnitNeutral(lua_State* L)
 		return 0;
 
 	lua_pushboolean(L, unit->IsNeutral());
+	return 1;
+}
+
+/***
+ *
+ * @function Spring.GetUnitReclaimable
+ * @param unitID UnitID
+ * @return boolean? isReclaimable
+ */
+int LuaSyncedRead::GetUnitReclaimable(lua_State* L)
+{
+	const CUnit* unit = ParseInLosUnit(L, __func__, 1);
+	if (unit == nullptr)
+		return 0;
+
+	lua_pushboolean(L, unit->isReclaimable);
 	return 1;
 }
 
@@ -6328,6 +6354,22 @@ int LuaSyncedRead::GetUnitMoveTypeData(lua_State* L)
 	return 1;
 }
 
+/***
+ *
+ * @function Spring.GetUnitMaxWantedSpeed
+ * @param unitID UnitID
+ * @return number? maxWantedSpeed Same as `maxWantedSpeed` in `Spring.GetUnitMoveTypeData`.
+ */
+int LuaSyncedRead::GetUnitMaxWantedSpeed(lua_State* L)
+{
+	const CUnit* unit = ParseAllyUnit(L, __func__, 1);
+	if (unit == nullptr)
+		return 0;
+
+	lua_pushnumber(L, unit->moveType->GetMaxWantedSpeed() * GAME_SPEED);
+	return 1;
+}
+
 
 
 /******************************************************************************/
@@ -6415,11 +6457,13 @@ int LuaSyncedRead::GetUnitCurrentCommand(lua_State* L)
 		return 0;
 
 	const Command& cmd = queue->at(cmdIndex);
+	const unsigned int numParams = cmd.GetNumParams();
+	luaL_checkstack(L, 3 + numParams, __func__);
+
 	lua_pushnumber(L, cmd.GetID());
 	lua_pushnumber(L, cmd.GetOpts());
 	lua_pushnumber(L, cmd.GetTag());
 
-	const unsigned int numParams = cmd.GetNumParams();
 	for (unsigned int i = 0; i < numParams; ++i)
 		lua_pushnumber(L, cmd.GetParam(i));
 
@@ -7017,6 +7061,22 @@ int LuaSyncedRead::GetFeatureHealth(lua_State* L)
 	lua_pushnumber(L, feature->def->health);
 	lua_pushnumber(L, feature->resurrectProgress);
 	return 3;
+}
+
+/***
+ *
+ * @function Spring.GetFeatureReclaimable
+ * @param featureID FeatureID
+ * @return boolean? isReclaimable
+ */
+int LuaSyncedRead::GetFeatureReclaimable(lua_State* L)
+{
+	const CFeature* feature = ParseFeature(L, __func__, 1);
+	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+		return 0;
+
+	lua_pushboolean(L, feature->isReclaimable);
+	return 1;
 }
 
 
@@ -8235,6 +8295,68 @@ int LuaSyncedRead::TestBuildOrder(lua_State* L)
 	return 2;
 }
 
+
+/***
+ * @class BuildOrderSpec
+ * @x_helper
+ * @field [1] integer unitDefID
+ * @field [2] number x
+ * @field [3] number y
+ * @field [4] number z
+ * @field [5] Facing facing
+ */
+
+static BuildInfo ParseBuildOrderSpec(lua_State* L, int tableIndex)
+{
+	luaL_checktype(L, tableIndex, LUA_TTABLE);
+
+	BuildInfo buildInfo;
+
+	lua_rawgeti(L, tableIndex, 1);
+	buildInfo.def = unitDefHandler->GetUnitDefByID(luaL_checkint(L, -1));
+	lua_pop(L, 1);
+
+	float pos[3];
+	for (int i = 0; i < 3; ++i) {
+		lua_rawgeti(L, tableIndex, i + 2);
+		pos[i] = luaL_checkfloat(L, -1);
+		lua_pop(L, 1);
+	}
+	buildInfo.pos = {pos[0], pos[1], pos[2]};
+
+	lua_rawgeti(L, tableIndex, 5);
+	buildInfo.buildFacing = LuaUtils::ParseFacing(L, __func__, -1);
+	lua_pop(L, 1);
+
+	return buildInfo;
+}
+
+/***
+ * @function Spring.TestBuildOrderOverlap
+ * @param queuedBuild BuildOrderSpec
+ * @param proposedBuild BuildOrderSpec
+ * @return boolean overlaps Whether the builds conflict under the queued-build overlap rules.
+ * @return boolean cancels Whether the proposed build would cancel the earlier queued build.
+ */
+int LuaSyncedRead::TestBuildOrderOverlap(lua_State* L)
+{
+	BuildInfo queuedBuild = ParseBuildOrderSpec(L, 1);
+	BuildInfo proposedBuild = ParseBuildOrderSpec(L, 2);
+
+	if (queuedBuild.def == nullptr || proposedBuild.def == nullptr) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	const bool synced = CLuaHandle::GetHandleSynced(L);
+	queuedBuild.pos = CGameHelper::Pos2BuildPos(queuedBuild, synced);
+	proposedBuild.pos = CGameHelper::Pos2BuildPos(proposedBuild, synced);
+
+	const auto result = CGameHelper::TestQueuedBuildOverlap(queuedBuild, proposedBuild);
+	lua_pushboolean(L, result != QueuedBuildOverlap::Result::NONE);
+	lua_pushboolean(L, result == QueuedBuildOverlap::Result::CANCEL);
+	return 2;
+}
 
 /*** Snaps a position to the building grid
  *

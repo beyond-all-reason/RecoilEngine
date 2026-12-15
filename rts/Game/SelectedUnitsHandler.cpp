@@ -694,40 +694,6 @@ void CSelectedUnitsHandler::Draw()
 		shader.Disable();
 	}
 
-	// highlight queued build sites if we are about to build something
-	// (or old-style, whenever the shift key is being held down)
-	if (cmdColors.buildBox[3] > 0.0f) {
-		if (!selectedUnits.empty() &&
-				((cmdColors.BuildBoxesOnShift() && KeyInput::GetKeyModState(KMOD_SHIFT)) ||
-				 ((guihandler->inCommand >= 0) &&
-					(guihandler->inCommand < int(guihandler->commands.size())) &&
-					(guihandler->commands[guihandler->inCommand].id < 0)))) {
-
-			bool myColor = true;
-			glColor4fv(cmdColors.buildBox);
-
-			for (const auto& [bid, builderCAI] : unitHandler.GetBuilderCAIs()) {
-				const CUnit* builder = builderCAI->owner;
-
-				if (builder->team == gu->myTeam) {
-					if (!myColor) {
-						glColor4fv(cmdColors.buildBox);
-						myColor = true;
-					}
-					commandDrawer->DrawQuedBuildingSquares(builderCAI);
-				}
-
-				else if (teamHandler.AlliedTeams(builder->team, gu->myTeam)) {
-					if (myColor) {
-						glColor4fv(cmdColors.allyBuildBox);
-						myColor = false;
-					}
-					commandDrawer->DrawQuedBuildingSquares(builderCAI);
-				}
-			}
-		}
-	}
-
 	glLineWidth(1.0f);
 	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 	glDisable(GL_BLEND);
@@ -1065,20 +1031,20 @@ void CSelectedUnitsHandler::SendSelect()
 
 
 // despite the NETMSG_AICOMMANDS packet-id, this only services LuaUnsyncedCtrl
-void CSelectedUnitsHandler::SendCommandsToUnits(const std::vector<int>& unitIDs, const std::vector<Command>& commands, bool pairwise)
+bool CSelectedUnitsHandler::SendCommandsToUnits(const std::vector<int>& unitIDs, const std::vector<Command>& commands, bool pairwise)
 {
 	// do not waste bandwidth (units can be selected
 	// by any spectator, but not given orders without
 	// god-mode)
 	// note: clients verify this every NETMSG_SELECT
 	if (gu->spectating && gs->godMode == 0)
-		return;
+		return false;
 
 	const unsigned unitIDCount  = unitIDs.size();
 	const unsigned commandCount = commands.size();
 
 	if ((unitIDCount == 0) || (commandCount == 0))
-		return;
+		return false;
 
 	uint32_t totalParams = 0;
 
@@ -1126,7 +1092,7 @@ void CSelectedUnitsHandler::SendCommandsToUnits(const std::vector<int>& unitIDs,
 
 	if (totalPacketLen > 8192) {
 		LOG_L(L_WARNING, "[%s] discarded oversized (len=%i) NETMSG_AICOMMANDS packet", __func__, totalPacketLen);
-		return; // do not send oversized packets
+		return false; // TODO: consider splitting into smaller packets rather than rejecting for oversize, as long as within throughput limits
 	}
 
 	netcode::PackPacket* packet = new netcode::PackPacket(totalPacketLen);
@@ -1166,5 +1132,5 @@ void CSelectedUnitsHandler::SendCommandsToUnits(const std::vector<int>& unitIDs,
 	}
 
 	clientNet->Send(std::shared_ptr<netcode::RawPacket>(packet));
+	return true;
 }
-
