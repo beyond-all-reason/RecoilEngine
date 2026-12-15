@@ -814,6 +814,7 @@ void RenderInterface_GL3_Recoil::EndFrame()
 
 	// Composite into the caller's draw framebuffer.
 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, glstate_backup.draw_framebuffer);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, glstate_backup.read_framebuffer);
 	glViewport(viewport_offset_x, viewport_offset_y, viewport_width, viewport_height);
 
 	// Assuming we have an opaque background, we can just write to it with the premultiplied alpha blend mode and we'll get the correct result.
@@ -828,8 +829,6 @@ void RenderInterface_GL3_Recoil::EndFrame()
 	UseProgram(ProgramId::None);
 
 	// Restore GL state.
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, glstate_backup.draw_framebuffer);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, glstate_backup.read_framebuffer);
 	if (glstate_backup.enable_cull_face)
 		glEnable(GL_CULL_FACE);
 	else
