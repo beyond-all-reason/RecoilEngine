@@ -3218,12 +3218,10 @@ int LuaSyncedRead::GetUnitsInPlanes(lua_State* L)
 
 	const int allegiance = LuaUtils::ParseAllegiance(L, __func__, 2);
 
-	// GetFilteredUnits numbers the table from 1 and applies the allegiance
-	// filter itself, so it must be called once with all candidate units
-	const std::vector<CUnit*>& units =
-		(allegiance >= 0)? unitHandler.GetUnitsByTeam(allegiance):
-		(allegiance == LuaUtils::MyUnits)? unitHandler.GetUnitsByTeam(CLuaHandle::GetHandleReadTeam(L)):
-		unitHandler.GetActiveUnits();
+	// Filter once so the result indices span all teams. A handle with no
+	// read access also has a negative team, even for MyUnits.
+	const int team = (allegiance == LuaUtils::MyUnits) ? CLuaHandle::GetHandleReadTeam(L) : allegiance;
+	const auto& units = (team >= 0) ? unitHandler.GetUnitsByTeam(team) : unitHandler.GetActiveUnits();
 
 	const auto planesTest = [&](const CUnit *unit, const float3 &pos) {
 		return UnitInPlanes(pos, unit->radius, planes);
