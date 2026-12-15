@@ -39,10 +39,10 @@ std::shared_ptr<CglFont> font = nullptr;
 std::shared_ptr<CglFont> smallFont = nullptr;
 
 static constexpr SColor        white(1.00f, 1.00f, 1.00f, 0.95f);
-static constexpr SColor  darkOutline(0.05f, 0.05f, 0.05f, 0.95f);
+static constexpr float4 darkOutlineRGB(0.05f, 0.05f, 0.05f, 0.95f);
+static constexpr SColor  darkOutline(darkOutlineRGB.x, darkOutlineRGB.y, darkOutlineRGB.z, darkOutlineRGB.w);
 static constexpr SColor lightOutline(0.95f, 0.95f, 0.95f, 0.80f);
 
-static constexpr float4 darkOutlineRGB = static_cast<float4>(darkOutline);
 static const float darkLuminosity = 0.05f +
 	0.2126f * std::pow(darkOutlineRGB[0], 2.2f) +
 	0.7152f * std::pow(darkOutlineRGB[1], 2.2f) +
