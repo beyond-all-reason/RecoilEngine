@@ -2242,17 +2242,17 @@ bool CUnit::AllowedReclaim(CUnit* builder) const
 void CUnit::SetWorkerCapabilities(bool assist, bool repair, bool reclaim, bool resurrect, bool capture, bool restore)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	// only update on capability changes, so games can keep others disabled
-	const auto updateCommandDescription = [this](int cmdID, bool wasCapable, bool isCapable) {
+	// leaves a game's disabled state alone unless this capability changed
+	const auto disableCommandDescription = [this](int cmdID, bool wasCapable, bool isCapable) {
 		if (wasCapable != isCapable)
 			commandAI->SetCommandDescriptionDisabled(cmdID, !isCapable);
 	};
 
-	updateCommandDescription(CMD_REPAIR   , canRepair || canAssist, repair || assist);
-	updateCommandDescription(CMD_RECLAIM  , canReclaim            , reclaim         );
-	updateCommandDescription(CMD_RESURRECT, canResurrect          , resurrect       );
-	updateCommandDescription(CMD_CAPTURE  , canCapture            , capture         );
-	updateCommandDescription(CMD_RESTORE  , canRestore            , restore         );
+	disableCommandDescription(CMD_REPAIR   , canRepair || canAssist, repair || assist);
+	disableCommandDescription(CMD_RECLAIM  , canReclaim            , reclaim         );
+	disableCommandDescription(CMD_RESURRECT, canResurrect          , resurrect       );
+	disableCommandDescription(CMD_CAPTURE  , canCapture            , capture         );
+	disableCommandDescription(CMD_RESTORE  , canRestore            , restore         );
 
 	canAssist = assist;
 	canRepair = repair;

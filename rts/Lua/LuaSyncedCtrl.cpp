@@ -3346,6 +3346,9 @@ int LuaSyncedCtrl::SetUnitWorkerCapabilities(lua_State* L)
 	if (unit == nullptr)
 		return 0;
 
+	if (!unit->unitDef->IsBuilderUnit())
+		return 0;
+
 	unit->SetWorkerCapabilities(
 		luaL_optboolean(L, 2, unit->canAssist),
 		luaL_optboolean(L, 3, unit->canRepair),

@@ -529,7 +529,7 @@ public:
 	bool upright = true;
 	// whether the ground below this unit has been terraformed
 	bool groundLevelled = true;
-	// worker capabilities, from the UnitDef flags of the same names
+	// worker capabilities, initialized from the UnitDef flags of the same names
 	bool canAssist = false;
 	bool canRepair = false;
 	bool canReclaim = false;
