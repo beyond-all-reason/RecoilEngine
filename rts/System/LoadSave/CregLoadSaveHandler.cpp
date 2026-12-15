@@ -113,6 +113,11 @@ void CGameStateCollector::Serialize(creg::ISerializer* s)
 	s->SerializeObjectInstance(&envResHandler, envResHandler.GetClass());
 	s->SerializeObjectInstance(&moveDefHandler, moveDefHandler.GetClass());
 	s->SerializeObjectInstance(&teamHandler, teamHandler.GetClass());
+	// player list state (active/ready/team/spectator/custom options) is built
+	// client-side from GAMEDATA and the historical NETMSG_PLAYERNAME packets;
+	// a midgame snapshot trims those packets, so carry the provider's player
+	// roster alongside the team state
+	s->SerializeObjectInstance(&playerHandler, playerHandler.GetClass());
 	for (int a = 0; a < teamHandler.ActiveTeams(); a++) {
 		s->SerializeObjectInstance(&uiGroupHandlers[a], uiGroupHandlers[a].GetClass());
 	}
