@@ -308,7 +308,7 @@ void CGameServer::Initialize()
 	}
 }
 
-void CGameServer::PostLoad(int newServerFrameNum)
+void CGameServer::PostLoad(int newServerFrameNum, bool pauseSavedGame, bool restoredPaused)
 {
 	std::lock_guard<spring::recursive_mutex> scoped_lock(gameServerMutex);
 	serverFrameNum = newServerFrameNum;
@@ -321,11 +321,16 @@ void CGameServer::PostLoad(int newServerFrameNum)
 	}
 
 	// a loaded save starts paused; any later and frames past the saved one are sent
-	isPaused = true;
+	// (midgame snapshots restore the provider's pause state instead)
+	if (pauseSavedGame) {
+		isPaused = true;
 
-	// a regular pause message, so every client and its GamePaused callin agree
-	if (HasLocalClient())
-		Broadcast(CBaseNetProtocol::Get().SendPause(localClientNumber, true));
+		// a regular pause message, so every client and its GamePaused callin agree
+		if (HasLocalClient())
+			Broadcast(CBaseNetProtocol::Get().SendPause(localClientNumber, true));
+	} else {
+		isPaused = restoredPaused;
+	}
 }
 
 

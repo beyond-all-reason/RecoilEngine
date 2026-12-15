@@ -87,7 +87,7 @@ public:
 	 * @brief Set frame after loading
 	 * WARNING! No checks are done, so be careful
 	 */
-	void PostLoad(int serverFrameNum);
+	void PostLoad(int serverFrameNum, bool pauseSavedGame = true, bool restoredPaused = false);
 
 	void CreateNewFrame(bool fromServerThread, bool fixedFrameTime);
 

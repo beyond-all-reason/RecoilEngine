@@ -986,7 +986,10 @@ void CGame::PostLoad()
 	Sim::systemUtils.NotifyPostLoad();
 
 	if (gameServer != nullptr) {
-		gameServer->PostLoad(gs->frameNum);
+		const bool midgameSnapshot =
+			IPathManager::midgameSnapshotLoading ||
+			(saveFileHandler != nullptr && saveFileHandler->IsMidgameSnapshot());
+		gameServer->PostLoad(gs->frameNum, !midgameSnapshot, gs->paused);
 	}
 }
 

@@ -477,6 +477,12 @@ void CCregLoadSaveHandler::LoadAIData()
 void CCregLoadSaveHandler::PostLoad()
 {
 #ifdef USING_CREG
+	// midgame snapshots resume the provider's game state directly (the live
+	// join path applies them without a PostLoad) instead of starting paused
+	// and firing GameLoaded like a standalone creg save
+	if (midgameSnapshot)
+		return;
+
 	ENTER_SYNCED_CODE();
 
 	// keep the pause set in CGameServer::PostLoad
@@ -585,6 +591,8 @@ void CCregLoadSaveHandler::SerializeMidgameSnapshot(std::stringstream& oss)
 void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 {
 #ifdef USING_CREG
+	midgameSnapshot = true;
+
 	// consume the header strings, the joiner already has its own copies
 	// from the game setup sent over the network
 	std::string saveVersion, setupText, mod, map;
