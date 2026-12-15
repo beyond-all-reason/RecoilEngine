@@ -11,6 +11,7 @@ TEST_CASE("ClampFloatToInt")
 	CHECK(spring::ClampFloatToInt(-1.0f, 0, 1024) == 0);
 	CHECK(spring::ClampFloatToInt(2048.0f, 0, 1024) == 1024);
 	CHECK(spring::ClampFloatToInt(0x1p31f, 0, 1024) == 1024);
+	CHECK(spring::ClampFloatToInt(0x1p31f, 1, std::numeric_limits<int>::max()) == std::numeric_limits<int>::max());
 	CHECK(spring::ClampFloatToInt(std::numeric_limits<float>::infinity(), 1, 128) == 128);
 	CHECK(spring::ClampFloatToInt(-std::numeric_limits<float>::infinity(), 1, 128) == 1);
 	CHECK(spring::ClampFloatToInt(std::numeric_limits<float>::quiet_NaN(), 1, 128) == 1);

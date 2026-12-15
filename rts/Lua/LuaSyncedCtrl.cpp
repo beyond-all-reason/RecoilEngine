@@ -2489,7 +2489,7 @@ static bool SetSingleUnitWeaponState(lua_State* L, CWeapon* weapon, int index)
 		} break;
 
 		case hashString("reloadTime"): {
-			weapon->reloadTime = std::max(1, (int) (lua_tofloat(L, index + 1) * GAME_SPEED));
+			weapon->reloadTime = spring::ClampFloatToInt(lua_tofloat(L, index + 1) * GAME_SPEED, 1, std::numeric_limits<int>::max());
 		} break;
 		case hashString("reaimTime"): {
 			weapon->reaimTime = std::max(1, lua_toint(L, index + 1));
@@ -7160,8 +7160,8 @@ int LuaSyncedCtrl::SetSmoothMeshFunc(lua_State* L)
  */
 int LuaSyncedCtrl::SetMapSquareTerrainType(lua_State* L)
 {
-	const int hx = int(luaL_checkfloat(L, 1) / SQUARE_SIZE);
-	const int hz = int(luaL_checkfloat(L, 2) / SQUARE_SIZE);
+	const int hx = spring::SyncedFloatToInt(luaL_checkfloat(L, 1) / SQUARE_SIZE);
+	const int hz = spring::SyncedFloatToInt(luaL_checkfloat(L, 2) / SQUARE_SIZE);
 
 	if ((hx < 0) || (hx >= mapDims.mapx) || (hz < 0) || (hz >= mapDims.mapy)) {
 		luaL_error(L, "Out of range: x = %d z = %d!", hx, hz);
