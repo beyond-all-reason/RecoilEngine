@@ -229,14 +229,13 @@ void CUnitScript::TickAllAnims(int deltaTime)
 	auto* rootPiece = unit->localModel.GetRoot();
 #if 1
 	// BFS pass
-	thread_local std::deque<std::pair<LocalModelPiece*, Transform>> q;
-	q.push_front({ rootPiece, Transform{} });
+	thread_local std::deque<LocalModelPiece*> q;
+	q.push_back(rootPiece);
 
 	uint32_t lastDirtyRank = uint32_t(-1);
 
 	while (!q.empty()) {
-		// copy
-		auto [lmp, pTra] = q.front();
+		auto* lmp = q.front();
 		q.pop_front();
 
 		if (lmp->GetDirty()) {
@@ -249,20 +248,20 @@ void CUnitScript::TickAllAnims(int deltaTime)
 			lmp->UpdatePieceSpaceTransform();
 		}
 		if likely(lmp->rank >= lastDirtyRank) {
-			lmp->UpdateModelSpaceTransform(pTra);
+			// the same composition as LocalModelPiece::UpdateChildTransformRec
+			// (the root copies its piece space transform), so both give
+			// bit-identical results; the parent was updated before its children
+			lmp->UpdateModelSpaceTransform(lmp->parent);
 			lmp->SetWasUpdated(true);
 		}
 
-		const Transform& modelTra = lmp->GetModelSpaceTransform();
-
-		for (auto* child : lmp->children) {
-			q.push_back({ child, modelTra });
-		}
+		for (auto* child : lmp->children)
+			q.push_back(child);
 	}
 #else
 	// DFS pass
 
-	auto WalkDFS = [lastDirtyRank = uint32_t(-1)](this auto&& self, LocalModelPiece* lmp, const Transform& pTra) -> void {
+	auto WalkDFS = [lastDirtyRank = uint32_t(-1)](this auto&& self, LocalModelPiece* lmp) -> void {
 		if (lmp->GetDirty()) {
 			lmp->SetDirty(false);
 
@@ -274,18 +273,19 @@ void CUnitScript::TickAllAnims(int deltaTime)
 		}
 
 		if likely(lmp->rank >= lastDirtyRank) {
-			lmp->UpdateModelSpaceTransform(pTra);
+			lmp->UpdateModelSpaceTransform(lmp->parent);
 			lmp->SetWasUpdated(true);
 		}
 
-		const Transform& modelTra = lmp->GetModelSpaceTransform();
-
 		for (auto* p : lmp->children)
-			self(p, modelTra);
+			self(p);
 	};
 
-	WalkDFS(rootPiece, Transform{});
+	WalkDFS(rootPiece);
 #endif
+	// all dirty pieces were processed above
+	unit->localModel.SetPieceTransformsDirty(false);
+
 #ifdef _DEBUG
 	for (auto* p : pieces) {
 		// NOTE: p can actually be nullptr when the cob script mentions pieces that don't exist in the model!
