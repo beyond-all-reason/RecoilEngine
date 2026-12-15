@@ -15,13 +15,13 @@ jobs:
     permissions:
       id-token: write
     steps:
-    - uses: google-github-actions/auth@v2
+    - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
       id: auth
       with:
         project_id: 'bar-springfiles-syncer'
         workload_identity_provider: 'projects/741013749543/locations/global/workloadIdentityPools/github-actions/providers/github'
         create_credentials_file: false
-    - uses: actions/github-script@v7
+    - uses: actions/github-script@v9
       env:
         ACCESS_TOKEN: ${{ steps.auth.outputs.auth_token }}
       with:
