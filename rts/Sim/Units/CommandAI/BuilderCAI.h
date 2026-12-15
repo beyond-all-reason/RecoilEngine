@@ -108,6 +108,7 @@ private:
 	}
 
 	void CancelRestrictedUnit();
+	bool NeedsStopBuild(const Command& cmd) const;
 	bool OutOfImmobileRange(const Command& cmd) const;
 	/// add a command to reclaim a feature that is blocking our build-site
 	void ReclaimFeature(CFeature* f);

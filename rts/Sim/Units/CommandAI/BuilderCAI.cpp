@@ -587,38 +587,52 @@ void CBuilderCAI::ReclaimFeature(CFeature* f)
 }
 
 
+bool CBuilderCAI::NeedsStopBuild(const Command& cmd) const
+{
+	// Only stop work belonging to the command that just ended. Lua may
+	// eventually be able to start independent work outside the queue.
+	const bool hasTarget = cmd.GetNumParams() == 1 || cmd.GetNumParams() == 5;
+	const auto targetsUnit = [&](const CUnit* unit) {
+		return unit != nullptr && hasTarget && cmd.GetParam(0) == unit->id;
+	};
+	const auto targetsFeature = [&](const CFeature* feature) {
+		return feature != nullptr && hasTarget && cmd.GetParam(0) == feature->id + unitHandler.MaxUnits();
+	};
+
+	switch (cmd.GetID()) {
+		case CMD_RESTORE:
+			return ownerBuilder->terraforming && inCommand == CMD_RESTORE;
+		case CMD_REPAIR:
+			return targetsUnit(ownerBuilder->curBuild);
+		case CMD_GUARD:
+			// Guard copies reclaim and resurrect targets without a separate order.
+			return targetsUnit(ownerBuilder->helpTerraform) ||
+			       ownerBuilder->curReclaim != nullptr || ownerBuilder->curResurrect != nullptr;
+		case CMD_CAPTURE:
+			return targetsUnit(ownerBuilder->curCapture);
+		case CMD_RECLAIM:
+			return targetsUnit(dynamic_cast<const CUnit*>(ownerBuilder->curReclaim)) ||
+			       targetsFeature(dynamic_cast<const CFeature*>(ownerBuilder->curReclaim));
+		case CMD_RESURRECT:
+			return targetsFeature(ownerBuilder->curResurrect);
+		default:
+			return building && cmd.IsBuildCommand() && inCommand == cmd.GetID();
+	}
+}
+
+
 void CBuilderCAI::FinishCommand()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	buildRetries = 0;
 	const Command& cmd = commandQue.front();
-	const auto targetsUnit = [&cmd](const CUnit* unit) {
-		return unit != nullptr && (cmd.GetNumParams() == 1 || cmd.GetNumParams() == 5) && cmd.GetParam(0) == unit->id;
-	};
-	const auto targetsFeature = [&cmd](const CFeature* feature) {
-		return feature != nullptr && (cmd.GetNumParams() == 1 || cmd.GetNumParams() == 5) && cmd.GetParam(0) == feature->id + unitHandler.MaxUnits();
-	};
-	const auto targetsObject = [&](const CSolidObject* object) {
-		return targetsUnit(dynamic_cast<const CUnit*>(object)) || targetsFeature(dynamic_cast<const CFeature*>(object));
-	};
 
-	const bool endsBuild = building && cmd.IsBuildCommand() && inCommand == cmd.GetID();
-	const bool endsRestore = ownerBuilder->terraforming && cmd.GetID() == CMD_RESTORE && inCommand == CMD_RESTORE;
-	const bool endsRepair = cmd.GetID() == CMD_REPAIR && targetsUnit(ownerBuilder->curBuild);
-	const bool endsGuardAssist = cmd.GetID() == CMD_GUARD && targetsUnit(ownerBuilder->helpTerraform);
-	const bool endsCapture = cmd.GetID() == CMD_CAPTURE && targetsUnit(ownerBuilder->curCapture);
-	// Guard copies the guardee's reclaim or resurrect target without queueing an order of its own.
-	const bool endsReclaim = ownerBuilder->curReclaim != nullptr &&
-		(cmd.GetID() == CMD_GUARD || (cmd.GetID() == CMD_RECLAIM && targetsObject(ownerBuilder->curReclaim)));
-	const bool endsResurrect = ownerBuilder->curResurrect != nullptr &&
-		(cmd.GetID() == CMD_GUARD || (cmd.GetID() == CMD_RESURRECT && targetsFeature(ownerBuilder->curResurrect)));
-
-	if (endsBuild)
-		building = false;
-
-	// Stop work on the old target before FinishCommand can start the next order.
-	if (endsBuild || endsRestore || endsRepair || endsGuardAssist || endsCapture || endsReclaim || endsResurrect)
+	// Stop work before FinishCommand can start the next order.
+	if (NeedsStopBuild(cmd)) {
+		if (cmd.IsBuildCommand())
+			building = false;
 		ownerBuilder->StopBuild();
+	}
 
 	CMobileCAI::FinishCommand();
 }
