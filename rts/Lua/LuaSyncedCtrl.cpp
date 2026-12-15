@@ -109,14 +109,13 @@ namespace Impl {
 		if (LuaUtils::ParseFloatArray(L, 3, &mat.m[0], 16) == -1)
 			return 0;
 
-		if (lmp->SetPieceSpaceMatrix(mat))
-			lmp->SetDirty();
+		const bool blocked = lmp->SetPieceSpaceMatrix(mat);
 
 		// Piece-tree collision rejects rays against this box before testing pieces.
 		// Features have no unit slow-update pass to refresh it later.
 		so->localModel.UpdateBoundingVolume();
 
-		lua_pushboolean(L, lmp->blockScriptAnims);
+		lua_pushboolean(L, blocked);
 		return 1;
 	}
 }

@@ -140,7 +140,7 @@ bool LocalModelPiece::SetPieceSpaceMatrix(const CMatrix44f& mat)
 		pieceSpaceTra = Transform::FromMatrix(mat);
 
 	// a released piece composes its pose from the script values again
-	if (block != blockScriptAnims)
+	if (block || blockScriptAnims)
 		SetDirty();
 
 	return blockScriptAnims = block;
