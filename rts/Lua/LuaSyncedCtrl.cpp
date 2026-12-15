@@ -3324,11 +3324,19 @@ int LuaSyncedCtrl::SetUnitBuildSpeed(lua_State* L)
 	return 0;
 }
 
-/***
+/*** Sets what orders a builder or a factory can accept.
+ *
  * @function Spring.SetUnitWorkerCapabilities
  *
- * Unit capabilities are derived from UnitDef flags at creation.
- * A nil argument keeps the current value, rather than resetting to the base.
+ * Each capability starts as the UnitDef flag of the same name when the unit is initialized.
+ * A nil argument keeps the current value.
+ *
+ * A change applies only to new orders and generated tasks. Queued commands remain enqueued,
+ * including ones being executed. Work speeds do not change; see `Spring.SetUnitBuildSpeed`.
+ *
+ * Changing a capability sets the `disabled` field of its command description. It does not
+ * add a missing command description when adding a capability; see `Spring.InsertUnitCmdDesc`.
+ * The Repair command covers both `canAssist` and `canRepair` so disables when both are false.
  *
  * @param unitID UnitID
  * @param canAssist boolean?
