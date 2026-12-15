@@ -2,12 +2,14 @@
 
 #include "TextIterator.hpp"
 
+#include <algorithm>
+
 #include "FontHandler.h"
 #include "FontConstants.hpp"
 #include "System/StringUtil.h"
 #include "System/Misc/TracyDefs.h"
 
-void TextIterator::Execute()
+void TextIterator::Execute(bool requireTextAfterColor)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	const int end = static_cast<int>(text.length());
@@ -19,12 +21,11 @@ void TextIterator::Execute()
 		CharEvent event {
 			.startIdx = startPos,
 			.endIdx = currentPos,
-			.linesSkipped = 0,
 			.value = ch
 		};
 
-		switch (ch) {
-
+		// Only raw FE/FF bytes are legacy codes. UTF-8 þ and ÿ are letters.
+		switch (text[startPos]) {
 		case OldColorCodeIndicator: {
 			if (fontHandler.disableOldColorIndicators) {
 				// Treat as printable character
@@ -35,7 +36,9 @@ void TextIterator::Execute()
 			[[fallthrough]];
 		}
 		case ColorCodeIndicator: {
-			event.endIdx = std::min(currentPos + 3, end); // 3 more bytes: R, G, B
+			if (requireTextAfterColor && end - currentPos <= 3)
+				break;
+			event.endIdx = currentPos + std::min(3, end - currentPos); // 3 more bytes: R, G, B
 			currentPos = event.endIdx;
 			if (ExtractColor(event) && !handler.OnColorCode(event))
 				return;
@@ -51,7 +54,9 @@ void TextIterator::Execute()
 			[[fallthrough]];
 		}
 		case ColorCodeIndicatorEx: {
-			event.endIdx = std::min(currentPos + 8, end); // 8 more bytes: R,G,B,A,R,G,B,A
+			if (requireTextAfterColor && end - currentPos <= 8)
+				break;
+			event.endIdx = currentPos + std::min(8, end - currentPos); // 8 more bytes: R,G,B,A,R,G,B,A
 			currentPos = event.endIdx;
 			if (ExtractColorEx(event) && !handler.OnColorCodeEx(event))
 				return;
@@ -66,18 +71,13 @@ void TextIterator::Execute()
 		case CR: {
 			// Check for CRLF sequence
 			if (currentPos < end && text[currentPos] == LF) {
-				currentPos++; // Skip the LF
+				event.endIdx = ++currentPos;
 			}
 			[[fallthrough]];
 		}
 		case LF: {
-			skippedLines++;
-			event.linesSkipped = skippedLines;
-			if (!handler.OnNewline(event)) {
-				skippedLines = 0;
+			if (!handler.OnNewline(event))
 				return;
-			}
-			skippedLines = 0; // Reset after processing
 		} break;
 
 		case spaceUTF16: {
@@ -111,6 +111,7 @@ bool TextIterator::ExtractColor(CharEvent& e) const
 	};
 	return true;
 }
+
 bool TextIterator::ExtractColorEx(CharEvent& e) const
 {
 	if (e.endIdx - e.startIdx != 1 + 4 + 4) {

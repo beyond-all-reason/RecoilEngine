@@ -138,22 +138,31 @@ CTextWrap::word CTextWrap::SplitWord(CTextWrap::word& w, float wantedWidth, bool
 			float minPenalty = 1e9f;
 			uint32_t goodbreak = 0;
 			const GlyphInfo* prevGlyph = nullptr;
+			char32_t prevChar = 0;
 			int textLen;
 
 			SplitWordHandler(CTextWrap* f, float w, bool s, int len)
 				: font(f), wantedWidth(w), smart(s), textLen(len) {}
 
 			bool OnPrintable(const CharEvent& e) override {
-				char32_t c = std::get<char32_t>(e.value);
+				const char32_t c = std::get<char32_t>(e.value);
 				const GlyphInfo* curGlyph = &font->GetGlyph(c);
-				if (prevGlyph != nullptr) {
-					width += font->GetKerning(*prevGlyph, *curGlyph);
+				if (prevGlyph == nullptr) {
+					prevChar = c;
+					prevGlyph = curGlyph;
+					if (e.endIdx == textLen && curGlyph->advance <= wantedWidth)
+						goodbreak = e.endIdx;
+					return true;
 				}
-				if (width > wantedWidth) {
-					return false; // stop further processing
-				}
+
+				// Kerning gives the advance of the previous character. Score
+				// the break after that character, at the next UTF-8 boundary.
+				width += font->GetKerning(*prevGlyph, *curGlyph);
+				if (width > wantedWidth)
+					return false;
+
 				if (smart) {
-					float penalty = GetPenalty(c, e.startIdx, static_cast<uint32_t>(textLen));
+					const float penalty = GetPenalty(prevChar, e.startIdx, textLen);
 					if (penalty < minPenalty) {
 						minPenalty = penalty;
 						goodbreak = e.startIdx;
@@ -161,11 +170,9 @@ CTextWrap::word CTextWrap::SplitWord(CTextWrap::word& w, float wantedWidth, bool
 				} else {
 					goodbreak = e.endIdx;
 				}
+				prevChar = c;
 				prevGlyph = curGlyph;
 				return true;
-			}
-			bool OnSpace(const CharEvent& e) override {
-				return OnPrintable(e); // treat spaces like printable
 			}
 		};
 
@@ -422,6 +429,7 @@ struct CTextWrap::SplitWordsHandler final : TextIteratorHandler {
 	const float spaceAdvance;
 	word* w = nullptr;
 	uint32_t printableBytes = 0;
+	int lastColorEnd = -1;
 
 	SplitWordsHandler(CTextWrap& wrap,
 		const spring::u8string& text,
@@ -440,7 +448,6 @@ struct CTextWrap::SplitWordsHandler final : TextIteratorHandler {
 
 	void FinalizeCurrentWord()
 	{
-		if (!w) return;
 		if (w->isSpace) {
 			w->width = spaceAdvance * w->numSpaces;
 		}
@@ -460,7 +467,11 @@ struct CTextWrap::SplitWordsHandler final : TextIteratorHandler {
 
 	bool OnColorCode(const CharEvent& e) override
 	{
-		colorCodes.push_back({text.substr(e.startIdx, e.endIdx - e.startIdx), printableBytes});
+		// As in SkipColorCodes, only the last of adjacent codes takes effect.
+		if (e.startIdx != lastColorEnd)
+			colorCodes.push_back({{}, printableBytes});
+		colorCodes.back().bytes.assign(text, e.startIdx, e.endIdx - e.startIdx);
+		lastColorEnd = e.endIdx;
 		return true;
 	}
 
@@ -474,7 +485,6 @@ struct CTextWrap::SplitWordsHandler final : TextIteratorHandler {
 			StartWord(printableBytes, /*isSpace=*/true, /*isLineBreak=*/false);
 		}
 		w->numSpaces++;
-		w->width = spaceAdvance * w->numSpaces;
 		return true;
 	}
 

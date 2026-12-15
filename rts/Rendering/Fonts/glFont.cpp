@@ -236,7 +236,7 @@ private:
 public:
 	explicit WidthCalculator(CglFont* f) : font(f) {}
 
-	bool OnNewline(const CharEvent& e) override {
+	bool OnNewline(const CharEvent&) override {
 		if (prvGlyphPtr != nullptr)
 			curw += font->GetCharacterWidth(prvGlyphIdx);
 
@@ -245,10 +245,6 @@ public:
 		prvGlyphPtr = nullptr;
 		prvGlyphIdx = 0;
 		return true;
-	}
-
-	bool OnSpace(const CharEvent& e) override {
-		return OnPrintable(e); // Treat space as printable
 	}
 
 	bool OnPrintable(const CharEvent& e) override {
@@ -311,7 +307,7 @@ public:
 		, d(f->GetLineHeight() + f->GetDescender())
 	{}
 
-	bool OnNewline(const CharEvent& e) override {
+	bool OnNewline(const CharEvent&) override {
 		multiLine++;
 		d = font->GetLineHeight() + font->GetDescender();
 		return true;
@@ -326,9 +322,6 @@ public:
 		return true;
 	}
 
-	bool OnSpace(const CharEvent& e) override {
-		return OnPrintable(e); // Treat space as printable
-	}
 
 	void OnEnd() override {
 		d -= ((multiLine - 1) * font->GetLineHeight() * (multiLine > 1));
@@ -421,11 +414,8 @@ struct SplitIntoLinesHandler final : TextIteratorHandler {
 
 	bool OnColorCode(const CharEvent& e) override
 	{
-		// Only keep it if there is more text after the full code sequence (old: idx+4 < end).
-		if (e.endIdx < static_cast<int>(text.size())) {
-			colorCodeStack.emplace_back(text, e.startIdx, e.endIdx - e.startIdx);
-			lines.back() += colorCodeStack.back();
-		}
+		colorCodeStack.emplace_back(text, e.startIdx, e.endIdx - e.startIdx);
+		lines.back() += colorCodeStack.back();
 		return true;
 	}
 
@@ -451,11 +441,6 @@ struct SplitIntoLinesHandler final : TextIteratorHandler {
 		return true;
 	}
 
-	bool OnSpace(const CharEvent& e) override
-	{
-		AppendBytesToCurrentLine(e);
-		return true;
-	}
 };
 
 
@@ -468,7 +453,8 @@ std::deque<std::string> CglFont::SplitIntoLines(const spring::u8string& text)
 
 	SplitIntoLinesHandler h(text);
 	TextIterator it(text, h);
-	it.Execute();
+	// A dangling marker is skipped alone. Its remaining bytes still belong to the line.
+	it.Execute(/*requireTextAfterColor=*/true);
 
 	return std::move(h.lines);
 }
@@ -623,27 +609,25 @@ public:
 		return true;
 	}
 
-	bool OnColorReset(const CharEvent& e) override {
+	bool OnColorReset(const CharEvent&) override {
 		font->SetColors(&font->baseTextColor, &font->baseOutlineColor);
 		return true;
 	}
 
-	bool OnNewline(const CharEvent& e) override {
-		x = startx;
-		y -= (e.linesSkipped * lineHeight_);
-		prvGlyphIdx = 0;
+	bool OnNewline(const CharEvent&) override {
+		++skippedLines;
 		return true;
-	}
-
-	bool OnSpace(const CharEvent& e) override {
-		return OnPrintable(e);
 	}
 
 	bool OnPrintable(const CharEvent& e) override {
 		const GlyphInfo* curGlyphPtr = &font->GetGlyph(std::get<char32_t>(e.value));
 		assert(curGlyphPtr != &CFontTexture::dummyGlyph);
 
-		if (prvGlyphIdx != 0) {
+		if (skippedLines > 0) {
+			x = startx;
+			y -= skippedLines * lineHeight_;
+			skippedLines = 0;
+		} else if (prvGlyphIdx != 0) {
 			const GlyphInfo* prvGlyphPtr = &font->GetGlyph(prvGlyphIdx);
 			assert(prvGlyphPtr != &CFontTexture::dummyGlyph);
 			x += (scaleX * font->GetKerning(*prvGlyphPtr, *curGlyphPtr));

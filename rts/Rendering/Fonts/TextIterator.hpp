@@ -17,7 +17,6 @@ using CharVariant = std::variant<char32_t, SColor, FontColors>;
 struct CharEvent {
 	int startIdx;
 	int endIdx;
-	int linesSkipped;
 
 	CharVariant value;
 };
@@ -28,7 +27,7 @@ struct TextIteratorHandler {
 	virtual bool OnColorReset(const CharEvent& e) { return true; }
 	virtual bool OnNewline(const CharEvent& e) { return true; }
 	virtual bool OnPrintable(const CharEvent& e) { return true; }
-	virtual bool OnSpace(const CharEvent& e) { return true; }
+	virtual bool OnSpace(const CharEvent& e) { return OnPrintable(e); }
 	virtual void OnEnd() {}
 };
 
@@ -37,14 +36,13 @@ private:
 	const spring::u8string& text;
 	TextIteratorHandler& handler;
 	int currentPos = 0;
-	int skippedLines = 0;
 public:
 	TextIterator(const spring::u8string& text, TextIteratorHandler& handler)
 		: text(text)
 		, handler(handler)
 	{}
 
-	void Execute();
+	void Execute(bool requireTextAfterColor = false);
 private:
 	bool ExtractColor(CharEvent& e) const;
 	bool ExtractColorEx(CharEvent& e) const;
