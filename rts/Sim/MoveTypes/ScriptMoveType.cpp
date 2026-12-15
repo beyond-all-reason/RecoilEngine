@@ -71,11 +71,12 @@ CScriptMoveType::CScriptMoveType(CUnit* unit): AMoveType(unit)
 CScriptMoveType::~CScriptMoveType()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	// clean up if noBlocking was made true at
-	// some point during this script's lifetime
-	// and not reset; the previous movetype does
-	// not re-block a unit that is standing still
-	owner->Block();
+	// A stationary unit will not re-block itself. Keep cargo off the
+	// blocking map even when the transport is close to the ground.
+	if (owner->GetTransporter() != nullptr || owner->isDead)
+		owner->UnBlock();
+	else
+		owner->Block();
 
 	Sim::registry.remove<GeneralMoveType>(owner->entityReference);
 }
