@@ -153,15 +153,25 @@ TEST_CASE("Lua number conversion preserves x86 results")
 	CHECK(toInteger(-std::numeric_limits<float>::infinity()) == INT_MIN);
 	CHECK(toInteger(std::numeric_limits<float>::quiet_NaN()) == INT_MIN);
 
-	// A numeric key outside the int range must still round-trip as a float.
-	lua_newtable(L);
-	lua_pushnumber(L, 2147483648.0f);
-	lua_pushboolean(L, true);
-	lua_rawset(L, -3);
-	lua_pushnumber(L, 2147483648.0f);
-	lua_rawget(L, -2);
-	CHECK(lua_toboolean(L, -1));
+	// Only -2^31 round-trips through int and reaches luaH_getnum.
+	REQUIRE(luaL_dostring(L, "local t = {[-2^31] = 42, [2^31] = 43}; return t[-2^31], t[2^31]") == 0);
+	CHECK(lua_tointeger(L, -2) == 42);
+	CHECK(lua_tointeger(L, -1) == 43);
+	lua_pop(L, 2);
 
 	lua_pushnumber(L, 2147483648.0f);
 	CHECK(std::string_view(lua_tostring(L, -1)) == "2147483648");
+}
+
+TEST_CASE("Lua character formatting preserves x86 results")
+{
+	State s;
+	lua_State* L = s.L;
+	REQUIRE(L != nullptr);
+	SPRING_LUA_OPEN_LIB(L, luaopen_string);
+
+	// Overflow converts to INT_MIN, whose low byte terminates the formatted string.
+	REQUIRE(luaL_dostring(L, "return string.format('%c%c%c', 65, 2^31, 66)") == 0);
+	CHECK(luaL_tosstring(L, -1) == "AB");
+	CHECK(luaL_dostring(L, "return string.format('%c', {})") != 0);
 }
