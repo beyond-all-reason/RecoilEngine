@@ -1,6 +1,7 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "LuaSyncedRead.h"
+#include "System/SafeUtil.h"
 
 #include "LuaInclude.h"
 
@@ -7976,10 +7977,10 @@ static void ParseMapCoords(lua_State* L, const char* caller,
 	}
 
 	// quantize and clamp
-	tx1 = std::clamp((int)(fx1 / SQUARE_SIZE), 0, mapDims.mapxm1);
-	tx2 = std::clamp((int)(fx2 / SQUARE_SIZE), 0, mapDims.mapxm1);
-	tz1 = std::clamp((int)(fz1 / SQUARE_SIZE), 0, mapDims.mapym1);
-	tz2 = std::clamp((int)(fz2 / SQUARE_SIZE), 0, mapDims.mapym1);
+	tx1 = spring::ClampFloatToInt(fx1 / SQUARE_SIZE, 0, mapDims.mapxm1);
+	tx2 = spring::ClampFloatToInt(fx2 / SQUARE_SIZE, 0, mapDims.mapxm1);
+	tz1 = spring::ClampFloatToInt(fz1 / SQUARE_SIZE, 0, mapDims.mapym1);
+	tz2 = spring::ClampFloatToInt(fz2 / SQUARE_SIZE, 0, mapDims.mapym1);
 }
 
 

@@ -1101,8 +1101,7 @@ float3 CGameHelper::ClosestBuildPos(
 	CFeature* feature = nullptr;
 
 	const int allyTeam = teamHandler.AllyTeam(team);
-	const int rawRadius = static_cast<int>(searchRadius / BUILD_SQUARE_SIZE);
-	const int maxRadius = std::clamp(rawRadius, 1, 128);
+	const int maxRadius = spring::ClampFloatToInt(searchRadius / BUILD_SQUARE_SIZE, 1, 128);
 
 	const auto& offsets = GetSearchOffsetTable(maxRadius);
 

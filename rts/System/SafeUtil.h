@@ -58,6 +58,15 @@ namespace spring {
 		return (value >= -limit && value < limit) ? static_cast<int>(value) : minInt;
 	}
 
+	// Clamp before converting so out-of-range values never enter an undefined float-to-int cast.
+	// The bounds used for map coordinates and search radii are exactly representable as floats.
+	constexpr int ClampFloatToInt(float value, int minValue, int maxValue)
+	{
+		if (value >= static_cast<float>(maxValue)) return maxValue;
+		if (!(value > static_cast<float>(minValue))) return minValue;
+		return static_cast<int>(value);
+	}
+
 	// Updated version of https://stackoverflow.com/questions/49658182/does-c-have-an-equivalent-boostnumeric-castdesttypesourcetype
 
 #if defined(__GNUC__)
