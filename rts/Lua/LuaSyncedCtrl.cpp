@@ -31,6 +31,7 @@
 #include "Rendering/Models/IModelParser.h"
 #include "Rendering/Units/UnitDrawer.h"
 #include "Sim/Features/Feature.h"
+#include "System/SafeUtil.h"
 #include "Sim/Features/FeatureDef.h"
 #include "Sim/Features/FeatureDefHandler.h"
 #include "Sim/Features/FeatureHandler.h"
@@ -6375,10 +6376,10 @@ static void ParseParams(lua_State* L, const char* caller, float& factor,
 	}
 
 	// quantize and clamp
-	x1 = std::clamp((int)(fx1 / resolution), 0, maxX);
-	x2 = std::clamp((int)(fx2 / resolution), 0, maxX);
-	z1 = std::clamp((int)(fz1 / resolution), 0, maxZ);
-	z2 = std::clamp((int)(fz2 / resolution), 0, maxZ);
+	x1 = std::clamp(spring::SyncedFloatToInt(fx1 / resolution), 0, maxX);
+	x2 = std::clamp(spring::SyncedFloatToInt(fx2 / resolution), 0, maxX);
+	z1 = std::clamp(spring::SyncedFloatToInt(fz1 / resolution), 0, maxZ);
+	z2 = std::clamp(spring::SyncedFloatToInt(fz2 / resolution), 0, maxZ);
 
 }
 
