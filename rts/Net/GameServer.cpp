@@ -70,6 +70,8 @@ CONFIG(int, AutohostPort).defaultValue(0).description("Which port should the eng
 CONFIG(int, ServerSleepTime).defaultValue(5).description("Number of milliseconds to sleep per tick for the server thread. Lower values have marginally higher CPU load, while high values can introduce additional latency.");
 CONFIG(int, SpeedControl).defaultValue(1).minimumValue(1).maximumValue(2)
 	.description("Sets how server adjusts speed according to player's load (CPU), 1: use average, 2: use highest");
+CONFIG(bool, FreeRunningSim).defaultValue(false)
+	.description("Run the simulation as fast as this machine can process it, instead of in real time. Game speed settings are ignored. Only applies to local-only games and replays (OnlyLocal or --only-local), for example AI training or replay analysis.");
 CONFIG(bool, AllowSpectatorJoin).defaultValue(true).dedicatedValue(false).description("allow any unauthenticated clients to join as spectator with any name, name will be prefixed with ~");
 CONFIG(bool, WhiteListAdditionalPlayers).defaultValue(true);
 CONFIG(bool, ServerRecordDemos).defaultValue(false).dedicatedValue(true);
@@ -163,6 +165,15 @@ void CGameServer::Initialize()
 	whiteListAdditionalPlayers = configHandler->GetBool("WhiteListAdditionalPlayers");
 	logInfoMessages = configHandler->GetBool("ServerLogInfoMessages");
 	logDebugMessages = configHandler->GetBool("ServerLogDebugMessages");
+
+	if (configHandler->GetBool("FreeRunningSim")) {
+		// frames are paced by the local client alone, so a remote client could never keep up
+		if ((freeRunning = myGameSetup->onlyLocal)) {
+			LOG("[%s] FreeRunningSim enabled, the simulation will not run in real time", __func__);
+		} else {
+			LOG_L(L_WARNING, "[%s] FreeRunningSim ignored, it needs a local-only game (OnlyLocal or --only-local)", __func__);
+		}
+	}
 
 	rng.Seed((myGameData->GetSetupText()).length());
 
@@ -486,8 +497,22 @@ bool CGameServer::SendDemoData(int targetFrameNum)
 	if (demoReader == nullptr)
 		return ret;
 
+	// when free-running, read ahead of <modGameTime> while the local client
+	// is less than a second of frames behind, ignoring wall-clock time
+	const bool readAhead = (targetFrameNum == -1 && IsFreeRunning() && gameHasStarted && !isPaused);
+
 	// get all packets from the stream up to <modGameTime>
-	while ((buf = demoReader->GetData(modGameTime))) {
+	while (true) {
+		if (readAhead) {
+			if ((serverFrameNum - players[localClientNumber].lastFrameResponse) >= GAME_SPEED)
+				break;
+
+			modGameTime = std::max(modGameTime, demoReader->GetNextDemoReadTime());
+		}
+
+		if ((buf = demoReader->GetData(modGameTime)) == nullptr)
+			break;
+
 		std::shared_ptr<const RawPacket> rpkt(buf);
 
 		if (buf->length <= 0) {
@@ -2691,7 +2716,13 @@ void CGameServer::CreateNewFrame(bool fromServerThread, bool fixedFrameTime)
 		);
 	}
 
-	if (!fixedFrameTime) {
+	if (!fixedFrameTime && IsFreeRunning()) {
+		// keep the local client a second of frames ahead, ignoring wall-clock time and game speed
+		const int simFramesBehind = serverFrameNum - players[localClientNumber].lastFrameResponse;
+
+		numNewFrames = std::max(GAME_SPEED - simFramesBehind, 0);
+		lastNewFrameTick = spring_gettime();
+	} else if (!fixedFrameTime) {
 		spring_time currentTick = spring_gettime();
 		spring_time timeElapsed = currentTick - lastNewFrameTick;
 
