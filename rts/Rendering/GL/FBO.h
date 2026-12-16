@@ -209,6 +209,7 @@ private:
 	 * copies the attachment content to sysram
 	 */
 	static void DownloadAttachment(const GLenum attachment);
+	static GLuint GetAttachedTextureID(const GLenum attachment);
 
 	/**
 	 * @brief GetTextureTargetByID
