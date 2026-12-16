@@ -62,6 +62,10 @@ namespace RmlGui
 		ElementLuaTexture(const Rml::String& tag);
 		virtual ~ElementLuaTexture();
 
+		/// Makes every live texture element look its source up again, for when the engine has
+		/// reset its texture tables (e.g. on SpringApp::Reload).
+		static void ReloadTextures();
+
 		/// Returns the element's inherent size.
 		bool GetIntrinsicDimensions(Rml::Vector2f& dimensions, float& ratio) override;
 
