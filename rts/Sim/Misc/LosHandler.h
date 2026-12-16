@@ -3,6 +3,7 @@
 #ifndef LOS_HANDLER_H
 #define LOS_HANDLER_H
 
+#include <cstdint>
 #include <vector>
 #include <deque>
 
@@ -111,6 +112,10 @@ public:
 		return (losMaps[allyTeam].At(PosToSquare(pos)) != 0);
 	}
 
+	// false means losMaps[allyTeam] is all zero: LosAdd did not run
+	// for allyTeam since the maps were initialized
+	bool EverAdded(int allyTeam) const { return (everAdded[allyTeam] != 0); }
+
 public:
 	enum LosAlgoType { LOS_ALGO_RAYCAST, LOS_ALGO_CIRCLE };
 	enum LosType {
@@ -173,6 +178,7 @@ public:
 	spring::unordered_map<int, std::vector<SLosInstance*> > instanceHashes;
 
 	std::vector<CLosMap> losMaps;
+	std::vector<std::uint8_t> everAdded;
 	std::deque<SLosInstance> instances;
 	std::vector<int> freeIDs;
 
@@ -266,6 +272,16 @@ public:
 
 	bool InSeismicDistance(const CUnit* unit, int allyTeam) const {
 		return seismic.InSight(unit->pos, allyTeam);
+	}
+
+	// false if allyTeam has no global LOS and never had LOS, air LOS, radar
+	// or sonar coverage; then InLos and InRadar are false for every unit
+	// that is not alwaysVisible
+	bool MayDetectUnits(int allyTeam) const {
+		if (globalLOS[allyTeam])
+			return true;
+
+		return (los.EverAdded(allyTeam) || airLos.EverAdded(allyTeam) || radar.EverAdded(allyTeam) || sonar.EverAdded(allyTeam));
 	}
 
 public:

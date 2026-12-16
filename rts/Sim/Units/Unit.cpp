@@ -1010,11 +1010,14 @@ unsigned short CUnit::CalcLosStatus(int at)
 	unsigned short newStatus = currStatus;
 	unsigned short mask = ~(currStatus >> LOS_MASK_SHIFT);
 
-	if (losHandler->InLos(this, at)) {
+	// skip both tests when they can only return false
+	const bool mayDetect = alwaysVisible || losHandler->MayDetectUnits(at);
+
+	if (mayDetect && losHandler->InLos(this, at)) {
 		newStatus |= (mask & (LOS_INLOS   | LOS_INRADAR |
 		                      LOS_PREVLOS | LOS_CONTRADAR));
 	}
-	else if (losHandler->InRadar(this, at)) {
+	else if (mayDetect && losHandler->InRadar(this, at)) {
 		newStatus |=  (mask & LOS_INRADAR);
 		newStatus &= ~(mask & LOS_INLOS);
 	}
