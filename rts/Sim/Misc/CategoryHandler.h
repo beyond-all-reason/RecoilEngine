@@ -29,17 +29,17 @@ public:
 	void Kill() { categories.clear(); }
 
 	/**
-	 * Returns the categories bit-field value.
+	 * Returns the category bit. Unsynced queries must pass create=false.
 	 * @return the categories bit-field value or 0,
 	 *         in case of empty name or too many categories
 	 */
-	unsigned int GetCategory(std::string name);
+	unsigned int GetCategory(std::string name, bool create = true);
 
 	/**
-	 * Returns the bit-field values of a list of category names.
+	 * Returns the bit-field values of a list of category names. Unsynced queries must pass create=false.
 	 * @see GetCategory(std::string name)
 	 */
-	unsigned int GetCategories(std::string names);
+	unsigned int GetCategories(std::string names, bool create = true);
 
 	/**
 	 * Returns a list of names of all categories described by the bit-field.

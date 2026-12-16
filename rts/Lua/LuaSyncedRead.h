@@ -111,6 +111,7 @@ class LuaSyncedRead {
 		static int GetUnitAllyTeam(lua_State* L);
 		static int GetUnitNeutral(lua_State* L);
 		static int GetUnitReclaimable(lua_State* L);
+		static int GetUnitCategories(lua_State* L);
 		static int GetUnitHealth(lua_State* L);
 		static int GetUnitIsDead(lua_State* L);
 		static int GetUnitIsStunned(lua_State* L);

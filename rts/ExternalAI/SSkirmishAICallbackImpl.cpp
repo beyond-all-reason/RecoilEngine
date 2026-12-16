@@ -1595,11 +1595,11 @@ EXPORT(float) skirmishAiCallback_Game_getSpeedFactor(int skirmishAIId) {
 }
 
 EXPORT(int) skirmishAiCallback_Game_getCategoryFlag(int skirmishAIId, const char* categoryName) {
-	return CCategoryHandler::Instance()->GetCategory(categoryName);
+	return CCategoryHandler::Instance()->GetCategory(categoryName, false);
 }
 
 EXPORT(int) skirmishAiCallback_Game_getCategoriesFlag(int skirmishAIId, const char* categoryNames) {
-	return CCategoryHandler::Instance()->GetCategories(categoryNames);
+	return CCategoryHandler::Instance()->GetCategories(categoryNames, false);
 }
 
 EXPORT(void) skirmishAiCallback_Game_getCategoryName(int skirmishAIId, int categoryFlag, char* name, int nameMaxSize) {
