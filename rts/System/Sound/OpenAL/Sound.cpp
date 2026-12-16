@@ -119,6 +119,7 @@ void CSound::Init()
 		soundItems.emplace_back();
 	}
 
+	initDone = false;
 	soundThread = Threading::CreateNewThread(std::bind(&CSound::UpdateThread, this, configHandler->GetInt("MaxSounds")));
 }
 
@@ -838,6 +839,9 @@ void CSound::UpdateThread(int cfgMaxSounds)
 		Threading::SetThreadName("audio");
 
 		LOG("[Sound::%s][2]", __func__);
+
+		initDone = true;
+		initDone.notify_one();
 	}
 
 	while (!soundThreadQuit) {
