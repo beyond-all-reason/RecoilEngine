@@ -10,6 +10,7 @@
 
 #include "Rendering/GL/myGL.h"
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -182,6 +183,7 @@ std::unordered_map<GLenum, std::string> LuaOpenGL::fixedStateEnumToString = {
 std::string LuaOpenGL::fixedStateEnumToStringUnk;
 
 static float3 screenViewTrans;
+static std::array<GLint, 3> maxComputeWorkGroupCount; // X, Y, Z
 
 // gl.PushDebugGroup / gl.PopDebugGroup also open and close a Tracy GPU zone of
 // the group's name, so Lua draw passes annotated for graphics debuggers get
@@ -305,6 +307,12 @@ void LuaOpenGL::Init()
 	glEnable(GL_VERTEX_PROGRAM_POINT_SIZE);
 
 	canUseShaders = configHandler->GetBool("LuaShaders");
+
+	maxComputeWorkGroupCount.fill(0);
+	if ((GLAD_GL_VERSION_4_3 || GLAD_GL_ARB_compute_shader) && glDispatchCompute != nullptr) {
+		for (GLuint axis = 0; axis < maxComputeWorkGroupCount.size(); ++axis)
+			glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, axis, &maxComputeWorkGroupCount[axis]);
+	}
 
 	deprecatedGLWarnLevel = configHandler->GetInt("DeprecatedGLWarnLevel");
 	if (deprecatedGLWarnLevel == 1)
@@ -3088,26 +3096,23 @@ int LuaOpenGL::TexRect(lua_State* L)
  */
 int LuaOpenGL::DispatchCompute(lua_State* L)
 {
-	const GLuint numGroupX = (GLuint)luaL_checknumber(L, 1);
-	const GLuint numGroupY = (GLuint)luaL_checknumber(L, 2);
-	const GLuint numGroupZ = (GLuint)luaL_checknumber(L, 3);
+	if (maxComputeWorkGroupCount[0] == 0)
+		return luaL_error(L, "gl.DispatchCompute: compute shaders are unavailable");
 
-	const auto maxCompWGFunc = []() {
-		std::array<GLint, 3> maxNumGroups;
-		glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 0, &maxNumGroups[0]);
-		glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 1, &maxNumGroups[1]);
-		glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 2, &maxNumGroups[2]);
-		return maxNumGroups;
-	};
+	std::array<GLuint, 3> groups;
+	for (int axis = 0; axis < 3; ++axis) {
+		// Compare in double so an INT_MAX limit cannot round up to 2^31 in float Lua.
+		const double count = luaL_checknumber(L, axis + 1);
+		const GLint limit = maxComputeWorkGroupCount[axis];
+		if (!std::isfinite(count) || count < 0 || std::trunc(count) > limit)
+			return luaL_argerror(L, axis + 1, fmt::format(
+				"{} work group count {} outside [0, {}] (GL_MAX_COMPUTE_WORK_GROUP_COUNT)",
+				"XYZ"[axis], count, limit).c_str());
 
-	static std::array<GLint, 3> maxNumGroups = maxCompWGFunc();
+		groups[axis] = static_cast<GLuint>(count);
+	}
 
-	if (numGroupX > maxNumGroups[0] ||
-		numGroupY > maxNumGroups[1] ||
-		numGroupZ > maxNumGroups[2])
-		luaL_error(L, "%s: work groups count exceeds GL_MAX_COMPUTE_WORK_GROUP_COUNT. (x=%u > %d, y=%u > %d, z=%u > %d)", __func__, numGroupX, maxNumGroups[0], numGroupY, maxNumGroups[1], numGroupZ, maxNumGroups[2]);
-
-	glDispatchCompute(numGroupX, numGroupY, numGroupZ);
+	glDispatchCompute(groups[0], groups[1], groups[2]);
 
 	GLbitfield barriers = (GLbitfield)luaL_optint(L, 4, 0);
 	//skip checking the correctness of values :)
