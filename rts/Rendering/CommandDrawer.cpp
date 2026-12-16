@@ -643,8 +643,27 @@ void CommandDrawer::DrawDefaultCommand(const Command& c, const CUnit* owner) con
 		}
 	}
 
-	// allow a second param (ignored here) for custom commands
-	const CUnit* unit = GetTrackableUnit(owner, unitHandler.GetUnit(c.GetParam(0)));
+	// A custom command can carry an arbitrary number. Check it before
+	// conversion so a negative fraction cannot turn into unit zero.
+	const float param = c.GetParam(0);
+	if (!(param >= 0.0f && param < unitHandler.MaxUnits() + MAX_FEATURES))
+		return;
+
+	const unsigned int id = param;
+	if (id != param)
+		return;
+
+	// ids from MaxUnits on are features, as for CMD_RECLAIM
+	if (id >= unitHandler.MaxUnits()) {
+		const CFeature* feature = featureHandler.GetFeature(id - unitHandler.MaxUnits());
+
+		if (feature != nullptr && feature->IsInLosForAllyTeam(owner->allyteam))
+			lineDrawer.DrawLineAndIcon(dd->cmdIconID, feature->GetObjDrawMidPos(), dd->color);
+
+		return;
+	}
+
+	const CUnit* unit = GetTrackableUnit(owner, unitHandler.GetUnit(id));
 
 	if (unit == nullptr)
 		return;
