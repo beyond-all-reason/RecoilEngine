@@ -917,7 +917,7 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 
 
 	if (CBuilder* b = dynamic_cast<CBuilder*>(guardee)) {
-		if (b->terraforming && owner->canRestore) {
+		if (b->terraforming && (owner->canRestore || b->terraformType != CBuilder::Terraform_Restore)) {
 			if (MoveInBuildRange(b->terraformCenter, b->terraformRadius * 0.7f)) {
 				ownerBuilder->HelpTerraform(b);
 			} else {
