@@ -1226,15 +1226,8 @@ int LuaUnsyncedCtrl::SetSpectatorTeam(lua_State* L)
 	if (CLuaHandle::GetHandleSynced(L))
 		return 0;
 
-	const lua_Number value = luaL_checknumber(L, 1);
-	// Lua 5.1 truncates fractions. Reject out-of-range values before conversion.
-	if (!gu->spectating || !(value >= 0 && value < teamHandler.ActiveTeams())) {
-		lua_pushboolean(L, false);
-		return 1;
-	}
-
 	const int team = luaL_checkinteger(L, 1);
-	const bool accepted = team == value;
+	const bool accepted = gu->spectating && teamHandler.IsValidTeam(team);
 	if (accepted && gu->myTeam != team) {
 		gu->myTeam = team;
 		gu->myAllyTeam = teamHandler.AllyTeam(gu->myTeam);
