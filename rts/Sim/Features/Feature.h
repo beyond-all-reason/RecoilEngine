@@ -82,7 +82,7 @@ public:
 	bool UpdatePosition();
 	bool UpdateVelocity(const float3& dragAccel, const float3& gravAccel, const float3& movMask, const float3& velMask);
 
-	void SetTransform(const CMatrix44f& m, bool synced) { transMatrix[synced] = m; }
+	void SetTransform(const CMatrix44f& m, bool synced);
 	void UpdateTransform(const float3& p, bool synced);
 	void UpdateTransformAndPhysState();
 	void UpdateQuadFieldPosition(const float3& moveVec);
@@ -118,6 +118,8 @@ public:
 	 */
 	bool isRepairingBeforeResurrect = false;
 	bool inUpdateQue = false;
+	/// synced transform changed this frame, so the previous-frame transform needs refreshing
+	bool inPrevFrameQue = false;
 	bool deleteMe = false;
 	bool alphaFade = true; // unsynced
 
