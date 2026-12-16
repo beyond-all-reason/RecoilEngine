@@ -128,7 +128,7 @@ void CGame::SendClientProcUsage()
 }
 
 
-uint32_t CGame::GetNumQueuedSimFrameMessages(uint32_t maxFrames) const
+uint32_t CGame::GetNumQueuedSimFrameMessages(uint32_t maxFrames)
 {
 	// read ahead to find number of NETMSG_XXXFRAMES we still have to process
 	// this number is effectively a measure of current user network conditions
@@ -153,7 +153,10 @@ uint32_t CGame::GetNumQueuedSimFrameMessages(uint32_t maxFrames) const
 				// it's meant to indicate current game progress for clients fast-forwarding to current point the game
 				// NOTE: this event should be unsynced, since its time reference frame is not related to the current
 				// progress of the game from the client's point of view
-				eventHandler.GameProgress(*reinterpret_cast<int32_t*>(packet->data + 1));
+				const int32_t serverFrameNum = *reinterpret_cast<int32_t*>(packet->data + 1);
+				if (!playing && gs->PreSimFrame() && serverFrameNum > 0 && !snapshotJoiner.applied && !snapshotJoiner.requested)
+					snapshotJoiner.waiting = true;
+				eventHandler.GameProgress(serverFrameNum);
 				clientNet->DeleteBufferPacketAt(packetPeekIndex);
 			} break;
 
@@ -1657,10 +1660,18 @@ void CGame::ClientReadNet()
 				}
 
 				snapshotJoiner.requested = true;
+				snapshotJoiner.applyPending = false;
+				snapshotJoiner.applying = false;
 				snapshotJoiner.frameNum = frameNum;
 				snapshotJoiner.compressedSize = compressedSize;
 				snapshotJoiner.crc32 = crc32;
 				snapshotJoiner.buffer.clear();
+				snapshotJoiner.dlProgressLoggedBytes = 0;
+				snapshotJoiner.dlSampleTime = spring_notime;
+				snapshotJoiner.dlSampleBytes = 0;
+				snapshotJoiner.dlBytesPerSec = 0.0f;
+				snapshotJoiner.applyProgress = 0.0f;
+				snapshotJoiner.applyStage.clear();
 
 				LOG("[Game::%s] midgame snapshot ready (frame %d, %u compressed bytes), downloading over HTTP", __func__, frameNum, compressedSize);
 
@@ -1808,6 +1819,41 @@ void CGame::PollMidgameSnapshot()
 	if (!snapshotJoiner.requested || !snapshotJoiner.dl)
 		return;
 
+	if (snapshotJoiner.applyPending) {
+		snapshotJoiner.applyPending = false;
+
+		// the apply below blocks the game thread and the server keeps this
+		// client muted meanwhile, which can look like a dead connection to
+		// the netcode (no received packet for >15s); keep the UDP link alive
+		// in the background exactly like the LoadScreen does. dl stays set
+		// until the apply is done so the overlay keeps showing "Applying
+		// game state..." throughout the blocking phase.
+		clientNet->KeepUpdating(true);
+		spring::thread netHeartbeatThread(Threading::CreateNewThread(std::bind(&CNetProtocol::UpdateLoop, clientNet)));
+
+		const bool applied = ApplyMidgameSnapshot();
+
+		// the game thread reads the net stream again, drop the heartbeat
+		clientNet->KeepUpdating(false);
+		netHeartbeatThread.join();
+
+		snapshotJoiner.applying = false;
+		snapshotJoiner.waiting = false;
+
+		if (applied) {
+			// the server flushes the broadcast tail once it knows the joiner
+			// resumed from the snapshot frame; the tail is sent over UDP
+			clientNet->Send(CBaseNetProtocol::Get().SendSavegameApplied((uint8_t) gu->myPlayerNum));
+		} else {
+			// ApplyMidgameSnapshot already called GameEnd on failure
+			LOG_L(L_ERROR, "[Game::%s] applying the midgame snapshot failed, leaving the game", __func__);
+		}
+
+		snapshotJoiner.requested = false;
+		snapshotJoiner.dl.reset();
+		return;
+	}
+
 	const SnapshotHttpClient::SnapshotDownload::Phase phase = snapshotJoiner.dl->phase.load(std::memory_order_acquire);
 
 	switch (phase) {
@@ -1816,52 +1862,48 @@ void CGame::PollMidgameSnapshot()
 				__func__, snapshotJoiner.compressedSize, snapshotJoiner.frameNum);
 
 			snapshotJoiner.buffer = std::move(snapshotJoiner.dl->data);
+			snapshotJoiner.applyPending = true;
+			snapshotJoiner.applying = true;
+			snapshotJoiner.applyProgress = 0.0f;
+			snapshotJoiner.applyStage = "Preparing snapshot...";
 
-			// the apply below blocks the game thread and the server keeps this
-			// client muted meanwhile, which can look like a dead connection to
-			// the netcode (no received packet for >15s); keep the UDP link alive
-			// in the background exactly like the LoadScreen does. dl stays set
-			// until the apply is done so the overlay keeps showing "Applying
-			// game state..." throughout the blocking phase.
-			clientNet->KeepUpdating(true);
-			spring::thread netHeartbeatThread(Threading::CreateNewThread(std::bind(&CNetProtocol::UpdateLoop, clientNet)));
-
-			const bool applied = ApplyMidgameSnapshot();
-
-			// the game thread reads the net stream again, drop the heartbeat
-			clientNet->KeepUpdating(false);
-			netHeartbeatThread.join();
-
-			if (applied) {
-				// the server flushes the broadcast tail once it knows the joiner
-				// resumed from the snapshot frame; the tail is sent over UDP
-				clientNet->Send(CBaseNetProtocol::Get().SendSavegameApplied((uint8_t) gu->myPlayerNum));
-			} else {
-				// ApplyMidgameSnapshot already called GameEnd on failure
-				LOG_L(L_ERROR, "[Game::%s] applying the midgame snapshot failed, leaving the game", __func__);
-			}
-
-			snapshotJoiner.requested = false;
-			snapshotJoiner.dl.reset();
+			// let the next Draw() present the loading screen before the
+			// blocking restore starts in the following Update()
 		} break;
 
 		case SnapshotHttpClient::SnapshotDownload::FAILED: {
 			LOG_L(L_ERROR, "[Game::%s] midgame snapshot download failed, leaving the game", __func__);
 			snapshotJoiner.requested = false;
+			snapshotJoiner.applying = false;
+			snapshotJoiner.waiting = false;
 			snapshotJoiner.dl.reset();
 			GameEnd({});
 		} break;
 
 		case SnapshotHttpClient::SnapshotDownload::DOWNLOADING:
 		default: {
-			// still streaming; the game keeps drawing, so there is nothing to
-			// do. Log progress for the headless build (which has no Draw call),
-			// once per downloaded MiB.
 			const uint32_t received = snapshotJoiner.dl->bytesReceived.load(std::memory_order_relaxed);
+			const uint32_t total = snapshotJoiner.dl->totalBytes.load(std::memory_order_relaxed);
+			const spring_time now = spring_gettime();
+
+			if (!snapshotJoiner.dlSampleTime.isTime()) {
+				snapshotJoiner.dlSampleTime = now;
+				snapshotJoiner.dlSampleBytes = received;
+			} else {
+				const float dt = (now - snapshotJoiner.dlSampleTime).toSecsf();
+				if (dt >= 0.20f) {
+					const uint32_t delta = (received >= snapshotJoiner.dlSampleBytes) ? (received - snapshotJoiner.dlSampleBytes) : 0;
+					const float instSpeed = delta / dt;
+					snapshotJoiner.dlBytesPerSec = (snapshotJoiner.dlBytesPerSec <= 0.0f) ? instSpeed : (snapshotJoiner.dlBytesPerSec * 0.65f + instSpeed * 0.35f);
+					snapshotJoiner.dlSampleTime = now;
+					snapshotJoiner.dlSampleBytes = received;
+				}
+			}
+
 			if (received >= snapshotJoiner.dlProgressLoggedBytes + (1u << 20)) {
 				snapshotJoiner.dlProgressLoggedBytes = received;
 				LOG("[Game::%s] midgame snapshot download progress: %.1f / %.1f MiB",
-					__func__, received / (1024.0f * 1024.0f), snapshotJoiner.dl->totalBytes.load(std::memory_order_relaxed) / (1024.0f * 1024.0f));
+					__func__, received / (1024.0f * 1024.0f), total / (1024.0f * 1024.0f));
 			}
 		} break;
 	}
@@ -1875,6 +1917,8 @@ bool CGame::ApplyMidgameSnapshot()
 	std::vector<uint8_t> buffer = std::move(snapshotJoiner.buffer);
 
 	try {
+		SetMidgameJoinProgress(0.02f, "Preparing snapshot...");
+
 		if (buffer.size() != compressedSize ||
 		    (uint32_t) ::crc32(0, (const Bytef*) buffer.data(), (uInt) buffer.size()) != expectedCrc) {
 			throw std::runtime_error("snapshot integrity check failed");
@@ -1889,6 +1933,8 @@ bool CGame::ApplyMidgameSnapshot()
 		if (ZSTD_isError(n) || n != rawSize)
 			throw std::runtime_error("snapshot decompression failed");
 
+		SetMidgameJoinProgress(0.08f, "Preparing game state...");
+
 		std::string rawStr(reinterpret_cast<const char*>(raw.data()), raw.size());
 		std::stringstream iss;
 		iss.str(rawStr);
@@ -1898,8 +1944,10 @@ bool CGame::ApplyMidgameSnapshot()
 
 		// re-initialize the unsynced lua layers against the restored synced
 		// state (same as after a saved game load in the CGame constructor)
+		SetMidgameJoinProgress(0.92f, "Reloading Lua interface...");
 		LoadLua(false, true);
 
+		SetMidgameJoinProgress(0.96f, "Refreshing map data...");
 		{
 			ENTER_SYNCED_CODE();
 			// height bounds must reflect the loaded terrain (the snapshot may
@@ -1929,6 +1977,7 @@ bool CGame::ApplyMidgameSnapshot()
 		// during its initial load)
 		snapshotJoiner.applied = true;
 
+		SetMidgameJoinProgress(0.985f, "Finishing join...");
 		// Re-fire the player/team UI events against the restored roster so that
 		// unsynced widgets (player list, minimap commander icons) resync with the
 		// snapshot state. The CREATE_NEWPLAYER net messages that would normally
@@ -1942,6 +1991,7 @@ bool CGame::ApplyMidgameSnapshot()
 			if (!p->spectator)
 				eventHandler.TeamChanged(p->team);
 		}
+		SetMidgameJoinProgress(1.0f, "Join complete.");
 	} catch (const std::exception& ex) {
 		LOG_L(L_ERROR, "[Game::%s] applying the midgame snapshot failed: %s", __func__, ex.what());
 		// the server already flushed the packet tail, there is no way to

@@ -610,6 +610,9 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 	(void)mod;
 	(void)map;
 
+	if (game != nullptr)
+		game->SetMidgameJoinProgress(0.12f, "Reading snapshot header...");
+
 	// capture the local identity before the snapshot's gu overwrites it
 	const int myPlayerNum = gu->myPlayerNum;
 
@@ -619,6 +622,8 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 
 	ENTER_SYNCED_CODE();
 	{
+		if (game != nullptr)
+			game->SetMidgameJoinProgress(0.16f, "Restoring simulation components...");
 		Sim::LoadComponents(iss);
 
 		creg::CInputStreamSerializer inputStream;
@@ -634,10 +639,14 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 		if (luaRules == nullptr)
 			CLuaRules::LoadHandler(true);
 
+		if (game != nullptr)
+			game->SetMidgameJoinProgress(0.30f, "Restoring Lua state...");
 		// load lua state first, as lua unit scripts depend on it
 		LoadLuaState(luaGaia, inputStream, iss);
 		LoadLuaState(luaRules, inputStream, iss);
 
+		if (game != nullptr)
+			game->SetMidgameJoinProgress(0.42f, "Restoring units and map...");
 		// load creg state
 		void* pGSC = nullptr;
 		creg::Class* gsccls = nullptr;
@@ -653,8 +662,12 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 		CGameStateCollector* gsc = static_cast<CGameStateCollector*>(pGSC);
 		spring::SafeDelete(gsc);
 
+		if (game != nullptr)
+			game->SetMidgameJoinProgress(0.66f, "Restoring terrain mesh...");
 		smoothGround.DeserializeState(iss);
 
+		if (game != nullptr)
+			game->SetMidgameJoinProgress(0.74f, "Restoring pathfinder...");
 		// restore the pathfinder (QTPFS) midgame state carried right after
 		// the core creg state and before the trailer
 		{
@@ -688,6 +701,8 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 		}
 		IPathManager::midgameSnapshotLoading = false;
 
+		if (game != nullptr)
+			game->SetMidgameJoinProgress(0.86f, "Finalizing game state...");
 		// read the snapshot trailer
 		std::uint64_t magic = 0;
 		std::uint64_t frameNum = 0;

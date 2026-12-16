@@ -2,6 +2,7 @@
 
 #include "Rendering/GL/myGL.h"
 
+#include <cmath>
 #include <fstream>
 #include <stdexcept>
 
@@ -1522,6 +1523,329 @@ bool CGame::UpdateUnsynced(const spring_time currentTime)
 }
 
 
+void CGame::SetMidgameJoinProgress(float progress, const char* stage)
+{
+	if (!snapshotJoiner.requested)
+		return;
+
+	snapshotJoiner.applying = true;
+	snapshotJoiner.applyPending = false;
+	snapshotJoiner.applyProgress = std::clamp(progress, 0.0f, 1.0f);
+	if (stage != nullptr)
+		snapshotJoiner.applyStage = stage;
+
+#ifndef HEADLESS
+	if (globalRendering != nullptr) {
+		Watchdog::ClearTimer(WDT_MAIN);
+		DrawMidgameJoinOverlay();
+		globalRendering->SwapBuffers(true, false);
+	}
+#endif
+}
+
+void CGame::DrawMidgameJoinOverlay()
+{
+#ifndef HEADLESS
+	RECOIL_DETAILED_TRACY_ZONE;
+	if (font == nullptr)
+		return;
+
+	ClearScreen();
+
+	const float now = spring_gettime().toSecsf();
+
+	bool failed = false;
+	bool downloading = false;
+	bool applying = snapshotJoiner.applying || snapshotJoiner.applyPending;
+	uint32_t bytesHave = 0;
+	uint32_t bytesTotal = 0;
+	float progress = snapshotJoiner.applyProgress;
+
+	if (snapshotJoiner.dl) {
+		const auto phase = snapshotJoiner.dl->phase.load(std::memory_order_acquire);
+		failed = (phase == SnapshotHttpClient::SnapshotDownload::FAILED);
+		applying = applying || (phase == SnapshotHttpClient::SnapshotDownload::DONE);
+		downloading = !failed && !applying;
+		bytesHave = snapshotJoiner.dl->bytesReceived.load(std::memory_order_relaxed);
+		bytesTotal = snapshotJoiner.dl->totalBytes.load(std::memory_order_relaxed);
+		if (downloading)
+			progress = (bytesTotal > 0) ? std::min(1.0f, float(bytesHave) / float(bytesTotal)) : 0.0f;
+		else if (applying)
+			progress = snapshotJoiner.applyProgress;
+	}
+
+	if (failed)
+		progress = 1.0f;
+
+	const bool waiting = !failed && !downloading && !applying;
+	const bool indeterminate = waiting || (downloading && bytesTotal == 0) || (applying && progress <= 0.0f);
+
+	float accentR = 0.23f;
+	float accentG = 0.68f;
+	float accentB = 0.98f;
+	if (failed) {
+		accentR = 0.95f;
+		accentG = 0.28f;
+		accentB = 0.28f;
+	}
+
+	// dark vertical gradient background
+	glDisable(GL_TEXTURE_2D);
+	glBegin(GL_QUADS);
+	glColor4f(0.052f, 0.068f, 0.115f, 1.0f);
+	glVertex2f(0.0f, 1.0f);
+	glVertex2f(1.0f, 1.0f);
+	glColor4f(0.016f, 0.022f, 0.042f, 1.0f);
+	glVertex2f(1.0f, 0.0f);
+	glVertex2f(0.0f, 0.0f);
+	glEnd();
+
+	// subtle top/bottom light bands
+	const float pulse = 0.5f + 0.5f * std::sin(now * 1.2f);
+	glBegin(GL_QUADS);
+	glColor4f(accentR, accentG, accentB, 0.045f + 0.025f * pulse);
+	glVertex2f(0.0f, 1.0f);
+	glVertex2f(1.0f, 1.0f);
+	glColor4f(accentR, accentG, accentB, 0.0f);
+	glVertex2f(1.0f, 0.76f);
+	glVertex2f(0.0f, 0.76f);
+	glEnd();
+
+	const float cx0 = 0.235f;
+	const float cx1 = 0.765f;
+	const float cy0 = 0.265f;
+	const float cy1 = 0.735f;
+
+	// card shadow
+	glColor4f(0.0f, 0.0f, 0.0f, 0.42f);
+	glRectf(cx0 + 0.006f, cy0 - 0.008f, cx1 + 0.006f, cy1 - 0.008f);
+	glColor4f(accentR * 0.25f, accentG * 0.25f, accentB * 0.25f, 0.12f);
+	glRectf(cx0 - 0.004f, cy0 - 0.004f, cx1 + 0.004f, cy1 + 0.004f);
+
+	// card body
+	glBegin(GL_QUADS);
+	glColor4f(0.082f, 0.102f, 0.155f, 0.98f);
+	glVertex2f(cx0, cy1);
+	glVertex2f(cx1, cy1);
+	glColor4f(0.050f, 0.064f, 0.102f, 0.98f);
+	glVertex2f(cx1, cy0);
+	glVertex2f(cx0, cy0);
+	glEnd();
+
+	// card border
+	glColor4f(0.20f, 0.28f, 0.42f, 0.85f);
+	glRectf(cx0, cy0, cx1, cy0 + 0.0015f);
+	glRectf(cx0, cy1 - 0.0015f, cx1, cy1);
+	glRectf(cx0, cy0, cx0 + 0.0015f, cy1);
+	glRectf(cx1 - 0.0015f, cy0, cx1, cy1);
+
+	// top accent strip
+	glBegin(GL_QUADS);
+	glColor4f(accentR, accentG, accentB, 0.95f);
+	glVertex2f(cx0 + 0.0015f, cy1 - 0.0015f);
+	glColor4f(accentR * 0.65f, accentG * 0.75f, accentB * 0.95f, 0.95f);
+	glVertex2f(cx1 - 0.0015f, cy1 - 0.0015f);
+	glColor4f(accentR * 0.65f, accentG * 0.75f, accentB * 0.95f, 0.35f);
+	glVertex2f(cx1 - 0.0015f, cy1 - 0.0065f);
+	glColor4f(accentR, accentG, accentB, 0.35f);
+	glVertex2f(cx0 + 0.0015f, cy1 - 0.0065f);
+	glEnd();
+
+	// divider under the subtitle
+	glColor4f(0.30f, 0.42f, 0.62f, 0.35f);
+	glRectf(cx0 + 0.045f, 0.575f, cx1 - 0.045f, 0.5765f);
+
+	// progress bar
+	const float bx0 = 0.305f;
+	const float bx1 = 0.695f;
+	const float by0 = 0.405f;
+	const float by1 = 0.438f;
+	const float ix0 = bx0 + 0.003f;
+	const float ix1 = bx1 - 0.003f;
+	const float iy0 = by0 + 0.003f;
+	const float iy1 = by1 - 0.003f;
+
+	glColor4f(0.012f, 0.018f, 0.034f, 1.0f);
+	glRectf(bx0 - 0.003f, by0 - 0.003f, bx1 + 0.003f, by1 + 0.003f);
+	glColor4f(0.24f, 0.33f, 0.48f, 0.9f);
+	glRectf(bx0, by0, bx1, by0 + 0.0015f);
+	glRectf(bx0, by1 - 0.0015f, bx1, by1);
+	glRectf(bx0, by0, bx0 + 0.0015f, by1);
+	glRectf(bx1 - 0.0015f, by0, bx1, by1);
+	glColor4f(0.024f, 0.034f, 0.058f, 1.0f);
+	glRectf(ix0, iy0, ix1, iy1);
+
+	const float barW = ix1 - ix0;
+	if (indeterminate) {
+		const float segFrac = 0.28f;
+		const float period = 1.0f + segFrac;
+		const float t = std::fmod(now * 0.55f, period);
+		const float start = std::clamp(t - segFrac, 0.0f, 1.0f);
+		const float end = std::clamp(t, 0.0f, 1.0f);
+		if (end > start) {
+			const float x0 = ix0 + barW * start;
+			const float x1 = ix0 + barW * end;
+			glBegin(GL_QUADS);
+			glColor4f(accentR * 0.8f, accentG * 0.8f, accentB * 0.8f, 0.85f);
+			glVertex2f(x0, iy0);
+			glVertex2f(x1, iy0);
+			glColor4f(accentR * 1.15f, accentG * 1.15f, accentB * 1.15f, 0.95f);
+			glVertex2f(x1, iy1);
+			glVertex2f(x0, iy1);
+			glEnd();
+		}
+	} else {
+		const float frac = std::clamp(progress, 0.0f, 1.0f);
+		const float fillW = barW * frac;
+		if (fillW > 0.0001f) {
+			const float fx1 = ix0 + fillW;
+			if (failed) {
+				glBegin(GL_QUADS);
+				glColor4f(0.65f, 0.15f, 0.15f, 1.0f);
+				glVertex2f(ix0, iy0);
+				glVertex2f(fx1, iy0);
+				glColor4f(0.95f, 0.30f, 0.30f, 1.0f);
+				glVertex2f(fx1, iy1);
+				glVertex2f(ix0, iy1);
+				glEnd();
+			} else {
+				glBegin(GL_QUADS);
+				glColor4f(accentR * 0.62f, accentG * 0.62f, accentB * 0.65f, 1.0f);
+				glVertex2f(ix0, iy0);
+				glColor4f(accentR * 0.80f, accentG * 0.80f, accentB * 0.82f, 1.0f);
+				glVertex2f(fx1, iy0);
+				glColor4f(accentR * 1.10f, accentG * 1.10f, accentB * 1.12f, 1.0f);
+				glVertex2f(fx1, iy1);
+				glColor4f(accentR * 0.92f, accentG * 0.92f, accentB * 0.95f, 1.0f);
+				glVertex2f(ix0, iy1);
+				glEnd();
+			}
+
+			// glossy strip on the upper half of the fill
+			glColor4f(1.0f, 1.0f, 1.0f, 0.16f);
+			glRectf(ix0, iy0 + (iy1 - iy0) * 0.52f, fx1, iy1 - 0.001f);
+
+			// bright leading edge
+			if (frac < 1.0f && !failed) {
+				glColor4f(0.90f, 0.98f, 1.0f, 0.55f + 0.35f * pulse);
+				glRectf(fx1 - 0.0015f, iy0, fx1 + 0.0015f, iy1);
+			}
+		}
+
+		// soft shimmer travelling over the bar
+		if (!failed) {
+			const float shimmer = std::fmod(now * 0.18f, 1.0f);
+			const float sx = ix0 + barW * shimmer;
+			const float sw = barW * 0.085f;
+			if (sx + sw < ix1) {
+				glBegin(GL_QUADS);
+				glColor4f(1.0f, 1.0f, 1.0f, 0.0f);
+				glVertex2f(sx, iy0);
+				glColor4f(1.0f, 1.0f, 1.0f, 0.10f);
+				glVertex2f(sx + sw * 0.5f, iy0);
+				glColor4f(1.0f, 1.0f, 1.0f, 0.10f);
+				glVertex2f(sx + sw * 0.5f, iy1);
+				glColor4f(1.0f, 1.0f, 1.0f, 0.0f);
+				glVertex2f(sx, iy1);
+				glEnd();
+			}
+		}
+	}
+
+	// percentage ticks
+	glColor4f(0.55f, 0.68f, 0.88f, 0.18f);
+	glBegin(GL_LINES);
+	for (int i = 1; i < 10; ++i) {
+		const float x = bx0 + (bx1 - bx0) * (i / 10.0f);
+		glVertex2f(x, by0 + 0.002f);
+		glVertex2f(x, by1 - 0.002f);
+	}
+	glEnd();
+
+	// text
+	glEnable(GL_TEXTURE_2D);
+	font->Begin();
+	font->SetOutlineColor(0.01f, 0.015f, 0.03f, 0.95f);
+
+	font->SetTextColor(accentR, accentG, accentB, 1.0f);
+	font->glFormat(0.5f, 0.708f, 0.85f, FONT_CENTER | FONT_SCALE | FONT_NORM | FONT_SHADOW, "RECOIL ENGINE");
+	font->SetTextColor(0.94f, 0.97f, 1.0f, 1.0f);
+	font->glFormat(0.5f, 0.655f, 2.45f, FONT_CENTER | FONT_SCALE | FONT_NORM | FONT_SHADOW, "JOINING RUNNING GAME");
+
+	font->SetTextColor(0.62f, 0.73f, 0.90f, 1.0f);
+	font->glFormat(0.5f, 0.612f, 1.0f, FONT_CENTER | FONT_SCALE | FONT_NORM, "Synchronizing with the current match");
+
+	const char* heading = failed ? "SNAPSHOT TRANSFER FAILED" :
+		applying ? "LOADING SNAPSHOT" :
+		downloading ? "DOWNLOADING SNAPSHOT" : "WAITING FOR GAME STATE";
+	std::string headingStr = heading;
+	if (!failed && (waiting || (applying && progress <= 0.0f))) {
+		const int dots = (int(std::fmod(now * 2.5f, 3.0f)) + 1);
+		headingStr.append(dots, '.');
+	}
+
+	font->SetTextColor(failed ? 1.0f : 0.92f, failed ? 0.45f : 0.97f, failed ? 0.45f : 1.0f, 1.0f);
+	font->glFormat(0.300f, 0.525f, 1.65f, FONT_LEFT | FONT_SCALE | FONT_NORM | FONT_SHADOW, "%s", headingStr.c_str());
+
+	if (!failed && (downloading || applying)) {
+		font->SetTextColor(accentR * 1.15f, accentG * 1.15f, accentB * 1.15f, 1.0f);
+		font->glFormat(0.700f, 0.525f, 1.85f, FONT_RIGHT | FONT_SCALE | FONT_NORM | FONT_SHADOW, "%d%%", int(progress * 100.0f + 0.5f));
+	} else if (failed) {
+		font->SetTextColor(1.0f, 0.42f, 0.42f, 1.0f);
+		font->glFormat(0.700f, 0.525f, 1.65f, FONT_RIGHT | FONT_SCALE | FONT_NORM | FONT_SHADOW, "FAILED");
+	}
+
+	font->SetTextColor(0.74f, 0.82f, 0.95f, 1.0f);
+	if (failed) {
+		font->glFormat(0.300f, 0.378f, 1.0f, FONT_LEFT | FONT_SCALE | FONT_NORM, "Could not download the game state from the host.");
+		font->glFormat(0.700f, 0.378f, 1.0f, FONT_RIGHT | FONT_SCALE | FONT_NORM, "Disconnecting...");
+	} else if (applying) {
+		const char* stage = snapshotJoiner.applyStage.empty() ? "Restoring game state..." : snapshotJoiner.applyStage.c_str();
+		font->glFormat(0.300f, 0.378f, 1.0f, FONT_LEFT | FONT_SCALE | FONT_NORM, "%s", stage);
+		font->glFormat(0.700f, 0.378f, 1.0f, FONT_RIGHT | FONT_SCALE | FONT_NORM, "Please wait...");
+	} else if (downloading) {
+		if (bytesTotal > 0) {
+			font->glFormat(0.300f, 0.378f, 1.0f, FONT_LEFT | FONT_SCALE | FONT_NORM,
+				"%.1f / %.1f MiB", bytesHave / (1024.0f * 1024.0f), bytesTotal / (1024.0f * 1024.0f));
+		} else {
+			font->glFormat(0.300f, 0.378f, 1.0f, FONT_LEFT | FONT_SCALE | FONT_NORM,
+				"%.1f MiB received", bytesHave / (1024.0f * 1024.0f));
+		}
+
+		if (snapshotJoiner.dlBytesPerSec > 0.0f) {
+			const float speed = snapshotJoiner.dlBytesPerSec / (1024.0f * 1024.0f);
+			if (bytesTotal > bytesHave && snapshotJoiner.dlBytesPerSec > 0.0f) {
+				const int eta = std::max(0, int((bytesTotal - bytesHave) / snapshotJoiner.dlBytesPerSec + 0.5f));
+				font->glFormat(0.700f, 0.378f, 1.0f, FONT_RIGHT | FONT_SCALE | FONT_NORM,
+					"%.1f MiB/s  |  ETA %d:%02d", speed, eta / 60, eta % 60);
+			} else {
+				font->glFormat(0.700f, 0.378f, 1.0f, FONT_RIGHT | FONT_SCALE | FONT_NORM,
+					"%.1f MiB/s", speed);
+			}
+		} else {
+			font->glFormat(0.700f, 0.378f, 1.0f, FONT_RIGHT | FONT_SCALE | FONT_NORM, "Starting download...");
+		}
+	} else {
+		font->glFormat(0.300f, 0.378f, 1.0f, FONT_LEFT | FONT_SCALE | FONT_NORM, "Waiting for the host to prepare the game snapshot...");
+		font->glFormat(0.700f, 0.378f, 1.0f, FONT_RIGHT | FONT_SCALE | FONT_NORM, "Please wait");
+	}
+
+	font->SetTextColor(0.48f, 0.58f, 0.74f, 1.0f);
+	if (failed) {
+		font->glFormat(0.5f, 0.312f, 0.9f, FONT_CENTER | FONT_SCALE | FONT_NORM, "The game cannot continue without restoring the running game state.");
+	} else if (applying) {
+		font->glFormat(0.5f, 0.312f, 0.9f, FONT_CENTER | FONT_SCALE | FONT_NORM, "Restoring the complete game state - this can take a moment.");
+	} else {
+		font->glFormat(0.5f, 0.312f, 0.9f, FONT_CENTER | FONT_SCALE | FONT_NORM, "The game will resume automatically once synchronization completes.");
+	}
+
+	font->SetTextColor(0.35f, 0.43f, 0.58f, 1.0f);
+	font->glFormat(0.5f, 0.292f, 0.8f, FONT_CENTER | FONT_SCALE | FONT_NORM, "Recoil %s", SpringVersion::GetFull().c_str());
+
+	font->End();
+#endif
+}
+
 bool CGame::Draw() {
 	const spring_time currentTimePreUpdate = spring_gettime();
 
@@ -1537,42 +1861,13 @@ bool CGame::Draw() {
 
 	SetDrawMode(gameNormalDraw);
 
-	// midgame-join overlay: while the joiner streams the snapshot in the
-	// background (and while the game thread blocks applying it) show a status
+	// midgame-join overlay: while the joiner waits for / streams the snapshot
+	// in the background (and while the game thread restores it) show a status
 	// screen instead of the world, so the wait is not mistaken for a hang.
 	// The polling itself happens in CGame::Update (PollMidgameSnapshot()).
 #ifndef HEADLESS
-	if (snapshotJoiner.requested) {
-		glClearColor(0.05f, 0.06f, 0.10f, 1.0f);
-		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-		font->glFormat(0.5f, 0.58f, 3.0f, FONT_CENTER | FONT_SCALE | FONT_NORM, "Mid-game join");
-
-		if (snapshotJoiner.dl) {
-			const SnapshotHttpClient::SnapshotDownload::Phase phase = snapshotJoiner.dl->phase.load(std::memory_order_acquire);
-			switch (phase) {
-				case SnapshotHttpClient::SnapshotDownload::DONE:
-					font->glFormat(0.5f, 0.50f, 2.2f, FONT_CENTER | FONT_SCALE | FONT_NORM, "Applying game state...");
-					font->glFormat(0.5f, 0.41f, 1.5f, FONT_CENTER | FONT_SCALE | FONT_NORM, "This can take up to a minute, please wait.");
-					break;
-				case SnapshotHttpClient::SnapshotDownload::FAILED:
-					font->glFormat(0.5f, 0.50f, 2.2f, FONT_CENTER | FONT_SCALE | FONT_NORM, "Failed to download the game state.");
-					break;
-				case SnapshotHttpClient::SnapshotDownload::DOWNLOADING:
-				default: {
-					const uint32_t have = snapshotJoiner.dl->bytesReceived.load(std::memory_order_relaxed);
-					const uint32_t total = snapshotJoiner.dl->totalBytes.load(std::memory_order_relaxed);
-					const float pct = (total == 0) ? 0.0f : std::min(1.0f, (float) have / (float) total);
-					font->glFormat(0.5f, 0.50f, 2.0f, FONT_CENTER | FONT_SCALE | FONT_NORM,
-						"Downloading game state... %d %%  (%.1f / %.1f MiB)",
-						(int) (pct * 100.0f), have / (1024.0f * 1024.0f), total / (1024.0f * 1024.0f));
-					font->glFormat(0.5f, 0.41f, 1.5f, FONT_CENTER | FONT_SCALE | FONT_NORM,
-						"Joining the running game, please wait...");
-				} break;
-			}
-		} else {
-			font->glFormat(0.5f, 0.50f, 2.2f, FONT_CENTER | FONT_SCALE | FONT_NORM, "Preparing to join the running game...");
-		}
+	if (snapshotJoiner.requested || snapshotJoiner.waiting) {
+		DrawMidgameJoinOverlay();
 		return true;
 	}
 #endif // HEADLESS
@@ -1795,6 +2090,7 @@ void CGame::StartPlaying()
 	RECOIL_DETAILED_TRACY_ZONE;
 	assert(!playing);
 	playing = true;
+	snapshotJoiner.waiting = false;
 
 	{
 		lastReadNetTime = spring_gettime();

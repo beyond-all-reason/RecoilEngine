@@ -107,6 +107,10 @@ public:
 	/// <fileName> at the end of the current simulation frame
 	void QueueMidgameSnapshotFile(const std::string& fileName);
 
+	/// updates the loading progress shown while a midgame snapshot is being
+	/// applied (called from the snapshot restore code; no-op otherwise)
+	void SetMidgameJoinProgress(float progress, const char* stage);
+
 	void ResizeEvent() override;
 
 	void SetDrawMode(GameDrawMode mode) { gameDrawMode = mode; }
@@ -121,6 +125,7 @@ private:
 	bool Update() override;
 	bool UpdateUnsynced(const spring_time currentTime);
 
+	void DrawMidgameJoinOverlay();
 	void DrawSkip(bool blackscreen = true);
 	void DrawInputReceivers();
 	void DrawInputText();
@@ -145,7 +150,7 @@ private:
 	/// synced actions (received from server) go in here
 	void ActionReceived(const Action& action, int playerID);
 
-	uint32_t GetNumQueuedSimFrameMessages(uint32_t maxFrames) const;
+	uint32_t GetNumQueuedSimFrameMessages(uint32_t maxFrames);
 	float GetNetMessageProcessingTimeLimit() const;
 
 	void SendClientProcUsage();
@@ -270,12 +275,22 @@ private:
 	// joiner side of a midgame join snapshot transfer
 	struct MidgameSnapshotJoiner {
 		bool requested = false;   ///< a download is in flight (or pending apply)
+		bool waiting = false;     ///< server announced a running game, snapshot not ready yet
+		bool applyPending = false; ///< download finished; show the loading screen before applying
+		bool applying = false;    ///< restore/loading phase in progress
 		int32_t frameNum = -1;
 		uint32_t compressedSize = 0;
 		uint32_t crc32 = 0;
 		std::vector<uint8_t> buffer;
 		/// download progress as of the last emitted log line, in bytes
 		uint32_t dlProgressLoggedBytes = 0;
+		/// smoothed download speed for the progress overlay
+		spring_time dlSampleTime;
+		uint32_t dlSampleBytes = 0;
+		float dlBytesPerSec = 0.0f;
+		/// apply progress for the loading overlay
+		float applyProgress = 0.0f;
+		std::string applyStage;
 		/// background download state, polled by PollMidgameSnapshot() and drawn
 		/// by the midgame-join overlay
 		std::shared_ptr<SnapshotHttpClient::SnapshotDownload> dl;
