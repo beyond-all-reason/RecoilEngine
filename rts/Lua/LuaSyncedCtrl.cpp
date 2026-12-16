@@ -3858,9 +3858,17 @@ int LuaSyncedCtrl::SetUnitPieceParent(lua_State* L)
 		return 0;
 	}
 
+	for (const LocalModelPiece* p = parentPiece; p != nullptr; p = p->parent) {
+		if (p == childPiece)
+			return luaL_error(L, "Can't make a piece a child of itself or of its own descendant");
+	}
+
 	childPiece->parent->RemoveChild(childPiece);
 	childPiece->SetParent(parentPiece);
 	parentPiece->AddChild(childPiece);
+	// the model space transforms of the moved piece and its children change
+	childPiece->SetDirty();
+	unit->localModel.SetBoundariesNeedsRecalc();
 	return 0;
 }
 
