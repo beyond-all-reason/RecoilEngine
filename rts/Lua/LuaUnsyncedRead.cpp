@@ -4392,15 +4392,13 @@ int LuaUnsyncedRead::GetPressedKeys(lua_State* L)
 
 	lua_createtable(L, keys.size(), 0);
 
-	for (auto key: keys) {
-		if (!key.second)
+	for (const auto& [keyCode, pressed]: keys) {
+		if (!pressed)
 			continue;
 
-		const int keyCode = SDL21_keysyms(key.first);
-
-		// [keyCode] = true
+		// Lua uses legacy numbers, but the name table uses SDL keycodes.
 		lua_pushboolean(L, true);
-		lua_rawseti(L, -2, keyCode);
+		lua_rawseti(L, -2, SDL21_keysyms(keyCode));
 
 		// ["keyName"] = true
 		lua_pushsstring(L, keyCodes.GetName(keyCode));
