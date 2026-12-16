@@ -460,22 +460,6 @@ bool CCommandAI::RemoveCommandDescription(unsigned int cmdDescIdx)
 	return true;
 }
 
-void CCommandAI::SetCommandDescriptionDisabled(int cmdID, bool disabled)
-{
-	RECOIL_DETAILED_TRACY_ZONE;
-	for (unsigned int n = 0; n < possibleCommands.size(); n++) {
-		if (possibleCommands[n]->id != cmdID)
-			continue;
-		if (possibleCommands[n]->disabled == disabled)
-			return;
-
-		SCommandDescription c = *possibleCommands[n];
-		c.disabled = disabled;
-		UpdateCommandDescription(n, std::move(c));
-		return;
-	}
-}
-
 
 void CCommandAI::UpdateNonQueueingCommands()
 {
