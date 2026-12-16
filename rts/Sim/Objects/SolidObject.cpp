@@ -476,6 +476,11 @@ void CSolidObject::UpdatePrevFrameTransform()
 	preFrameTra = Transform{ CQuaternion::MakeFrom(GetTransformMatrix(true)), pos };
 }
 
+Transform CSolidObject::GetDrawTransform(float t) const
+{
+	return Transform::Lerp(preFrameTra, Transform::FromMatrix(GetTransformMatrix(true)), std::clamp(t, 0.0f, 1.0f));
+}
+
 void CSolidObject::ForcedSpin(const float3& zdir)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
