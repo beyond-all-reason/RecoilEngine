@@ -518,11 +518,14 @@ void CCregLoadSaveHandler::SerializeMidgameSnapshot(std::stringstream& oss)
 {
 #ifdef USING_CREG
 	// NB: Selection leaves CObject reference as Unit's listener,
-	//     But isn't serialized - leak on load.
+	//     but selectedUnitsHandler is not serialized. Clear it while taking
+	//     the snapshot and restore the provider's selection afterwards so
+	//     serving a join snapshot does not deselect the provider's units.
+	const auto savedSelection = selectedUnitsHandler.SaveSelectionState();
 	selectedUnitsHandler.ClearSelected();
 
 	ENTER_SYNCED_CODE();
-	{
+	try {
 		SerializeGameStateCore(oss);
 
 		// pathfinder (QTPFS) midgame state goes right after the core creg
@@ -587,8 +590,13 @@ void CCregLoadSaveHandler::SerializeMidgameSnapshot(std::stringstream& oss)
 		// accumulator values so the joiner resumes from the same point.
 		creg::WriteUInt(&oss, (std::uint64_t) CSyncChecker::GetChecksum());
 		creg::WriteUInt(&oss, (std::uint64_t) CSyncChecker::GetPrevChecksum());
+	} catch (...) {
+		LEAVE_SYNCED_CODE();
+		selectedUnitsHandler.RestoreSelectionState(savedSelection);
+		throw;
 	}
 	LEAVE_SYNCED_CODE();
+	selectedUnitsHandler.RestoreSelectionState(savedSelection);
 #else //USING_CREG
 	LOG_L(L_ERROR, "[LSH::%s] creg is disabled", __func__);
 #endif //USING_CREG
@@ -736,10 +744,15 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 
 		gsRNG.RestoreGenState((CGlobalSyncedRNG::rng_val_type) rngState, (CGlobalSyncedRNG::rng_val_type) rngSeq, (CGlobalSyncedRNG::rng_val_type) rngInitSeed, (CGlobalSyncedRNG::rng_val_type) rngLastSeed);
 
-		// restore per-player network selection state (see the serializer)
+		// restore per-player network selection state (see the serializer).
+		// The provider may have initialized its netSelected array before the
+		// joiner connected, so make sure the joiner's own player slot exists.
 		std::uint64_t numPlayers = 0;
 		creg::ReadUInt(&iss, &numPlayers);
-		selectedUnitsHandler.netSelected.resize(numPlayers);
+		const std::size_t netSelectionSlots = std::max<std::size_t>(
+			numPlayers, std::max<std::size_t>(playerHandler.ActivePlayers(), myPlayerNum + 1));
+		selectedUnitsHandler.netSelected.clear();
+		selectedUnitsHandler.netSelected.resize(netSelectionSlots);
 		for (std::uint64_t p = 0; p < numPlayers; ++p) {
 			std::uint64_t numUnits = 0;
 			creg::ReadUInt(&iss, &numUnits);
