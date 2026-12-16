@@ -29,6 +29,7 @@
 #include "Sim/Misc/BuildingMaskMap.h"
 #include "Sim/Misc/GroundBlockingObjectMap.h"
 #include "Sim/Misc/GlobalSynced.h"
+#include "Sim/Misc/SmoothHeightMesh.h"
 #include "Sim/Misc/InterceptHandler.h"
 #include "Sim/Misc/LosHandler.h"
 #include "Sim/Misc/QuadField.h"
@@ -289,6 +290,8 @@ void CCregLoadSaveHandler::SerializeGameStateCore(std::stringstream& oss)
 	CGameStateCollector gsc;
 	os.SavePackage(&oss, &gsc, gsc.GetClass());
 	PrintSize("Game", ((int)oss.tellp()) - gameStart);
+
+	smoothGround.SerializeState(oss);
 }
 
 
@@ -438,6 +441,8 @@ void CCregLoadSaveHandler::LoadGame()
 		// the only job of gsc is to collect gamestate data
 		CGameStateCollector* gsc = static_cast<CGameStateCollector*>(pGSC);
 		spring::SafeDelete(gsc);
+
+		smoothGround.DeserializeState(iss);
 	}
 
 	LEAVE_SYNCED_CODE();
@@ -505,8 +510,9 @@ void CCregLoadSaveHandler::PostLoad()
 #endif //USING_CREG
 }
 
-// "MGSN" + format version 2 (v2 added the per-player net-selection trailer)
-static constexpr std::uint64_t MIDGAME_SNAPSHOT_MAGIC = 0x000000024953474DULL;
+// "MGSN" + format version 3 (v2 added the per-player net-selection trailer,
+// v3 added the smooth height-mesh state and ECS event components)
+static constexpr std::uint64_t MIDGAME_SNAPSHOT_MAGIC = 0x000000034953474DULL;
 
 void CCregLoadSaveHandler::SerializeMidgameSnapshot(std::stringstream& oss)
 {
@@ -646,6 +652,8 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 		// the only job of gsc is to collect gamestate data
 		CGameStateCollector* gsc = static_cast<CGameStateCollector*>(pGSC);
 		spring::SafeDelete(gsc);
+
+		smoothGround.DeserializeState(iss);
 
 		// restore the pathfinder (QTPFS) midgame state carried right after
 		// the core creg state and before the trailer
