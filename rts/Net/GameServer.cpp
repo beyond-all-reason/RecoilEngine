@@ -3,6 +3,7 @@
 #include "System/Net/UDPListener.h"
 #include "System/Net/UDPConnection.h"
 
+#include <algorithm>
 #include <functional>
 
 #if defined DEDICATED || defined DEBUG
@@ -71,6 +72,8 @@ CONFIG(int, ServerSleepTime).defaultValue(5).description("Number of milliseconds
 CONFIG(int, SpeedControl).defaultValue(1).minimumValue(1).maximumValue(2)
 	.description("Sets how server adjusts speed according to player's load (CPU), 1: use average, 2: use highest");
 CONFIG(bool, AllowSpectatorJoin).defaultValue(true).dedicatedValue(false).description("allow any unauthenticated clients to join as spectator with any name, name will be prefixed with ~");
+CONFIG(bool, AllowMidgameSnapshots).defaultValue(false).description("Opt in to serving midgame snapshot joins. Joining and snapshot-provider clients must also opt in via UseMidgameSnapshots; otherwise the normal full replay is used.");
+CONFIG(int, MidgameSnapshotInterval).defaultValue(120).minimumValue(0).description("Minimum time in seconds between midgame snapshot transfers per server (0 = no limit). Default is one snapshot every 2 minutes.");
 CONFIG(bool, WhiteListAdditionalPlayers).defaultValue(true);
 CONFIG(bool, ServerRecordDemos).defaultValue(false).dedicatedValue(true);
 CONFIG(bool, ServerLogInfoMessages).defaultValue(false);
@@ -147,6 +150,8 @@ CGameServer::~CGameServer()
 	quitServer = true;
 
 	LOG_L(L_INFO, "[%s][1]", __func__);
+	if (snapshotHttpServer != nullptr)
+		snapshotHttpServer->Stop();
 	thread.join();
 	LOG_L(L_INFO, "[%s][2]", __func__);
 
@@ -159,7 +164,9 @@ void CGameServer::Initialize()
 {
 	// configs
 	curSpeedCtrl = configHandler->GetInt("SpeedControl");
-	allowSpecJoin = configHandler->GetBool("AllowSpectatorJoin") || myGameSetup->onlyLocal; ///!!! mantis #4418
+	allowSpecJoin = configHandler->GetBool("AllowSpectatorJoin") || myGameSetup->onlyLocal || myGameSetup->allowSpectatorJoin; ///!!! mantis #4418
+	allowMidgameSnapshots = configHandler->GetBool("AllowMidgameSnapshots");
+	midgameSnapshotIntervalSecs = std::max(0, configHandler->GetInt("MidgameSnapshotInterval"));
 	whiteListAdditionalPlayers = configHandler->GetBool("WhiteListAdditionalPlayers");
 	logInfoMessages = configHandler->GetBool("ServerLogInfoMessages");
 	logDebugMessages = configHandler->GetBool("ServerLogDebugMessages");
@@ -183,6 +190,17 @@ void CGameServer::Initialize()
 
 			LOG_L(L_WARNING, "port %d is in use; the replay server uses port %d instead", myClientSetup->hostPort, serverPort);
 		}
+	}
+
+	// HTTP transport for midgame join snapshots: same port number as the UDP
+	// game server, served on its own thread. Only opened when the server opted
+	// in; otherwise snapshot joins never run.
+	if (allowMidgameSnapshots) {
+		snapshotHttpServer.reset(new SnapshotHttpServer());
+		if (!snapshotHttpServer->Start(myClientSetup->hostIP, myClientSetup->hostPort))
+			LOG_L(L_WARNING, "[GameServer] SnapshotHttpServer failed to bind port %d", myClientSetup->hostPort);
+	} else {
+		LOG("[GameServer] midgame snapshot joins disabled (AllowMidgameSnapshots=0)");
 	}
 
 	AddAutohostInterface(StringToLower(configHandler->GetString("AutohostIP")), configHandler->GetInt("AutohostPort"));
@@ -300,7 +318,7 @@ void CGameServer::Initialize()
 	}
 }
 
-void CGameServer::PostLoad(int newServerFrameNum)
+void CGameServer::PostLoad(int newServerFrameNum, bool pauseSavedGame, bool restoredPaused)
 {
 	std::lock_guard<spring::recursive_mutex> scoped_lock(gameServerMutex);
 	serverFrameNum = newServerFrameNum;
@@ -313,11 +331,16 @@ void CGameServer::PostLoad(int newServerFrameNum)
 	}
 
 	// a loaded save starts paused; any later and frames past the saved one are sent
-	isPaused = true;
+	// (midgame snapshots restore the provider's pause state instead)
+	if (pauseSavedGame) {
+		isPaused = true;
 
-	// a regular pause message, so every client and its GamePaused callin agree
-	if (HasLocalClient())
-		Broadcast(CBaseNetProtocol::Get().SendPause(localClientNumber, true));
+		// a regular pause message, so every client and its GamePaused callin agree
+		if (HasLocalClient())
+			Broadcast(CBaseNetProtocol::Get().SendPause(localClientNumber, true));
+	} else {
+		isPaused = restoredPaused;
+	}
 }
 
 
@@ -391,7 +414,7 @@ void CGameServer::AddLocalClient(const std::string& myName, const std::string& m
 	std::lock_guard<spring::recursive_mutex> scoped_lock(gameServerMutex);
 	assert(!HasLocalClient());
 
-	localClientNumber = BindConnection(std::shared_ptr<netcode::CConnection>(new netcode::CLocalConnection()), myName, "", myVersion, myPlatform, true);
+	localClientNumber = BindConnection(std::shared_ptr<netcode::CConnection>(new netcode::CLocalConnection()), myName, "", myVersion, myPlatform, true, false, 0, configHandler->GetBool("UseMidgameSnapshots"));
 }
 
 void CGameServer::AddAutohostInterface(const std::string& autohostIP, const int autohostPort)
@@ -504,6 +527,14 @@ bool CGameServer::SendDemoData(int targetFrameNum)
 				lastNewFrameTick = spring_gettime();
 				serverFrameNum++;
 
+// keep the frame-to-cache mapping in sync with the live-sim
+				// path (CreateNewFrame) so a midgame joiner on a demo-server
+				// gets a trimmed tail from its snapshot frame instead of the
+				// full cache replay (which would fast-forward its local frame
+				// counter past the server's and make it desync)
+				if (canReconnect || allowSpecJoin || !gameHasStarted)
+					frameToCacheIndex.push_back((uint32_t) packetCache.size());
+
 #ifdef SYNCCHECK
 				if (targetFrameNum == -1) {
 					// not skipping
@@ -579,6 +610,11 @@ bool CGameServer::SendDemoData(int targetFrameNum)
 void CGameServer::Broadcast(std::shared_ptr<const netcode::RawPacket> packet)
 {
 	for (GameParticipant& p: players) {
+		// a midgame joiner is muted while the snapshot transfer is in flight:
+		// it receives the game state from the snapshot plus a contiguous tail
+		// of the packet cache instead of the full broadcast history
+		if (savegameTransfer.active && (p.id == savegameTransfer.joiner))
+			continue;
 		p.SendData(packet);
 	}
 
@@ -861,9 +897,42 @@ void CGameServer::Update()
 					case GameParticipant::DISCONNECTED: {
 						Broadcast(CBaseNetProtocol::Get().SendPlayerInfo(p.id, 0, 0)); // reset status
 					} break;
-					case GameParticipant::UNCONNECTED:
-					default: break;
+				case GameParticipant::UNCONNECTED:
+				default: break;
 				}
+			}
+		}
+	}
+
+	if (savegameTransfer.active) {
+		const bool providerDead = (savegameTransfer.provider < 0
+			|| savegameTransfer.provider >= (int) players.size())
+			|| (players[savegameTransfer.provider].clientLink == nullptr)
+			|| (players[savegameTransfer.provider].myState != GameParticipant::INGAME);
+		const bool joinerDead = (savegameTransfer.joiner < 0
+			|| savegameTransfer.joiner >= (int) players.size())
+			|| (players[savegameTransfer.joiner].clientLink == nullptr);
+
+		if (providerDead || joinerDead
+			|| ((spring_gettime() - savegameTransfer.started) > spring_msecs(120000)))
+			AbortMidgameTransfer(providerDead ? "provider left" : (joinerDead ? "joiner left" : "timeout"));
+
+		// once the provider uploaded its snapshot over HTTP, notify the joiner
+		// (only once: snapshotFrame acts as the "already notified" flag)
+		if (savegameTransfer.active && savegameTransfer.snapshotFrame < 0 && snapshotHttpServer != nullptr) {
+			SnapshotHttpServer::Snapshot snap;
+
+			if (snapshotHttpServer->TakeSnapshot(snap)) {
+				savegameTransfer.snapshotFrame = snap.frameNum;
+				savegameTransfer.started = spring_gettime();
+
+				players[savegameTransfer.joiner].SendData(CBaseNetProtocol::Get().SendSavegameReady(
+					(uint8_t) savegameTransfer.joiner, snap.frameNum,
+					snap.compressed.size(), snap.uncompressedSize, snap.crc32));
+
+				LOG("[GS::%s] notifyjoiner %d: snapshot ready (frame %d, %u bytes compressed, %u bytes raw)",
+					__func__, savegameTransfer.joiner, (int) snap.frameNum,
+					(unsigned) snap.compressed.size(), (unsigned) snap.uncompressedSize);
 			}
 		}
 	}
@@ -1096,6 +1165,20 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const 
 				netPingTimings[playerNum] = spring_now();
 			}
 		} break;
+
+		case NETMSG_SAVEGAME_APPLIED: {
+			// the joiner applied the HTTP-downloaded snapshot; flush the
+			// broadcast tail it missed while it was muted
+			if (!savegameTransfer.active
+				|| (a != (unsigned) savegameTransfer.joiner)
+				|| (savegameTransfer.snapshotFrame < 0)) {
+				LOG_L(L_WARNING, "[GS::%s] invalid SAVEGAME_APPLIED from player %u", __func__, a);
+				break;
+			}
+
+			CompleteMidgameTransfer(savegameTransfer.joiner, savegameTransfer.snapshotFrame);
+			break;
+		}
 
 		case NETMSG_PAUSE:
 			if (inbuf[1] != a) {
@@ -1922,6 +2005,7 @@ void CGameServer::HandleConnectionAttempts()
 			std::string platform;
 			uint8_t reconnect;
 			uint8_t netloss;
+			uint8_t midgameSnapshots;
 			uint16_t netversion;
 			msg >> netversion;
 			msg >> name;
@@ -1930,11 +2014,12 @@ void CGameServer::HandleConnectionAttempts()
 			msg >> platform;
 			msg >> reconnect;
 			msg >> netloss;
+			msg >> midgameSnapshots;
 
 			if (netversion != NETWORK_VERSION)
 				throw netcode::UnpackPacketException(spring::format("Wrong network version: received %d, required %d", (int)netversion, (int)NETWORK_VERSION));
 
-			BindConnection(udpListener->AcceptConnection(), name, passwd, version, platform, false, reconnect, netloss);
+			BindConnection(udpListener->AcceptConnection(), name, passwd, version, platform, false, reconnect, netloss, midgameSnapshots != 0);
 		} catch (const netcode::UnpackPacketException& ex) {
 			const asio::ip::udp::endpoint endp = prev->GetEndpoint();
 			const asio::ip::address addr = endp.address();
@@ -2119,7 +2204,10 @@ void CGameServer::ServerReadNet()
 				if (aiPacket == nullptr)
 					break;
 
-				const bool droppablePacket = (aiPacket->length <= 0 || (aiPacket->data[0] != NETMSG_SYNCRESPONSE && aiPacket->data[0] != NETMSG_KEYFRAME));
+				// all packets are droppable; the HTTP snapshot transport does not
+				// ride on the UDP game stream, so no exemption is needed here
+				const bool droppablePacket = (aiPacket->length <= 0
+					|| (aiPacket->data[0] != NETMSG_SYNCRESPONSE && aiPacket->data[0] != NETMSG_KEYFRAME));
 
 				if (forcedDropPacket && droppablePacket) {
 					++numPktsDropped;
@@ -2267,8 +2355,10 @@ void CGameServer::StartGame(bool forced)
 	gameHasStarted = true;
 	startTime = gameTime;
 
-	if (!canReconnect && !allowSpecJoin)
+	if (!canReconnect && !allowSpecJoin) {
 		packetCache.clear(); // free memory
+		frameToCacheIndex.clear();
+	}
 
 	if (udpListener && !canReconnect && !allowSpecJoin)
 		udpListener->SetAcceptingConnections(false); // do not accept new connections
@@ -2748,6 +2838,12 @@ void CGameServer::CreateNewFrame(bool fromServerThread, bool fixedFrameTime)
 		for (unsigned int i = 0; i < numNewFrames; ++i) {
 			++serverFrameNum;
 
+			// remember where this frame's packet lands in the cache (the
+			// Broadcast below appends it at exactly this index) so a midgame
+			// joiner's catchup tail can start right after it
+			if (canReconnect || allowSpecJoin || !gameHasStarted)
+				frameToCacheIndex.push_back((uint32_t) packetCache.size());
+
 			// Send out new frame messages.
 			if ((serverFrameNum % serverKeyframeInterval) == 0) {
 				Broadcast(CBaseNetProtocol::Get().SendKeyFrame(serverFrameNum));
@@ -2964,7 +3060,8 @@ unsigned CGameServer::BindConnection(
 	const std::string& clientPlatform,
 	bool isLocal,
 	bool reconnect,
-	int netloss
+	int netloss,
+	bool midgameSnapshots
 ) {
 	Message(spring::format("%s attempt from %s", (reconnect ? "Reconnection" : "Connection"), clientName.c_str()));
 	Message(spring::format(" -> Version: %s [%s]", clientVersion.c_str(), clientPlatform.c_str()));
@@ -3077,6 +3174,7 @@ unsigned CGameServer::BindConnection(
 	// >> Accept Connection <<
 	GameParticipant& newPlayer = players[newPlayerNumber];
 	newPlayer.isReconn = gameHasStarted;
+	newPlayer.midgameSnapshots = midgameSnapshots;
 
 	// there is a running link already -> terminate it
 	if (killExistingLink) {
@@ -3091,9 +3189,60 @@ unsigned CGameServer::BindConnection(
 			hostif->SendPlayerLeft(newPlayerNumber, 0);
 	}
 
+	// a midgame joiner is handed a snapshot of the running game plus a trimmed
+	// tail of the packet cache instead of the full history; mute it for the
+	// whole transfer (see Broadcast) so the queue it receives stays contiguous.
+	// Reconnects are excluded: they keep the running sim and get the missed
+	// packets via ReconnectTo/Flush further down (setting savegameTransfer
+	// here would mute the reconnector until the transfer times out)
+	bool snapshotCooldownElapsed = true;
+	if (midgameSnapshotIntervalSecs > 0 && lastMidgameSnapshotStart.isTime())
+		snapshotCooldownElapsed = (spring_gettime() - lastMidgameSnapshotStart) >= spring_secs(midgameSnapshotIntervalSecs);
+
+	const bool useSnapshotJoin = gameHasStarted
+		&& !reconnect
+		&& (canReconnect || allowSpecJoin) && !savegameTransfer.active
+		&& allowMidgameSnapshots && newPlayer.midgameSnapshots
+		&& snapshotCooldownElapsed;
+
+	if (gameHasStarted) {
+		// log the join path so midgame snapshot joins can be traced; the
+		// decision depends on several flags, show all of them
+		if (useSnapshotJoin) {
+			LOG("[GS::%s] player %d: midgame join via snapshot (spectator=%d)",
+				__func__, (int) newPlayerNumber, (int) newPlayer.spectator);
+		} else {
+			LOG("[GS::%s] player %d: midgame join via full cache replay (isMidgameJoin=%d reconnect=%d canReconnect=%d allowSpecJoin=%d transferActive=%d allowSnapshots=%d clientOptIn=%d cooldownElapsed=%d spectator=%d)",
+				__func__, (int) newPlayerNumber, (int) newPlayer.isMidgameJoin, (int) reconnect,
+				(int) canReconnect, (int) allowSpecJoin, (int) savegameTransfer.active,
+				(int) allowMidgameSnapshots, (int) newPlayer.midgameSnapshots,
+				(int) snapshotCooldownElapsed, (int) newPlayer.spectator);
+		}
+	}
+
+	if (useSnapshotJoin) {
+		savegameTransfer.active = true;
+		savegameTransfer.joiner = newPlayerNumber;
+		savegameTransfer.provider = -1;
+		savegameTransfer.snapshotFrame = -1;
+		savegameTransfer.started = spring_gettime();
+	}
+
 	// inform the player about himself if it's a midgame join
 	if (newPlayer.isMidgameJoin)
 		clientLink->SendData(CBaseNetProtocol::Get().SendCreateNewPlayer(newPlayerNumber, newPlayer.spectator, newPlayer.team, newPlayer.name));
+
+	// a midgame joiner replaying from a trimmed tail never receives the
+	// CREATE_NEWPLAYER broadcasts of players that were in the game before it
+	// joined, so send the current roster directly (before the GAMEDATA packet
+	// below so the pregame validation sees a complete player list)
+	if (newPlayer.isMidgameJoin && gameHasStarted) {
+		for (const GameParticipant& p: players) {
+			if ((p.id == newPlayerNumber) || (p.myState == GameParticipant::UNCONNECTED))
+				continue;
+			clientLink->SendData(CBaseNetProtocol::Get().SendCreateNewPlayer((uint8_t) p.id, p.spectator, (uint8_t) p.team, p.name));
+		}
+	}
 
 	// there is an open link -> reconnect
 	if (newPlayer.clientLink != nullptr) {
@@ -3137,9 +3286,13 @@ unsigned CGameServer::BindConnection(
 		newPlayer.SendData(progressPacket);
 	}
 
-	// finally send player all packets he missed until now
-	for (const std::shared_ptr<const netcode::RawPacket>& p: packetCache)
-		newPlayer.SendData(p);
+	// finally send player all packets he missed until now (or ask a provider
+	// for a game snapshot when this is a midgame join)
+	if (useSnapshotJoin)
+		StartMidgameTransfer(newPlayerNumber);
+	else
+		for (const std::shared_ptr<const netcode::RawPacket>& p: packetCache)
+			newPlayer.SendData(p);
 
 	// new connection established
 	Message(spring::format(" -> Connection established (given id %i)", newPlayerNumber));
@@ -3196,5 +3349,159 @@ uint8_t CGameServer::ReserveSkirmishAIId()
 	const uint8_t id = freeSkirmishAIs.back();
 	freeSkirmishAIs.pop_back();
 	return id;
+}
+
+
+int CGameServer::SelectSnapshotProvider(int joinerPlayerNum) const
+{
+	// the provider has to run the sim itself, so it must be a connected
+	// client that already finished loading (INGAME); prefer the local client,
+	// then non-spectators, then spectators
+	auto eligible = [this, joinerPlayerNum](int playerNum, bool spectator) {
+		if ((playerNum == joinerPlayerNum) || (playerNum < 0) || (playerNum >= (int) players.size()))
+			return false;
+		const GameParticipant& p = players[playerNum];
+		return (p.myState == GameParticipant::INGAME)
+			&& (p.clientLink != nullptr)
+			&& p.midgameSnapshots
+			&& (p.spectator == spectator);
+	};
+
+	#ifndef DEDICATED
+	if (HasLocalClient() && eligible((int) localClientNumber, false))
+		return (int) localClientNumber;
+	#endif
+
+	for (const GameParticipant& p: players)
+		if (eligible(p.id, false))
+			return p.id;
+
+	#ifndef DEDICATED
+	if (HasLocalClient() && eligible((int) localClientNumber, true))
+		return (int) localClientNumber;
+	#endif
+
+	for (const GameParticipant& p: players)
+		if (eligible(p.id, true))
+			return p.id;
+
+	return -1;
+}
+
+
+void CGameServer::StartMidgameTransfer(int joinerPlayerNum)
+{
+	if (!allowMidgameSnapshots || !players[joinerPlayerNum].midgameSnapshots) {
+		AbortMidgameTransfer("midgame snapshots disabled or client opted out");
+		return;
+	}
+
+	if (midgameSnapshotIntervalSecs > 0 && lastMidgameSnapshotStart.isTime() &&
+	    (spring_gettime() - lastMidgameSnapshotStart) < spring_secs(midgameSnapshotIntervalSecs)) {
+		AbortMidgameTransfer("snapshot interval cooldown active");
+		return;
+	}
+
+	const int providerNum = SelectSnapshotProvider(joinerPlayerNum);
+
+	if (providerNum < 0) {
+		// nobody can produce a snapshot, fall back to the classic full replay
+		AbortMidgameTransfer("no snapshot provider");
+		return;
+	}
+
+	// open the HTTP door for exactly these two players (same name/password
+	// credentials the host uses to authenticate them on the UDP game stream)
+	// the server prefixes anonymous spectators with "~" (see AddPlayer); the
+	// client dials the HTTP door with the name it connected under, so the
+	// prefix must be dropped here
+	auto dialName = [](const std::string& n) {
+		if (!n.empty() && n[0] == '~')
+			return n.substr(1);
+		return n;
+	};
+	std::string pPasswd, jPasswd;
+	{ const PlayerBase::customOpts& po = players[providerNum].GetAllValues();
+	  const auto pi = po.find("password"); if (pi != po.end()) pPasswd = pi->second; }
+	{ const PlayerBase::customOpts& jo = players[joinerPlayerNum].GetAllValues();
+	  const auto ji = jo.find("password"); if (ji != jo.end()) jPasswd = ji->second; }
+
+	if (snapshotHttpServer == nullptr ||
+	    !snapshotHttpServer->BeginTransfer(dialName(players[providerNum].name), pPasswd, dialName(players[joinerPlayerNum].name), jPasswd)) {
+		AbortMidgameTransfer("snapshot server unavailable or previous snapshot still downloading");
+		return;
+	}
+
+	savegameTransfer.provider = providerNum;
+	savegameTransfer.started = spring_gettime();
+	lastMidgameSnapshotStart = spring_gettime();
+
+	// the joiner stays muted (see Broadcast) until the transfer completes
+	players[providerNum].SendData(CBaseNetProtocol::Get().SendSavegameRequest((uint8_t) joinerPlayerNum));
+
+	LOG("[GS::%s] player %d: requesting midgame snapshot from player %d", __func__, joinerPlayerNum, providerNum);
+}
+
+
+void CGameServer::CompleteMidgameTransfer(int joinerPlayerNum, int32_t snapshotFrame)
+{
+	const uint32_t frame = (uint32_t) snapshotFrame;
+
+	if ((frame >= frameToCacheIndex.size()) || (frameToCacheIndex[frame] >= packetCache.size())) {
+		// cannot locate a contiguous tail, fall back to the full replay
+		AbortMidgameTransfer("missing frame-to-cache mapping");
+		return;
+	}
+
+	GameParticipant& joiner = players[joinerPlayerNum];
+
+	// the snapshot holds the state right after client frame `frame`, whose
+	// NEWFRAME/KEYFRAME packet sits at frameToCacheIndex[frame] in the cache;
+	// the joiner must replay everything broadcast after that packet
+	const uint32_t tailStart = frameToCacheIndex[frame] + 1;
+
+	// the trimmed tail no longer contains the original STARTPLAYING
+	joiner.SendData(CBaseNetProtocol::Get().SendStartPlaying(0));
+
+	for (uint32_t i = tailStart; i < packetCache.size(); ++i)
+		joiner.SendData(packetCache[i]);
+
+	const uint32_t tailLen = packetCache.size() - tailStart;
+	savegameTransfer.active = false;
+	savegameTransfer.joiner = -1;
+	savegameTransfer.provider = -1;
+	savegameTransfer.snapshotFrame = -1;
+
+	if (snapshotHttpServer != nullptr)
+		snapshotHttpServer->EndTransfer();
+
+	LOG("[GS::%s] player %d: midgame snapshot (frame %d) applied, flushed %u tail packets", __func__, joinerPlayerNum, (int) frame, tailLen);
+}
+
+
+void CGameServer::AbortMidgameTransfer(const char* reason)
+{
+	if (!savegameTransfer.active)
+		return;
+
+	const int joinerPlayerNum = savegameTransfer.joiner;
+
+	savegameTransfer.active = false;
+	savegameTransfer.joiner = -1;
+	savegameTransfer.provider = -1;
+	savegameTransfer.snapshotFrame = -1;
+
+	if (snapshotHttpServer != nullptr)
+		snapshotHttpServer->EndTransfer();
+
+	LOG_L(L_WARNING, "[GS::%s] player %d: midgame snapshot transfer aborted (%s), falling back to full cache replay", __func__, joinerPlayerNum, reason);
+
+	if ((joinerPlayerNum < 0) || (joinerPlayerNum >= (int) players.size())
+		|| (players[joinerPlayerNum].clientLink == nullptr))
+		return;
+
+	// the full cache contains the original STARTPLAYING and the whole history
+	for (const std::shared_ptr<const netcode::RawPacket>& p: packetCache)
+		players[joinerPlayerNum].SendData(p);
 }
 

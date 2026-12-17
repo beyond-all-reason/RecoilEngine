@@ -5,6 +5,7 @@
 #include "SaveLoadUtils.h"
 
 #include "cereal/archives/binary.hpp"
+#include "cereal/types/vector.hpp"
 
 #include "System/float3.h"
 #include "System/Ecs/Components/BaseComponents.h"
@@ -12,6 +13,10 @@
 #include "System/Log/ILog.h"
 #include "Sim/Misc/Resource.h"
 #include "Sim/MoveTypes/Components/MoveTypesComponents.h"
+#include "Sim/Features/Feature.h"
+#include "Sim/Features/FeatureHandler.h"
+#include "Sim/Units/Unit.h"
+#include "Sim/Units/UnitHandler.h"
 
 
 
@@ -39,6 +44,19 @@ void serialize(Archive &ar, BasicComponentType<std::size_t> &c) { ar(c.value); }
 
 template<class Archive>
 void serialize(Archive &ar, float3 &c) { ar(c.x, c.y, c.z); }
+
+template<class Archive, class T>
+void serialize(Archive &ar, BasicComponentType<T> &c) { ar(c.value); }
+
+template<class Archive, class T>
+void serialize(Archive &ar, BasicClassComponentType<T> &c) { ar(c.value); }
+
+namespace MoveTypes {
+int EventUnitId(const CUnit* unit) { return unit != nullptr ? unit->id : -1; }
+CUnit* EventUnitById(int id) { return id >= 0 ? unitHandler.GetUnit(id) : nullptr; }
+int EventFeatureId(const CFeature* feature) { return feature != nullptr ? feature->id : -1; }
+CFeature* EventFeatureById(int id) { return id >= 0 ? featureHandler.GetFeature(id) : nullptr; }
+}
 
 
 

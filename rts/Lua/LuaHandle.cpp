@@ -591,6 +591,13 @@ int CLuaHandle::LoadStringData(lua_State* L)
 		return 2; // nil, then the error message
 	}
 
+	if (handle->GetValidateLoadedCode() && !creg::ValidateLuaClosureOnStack(L, -1)) {
+		lua_pop(L, 1);
+		lua_pushnil(L);
+		lua_pushliteral(L, "loadstring: code is not present in local game content");
+		return 2;
+	}
+
 	// set the chunk's fenv to the current fenv
 	if (lua_istable(L, 3)) {
 		lua_pushvalue(L, 3);
@@ -636,6 +643,15 @@ void CLuaHandle::Shutdown()
 bool CLuaHandle::GotChatMsg(const string& msg, int playerID)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (!IsValid()) {
+		static bool warned = false;
+		if (!warned) {
+			warned = true;
+			LOG_L(L_WARNING, "[%s::%s] skipped GotChatMsg, Lua handle is not valid (msg=\"%s\", playerID=%d)",
+				GetName().c_str(), __func__, msg.c_str(), playerID);
+		}
+		return false;
+	}
 	LUA_CALL_IN_CHECK(L, true);
 	luaL_checkstack(L, 4, __func__);
 	static const LuaHashString cmdStr(__func__);

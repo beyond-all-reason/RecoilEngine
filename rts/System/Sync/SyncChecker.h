@@ -32,6 +32,7 @@ class CSyncChecker {
 		 */
 		static unsigned GetChecksum() { return g_checksum; }
 		static unsigned GetPrevChecksum() { return g_prevChecksum; }
+		static void SetChecksum(unsigned v) { g_checksum = v; }
 		static void SetPrevChecksum(unsigned v) { g_prevChecksum = v; }
 		static void NewFrame();
 		static void debugSyncCheckThreading();

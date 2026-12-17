@@ -80,7 +80,7 @@ enum NETMSG {
 	NETMSG_TEAMSTAT         = 60, // uint8_t teamNum, struct TeamStatistics statistics      # used by LadderBot #
 	NETMSG_CLIENTDATA       = 61, // uint16_t messageSize, std::string setupText
 
-	NETMSG_ATTEMPTCONNECT   = 65, // uint16_t msgsize, uint16_t netversion, string playername, string passwd, string VERSION_STRING_DETAILED
+	NETMSG_ATTEMPTCONNECT   = 65, // uint16_t msgsize, uint16_t netversion, string playername, string passwd, string VERSION_STRING_DETAILED, string platform, uint8_t reconnect, uint8_t netloss, uint8_t midgameSnapshots
 	NETMSG_REJECT_CONNECT   = 66, // string reason
 
 	NETMSG_AI_CREATED       = 70, // /* uint8_t messageSize */, uint8_t playerNum, uint8_t whichSkirmishAI, uint8_t team, std::string name (ends with \0)
@@ -95,6 +95,15 @@ enum NETMSG {
 	NETMSG_GAME_FRAME_PROGRESS= 77, // int32_t frameNum # this special packet skips queue & cache entirely, indicates current game progress for clients fast-forwarding to current point the game #
 
 	NETMSG_PING = 78, // uint8_t playerNum, uint8_t pingTag, float localTime
+
+	// midgame join snapshot: the server elects a client running the sim as the
+	// provider (REQUEST), the provider uploads the compressed game state to the
+	// host over HTTP, the host notifies the joiner the download is ready (READY)
+	// and the joiner confirms it applied the snapshot (APPLIED) before the host
+	// flushes the replay tail to it over UDP.
+	NETMSG_SAVEGAME_REQUEST = 79, // uint8_t joinerPlayerNum
+	NETMSG_SAVEGAME_READY   = 80, // uint8_t joinerPlayerNum; int32_t frameNum; uint32_t compressedSize; uint32_t uncompressedSize; uint32_t crc32
+	NETMSG_SAVEGAME_APPLIED = 81, // uint8_t joinerPlayerNum
 
 	NETMSG_LAST //max types of netmessages, internal only
 };

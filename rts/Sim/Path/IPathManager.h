@@ -18,6 +18,10 @@ public:
 	static IPathManager* GetInstance(int type);
 	static void FreeInstance(IPathManager*);
 
+	// When true, PostLoad skips path re-requests so that creg-restored
+	// pathIDs remain valid for midgame-snapshot pathfinder deserialization.
+	static bool midgameSnapshotLoading;
+
 	virtual ~IPathManager() {}
 
 	virtual std::int32_t GetPathFinderType() const { return NOPFS_TYPE; }
@@ -181,6 +185,20 @@ public:
 	virtual int2 GetNumQueuedUpdates() const { return (int2(0, 0)); }
 
 	virtual void SavePathCacheForPathId(int pathIdToSave) {};
+
+	// Serialize the complete pathfinder state into a midgame snapshot stream.
+	// Called inside ENTER_SYNCED_CODE at a frame boundary. May finish in-flight
+	// background searches to produce a quiescent, serializable state.
+	virtual void SerializeMidgameState(std::ostream& os) {}
+
+	// Deserialize the complete pathfinder state from a midgame snapshot stream.
+	// Called during LoadMidgameSnapshot after creg state and before the trailer.
+	virtual void DeserializeMidgameState(std::istream& is) {}
+
+	// Emit a non-mutating per-section checksum of the complete pathfinder
+	// state into the state dump (for host/joiner comparison).  Mirrors the
+	// byte layout of SerializeMidgameState but hashes it instead of storing.
+	virtual void DumpStateChecksums(std::ostream& os) {}
 };
 
 extern IPathManager* pathManager;

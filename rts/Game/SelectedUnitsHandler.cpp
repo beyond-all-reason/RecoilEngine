@@ -471,6 +471,38 @@ void CSelectedUnitsHandler::ClearSelected()
 	selectedGroup = -1;
 }
 
+CSelectedUnitsHandler::SelectionState CSelectedUnitsHandler::SaveSelectionState() const
+{
+	SelectionState state;
+	state.units.reserve(selectedUnits.size());
+
+	for (const int unitID: selectedUnits) {
+		state.units.push_back(unitID);
+	}
+
+	state.group = selectedGroup;
+	state.selectionChanged = selectionChanged;
+	state.possibleCommandsChanged = possibleCommandsChanged;
+	return state;
+}
+
+void CSelectedUnitsHandler::RestoreSelectionState(const SelectionState& state)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+
+	ClearSelected();
+
+	for (const int unitID: state.units) {
+		CUnit* unit = unitHandler.GetUnit(unitID);
+		if (unit != nullptr)
+			AddUnit(unit);
+	}
+
+	selectedGroup = state.group;
+	selectionChanged = state.selectionChanged;
+	possibleCommandsChanged = state.possibleCommandsChanged;
+}
+
 
 void CSelectedUnitsHandler::SetGroup(CGroup* group, bool autoSelect)
 {

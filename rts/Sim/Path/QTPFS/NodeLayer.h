@@ -9,6 +9,7 @@
 #include <vector>
 #include <deque>
 #include <cinttypes>
+#include <iosfwd>
 
 #include "System/Rectangle.h"
 #include "Node.h"
@@ -249,6 +250,9 @@ namespace QTPFS {
 		INode* GetNodeThatEncasesPowerOfTwoArea(const SRectangle& areaToEncase);
 
 		bool UseShortestPath() { return useShortestPath; }
+
+		void SerializeState(std::ostream& os) const;
+		void DeserializeState(std::istream& is);
 
 	private:
 		bool Update(UpdateThreadData& threadData, bool isInitialUpdate);

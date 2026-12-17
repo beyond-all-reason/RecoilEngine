@@ -3,6 +3,7 @@
 #ifndef SMOOTH_HEIGHT_MESH_H
 #define SMOOTH_HEIGHT_MESH_H
 
+#include <iosfwd>
 #include <memory_resource>
 #include <queue>
 #include <vector>
@@ -61,6 +62,9 @@ public:
 	void MapChanged(int x1, int z1, int x2, int z2);
 
 	void MakeSmoothMesh();
+
+	void SerializeState(std::ostream& os) const;
+	void DeserializeState(std::istream& is);
 
 private:
 	void InitMapChangeTracking();

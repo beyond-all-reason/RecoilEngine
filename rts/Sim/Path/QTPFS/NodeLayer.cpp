@@ -22,6 +22,7 @@ inline int __bsfd (int mask)
 #include "NodeLayer.h"
 #include "PathManager.h"
 #include "Node.h"
+#include "PathSerialize.h"
 
 #include "Map/MapInfo.h"
 #include "Sim/Misc/ModInfo.h"
@@ -463,4 +464,94 @@ QTPFS::INode* QTPFS::NodeLayer::GetNodeThatEncasesPowerOfTwoArea(const SRectangl
 	}
 	assert(selectedNode != nullptr);
 	return selectedNode;
+}
+
+void QTPFS::NodeLayer::SerializeState(std::ostream& os) const {
+	ser::WriteVal(os, layerNumber);
+	ser::WriteVal(os, numLeafNodes);
+	ser::WriteVal(os, updateCounter);
+	ser::WriteVal(os, numOpenNodes);
+	ser::WriteVal(os, numClosedNodes);
+	ser::WriteVal(os, maxNodesAlloced);
+	ser::WriteVal(os, numRootNodes);
+	ser::WriteVal(os, xRootNodes);
+	ser::WriteVal(os, zRootNodes);
+	ser::WriteVal(os, rootNodeSize);
+	ser::WriteVal(os, rootMask);
+	ser::WriteVal(os, xsize);
+	ser::WriteVal(os, zsize);
+	ser::WriteVal(os, maxRelSpeedMod);
+	ser::WriteVal(os, avgRelSpeedMod);
+	ser::WriteVal(os, useShortestPath);
+
+	ser::WriteVal<std::uint64_t>(os, curSpeedMods.size());
+	for (const auto v : curSpeedMods)
+		ser::WriteVal<std::uint8_t>(os, v);
+	ser::WriteVal<std::uint64_t>(os, curSpeedBins.size());
+	for (const auto v : curSpeedBins)
+		ser::WriteVal<std::uint8_t>(os, v);
+	ser::WriteVal<std::uint64_t>(os, mapSquareStatusCache.size());
+	for (const auto& cache : mapSquareStatusCache) {
+		for (const auto& sq : cache)
+			ser::WriteVal(os, sq.bin);
+	}
+
+	ser::WriteVal<std::uint64_t>(os, nodeIndcs.size());
+	for (const auto v : nodeIndcs)
+		ser::WriteVal(os, v);
+
+	for (size_t i = 0; i < NUM_POOL_CHUNKS; ++i) {
+		ser::WriteVal<std::uint64_t>(os, poolNodes[i].size());
+		for (const auto& node : poolNodes[i])
+			node.SerializeState(os);
+	}
+}
+
+void QTPFS::NodeLayer::DeserializeState(std::istream& is) {
+	layerNumber = ser::ReadVal<unsigned int>(is);
+	numLeafNodes = ser::ReadVal<unsigned int>(is);
+	updateCounter = ser::ReadVal<unsigned int>(is);
+	numOpenNodes = ser::ReadVal<unsigned int>(is);
+	numClosedNodes = ser::ReadVal<unsigned int>(is);
+	maxNodesAlloced = ser::ReadVal<std::int32_t>(is);
+	numRootNodes = ser::ReadVal<std::int32_t>(is);
+	xRootNodes = ser::ReadVal<std::int32_t>(is);
+	zRootNodes = ser::ReadVal<std::int32_t>(is);
+	rootNodeSize = ser::ReadVal<std::int32_t>(is);
+	rootMask = ser::ReadVal<std::uint32_t>(is);
+	xsize = ser::ReadVal<unsigned int>(is);
+	zsize = ser::ReadVal<unsigned int>(is);
+	maxRelSpeedMod = ser::ReadVal<float>(is);
+	avgRelSpeedMod = ser::ReadVal<float>(is);
+	useShortestPath = ser::ReadVal<bool>(is);
+
+	selectedNodes.clear();
+	openNodes.clear();
+
+	const std::uint64_t numSpeedMods = ser::ReadVal<std::uint64_t>(is);
+	curSpeedMods.resize(numSpeedMods);
+	for (auto& v : curSpeedMods)
+		v = ser::ReadVal<std::uint8_t>(is);
+	const std::uint64_t numSpeedBins = ser::ReadVal<std::uint64_t>(is);
+	curSpeedBins.resize(numSpeedBins);
+	for (auto& v : curSpeedBins)
+		v = ser::ReadVal<std::uint8_t>(is);
+	const std::uint64_t numCache = ser::ReadVal<std::uint64_t>(is);
+	mapSquareStatusCache.resize(numCache);
+	for (auto& cache : mapSquareStatusCache) {
+		for (auto& sq : cache)
+			sq.bin = ser::ReadVal<std::uint8_t>(is);
+	}
+
+	const std::uint64_t numIndcs = ser::ReadVal<std::uint64_t>(is);
+	nodeIndcs.resize(numIndcs);
+	for (auto& v : nodeIndcs)
+		v = ser::ReadVal<unsigned int>(is);
+
+	for (size_t i = 0; i < NUM_POOL_CHUNKS; ++i) {
+		const std::uint64_t numNodes = ser::ReadVal<std::uint64_t>(is);
+		poolNodes[i].resize(numNodes);
+		for (auto& node : poolNodes[i])
+			node.DeserializeState(is);
+	}
 }
