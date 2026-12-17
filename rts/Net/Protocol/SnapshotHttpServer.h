@@ -49,8 +49,10 @@ public:
 
 	// called on the GameServer thread when a snapshot transfer starts/ends.
 	// The HTTP thread only accepts uploads from / downloads to the two
-	// participants of the currently elected transfer.
-	void BeginTransfer(const std::string& providerName, const std::string& providerPasswd,
+	// participants of the currently elected transfer. A new transfer clears
+	// any cached snapshot; returns false if an old snapshot is still being
+	// downloaded.
+	bool BeginTransfer(const std::string& providerName, const std::string& providerPasswd,
 	                   const std::string& joinerName, const std::string& joinerPasswd);
 	void EndTransfer();
 

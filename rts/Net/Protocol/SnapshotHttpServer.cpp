@@ -121,7 +121,8 @@ struct SnapshotHttpServer::Impl
 	std::string joinerName;
 	std::string joinerPasswd;
 	bool hasUpload = false;
-	bool uploadAccepted = false; // freeze further uploads once the first is taken
+	bool snapshotTaken = false; // announced to the joiner; in use until transfer ends
+	int activeDownloads = 0;    // GET responses currently streaming a snapshot
 	Snapshot snapshot;
 
 	// --- asio state ---
@@ -138,6 +139,17 @@ struct SnapshotHttpServer::Impl
 		asio::steady_timer deadline;
 		std::vector<uint8_t> inBuffer;
 		std::vector<uint8_t> outBuffer;
+		bool countedDownload = false;
+
+		void ReleaseDownload()
+		{
+			if (!countedDownload)
+				return;
+			countedDownload = false;
+			std::lock_guard<std::mutex> lock(owner.mtx);
+			if (owner.activeDownloads > 0)
+				--owner.activeDownloads;
+		}
 
 		Session(Impl& o, asio::ip::tcp::socket&& s)
 			: owner(o), socket(std::move(s)), deadline(o.io) {
@@ -232,8 +244,13 @@ if (buffered < contentLength) {
 				{
 					std::lock_guard<std::mutex> lock(owner.mtx);
 					authOk = owner.transferStarted && (name == owner.joinerName) && (passwd == owner.joinerPasswd);
-					if (authOk)
+					if (authOk) {
 						snap = owner.snapshot;
+						if (snap.valid()) {
+							++owner.activeDownloads;
+							countedDownload = true;
+						}
+					}
 				}
 				if (!authOk) {
 					LOG_L(L_WARNING, "[SnapshotHttpServer] GET /snapshot auth failed (name=\"%s\", transfer=%d)", name.c_str(), (int) owner.transferStarted);
@@ -277,20 +294,23 @@ if (buffered < contentLength) {
 			{
 				std::lock_guard<std::mutex> lock(owner.mtx);
 
-				// the transfer keeps the first snapshot of the transfer:
-				// the joiner must download exactly the state whose frame the host
-				// announced in SAVEGAME_READY, so reject any later re-upload
-				if (owner.uploadAccepted) {
+				// Do not replace a snapshot that is currently being downloaded
+				// or has already been announced to the joiner.
+				if (owner.activeDownloads > 0 || owner.snapshotTaken) {
+					LOG_L(L_WARNING, "[SnapshotHttpServer] rejecting new snapshot while previous one is downloading (%d) or announced (%d)",
+						owner.activeDownloads, (int) owner.snapshotTaken);
 					Respond({409, "Conflict", ""});
 					return;
 				}
 
+				// A new snapshot always deletes the old one.
+				owner.snapshot = Snapshot();
 				owner.snapshot.frameNum = (int32_t) frameNum;
 				owner.snapshot.uncompressedSize = uncompressedSize;
 				owner.snapshot.crc32 = crc32;
 				owner.snapshot.compressed.assign(inBuffer.data() + headerEnd, inBuffer.data() + headerEnd + contentLength);
 				owner.hasUpload = true;
-				owner.uploadAccepted = true;
+				owner.snapshotTaken = false;
 			}
 
 			LOG("[SnapshotHttpServer] stored midgame snapshot at frame %d (%u bytes) from provider", (int) frameNum, contentLength);
@@ -314,6 +334,7 @@ if (buffered < contentLength) {
 			asio::async_write(socket, asio::buffer(outBuffer),
 				[self = shared_from_this()](const asio::error_code& e, size_t) {
 					self->deadline.cancel();
+					self->ReleaseDownload();
 					self->socket.close();
 				});
 		}
@@ -412,20 +433,31 @@ void SnapshotHttpServer::Stop()
 	impl->acceptor.reset();
 }
 
-void SnapshotHttpServer::BeginTransfer(const std::string& providerName, const std::string& providerPasswd,
+bool SnapshotHttpServer::BeginTransfer(const std::string& providerName, const std::string& providerPasswd,
                                        const std::string& joinerName, const std::string& joinerPasswd)
 {
-	{
-		std::lock_guard<std::mutex> lock(impl->mtx);
-		impl->providerName = providerName;
-		impl->providerPasswd = providerPasswd;
-		impl->joinerName = joinerName;
-		impl->joinerPasswd = joinerPasswd;
-		impl->transferStarted = true;
-		impl->hasUpload = false;
-		impl->uploadAccepted = false;
-		impl->snapshot = Snapshot();
+	std::lock_guard<std::mutex> lock(impl->mtx);
+
+	if (!impl->running) {
+		LOG_L(L_WARNING, "[SnapshotHttpServer] refused snapshot transfer: HTTP server is not running");
+		return false;
 	}
+
+	if (impl->activeDownloads > 0) {
+		LOG_L(L_WARNING, "[SnapshotHttpServer] refusing new snapshot transfer while %d download(s) are in progress", impl->activeDownloads);
+		return false;
+	}
+
+	// A new snapshot always deletes the old one.
+	impl->snapshot = Snapshot();
+	impl->providerName = providerName;
+	impl->providerPasswd = providerPasswd;
+	impl->joinerName = joinerName;
+	impl->joinerPasswd = joinerPasswd;
+	impl->transferStarted = true;
+	impl->hasUpload = false;
+	impl->snapshotTaken = false;
+	return true;
 }
 
 void SnapshotHttpServer::EndTransfer()
@@ -438,7 +470,7 @@ void SnapshotHttpServer::EndTransfer()
 		impl->joinerName.clear();
 		impl->joinerPasswd.clear();
 		impl->hasUpload = false;
-		impl->uploadAccepted = false;
+		impl->snapshotTaken = false;
 		impl->snapshot = Snapshot();
 	}
 }
@@ -452,6 +484,7 @@ bool SnapshotHttpServer::TakeSnapshot(Snapshot& out)
 
 	out = impl->snapshot;
 	impl->hasUpload = false;
+	impl->snapshotTaken = true;
 	return out.valid();
 }
 

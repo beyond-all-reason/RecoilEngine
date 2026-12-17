@@ -1622,6 +1622,12 @@ void CGame::ClientReadNet()
 				if (dataLength < sizeof(uint8_t) + sizeof(uint8_t))
 					break;
 
+				if (!configHandler->GetBool("UseMidgameSnapshots")) {
+					LOG_L(L_WARNING, "[Game::%s] ignoring midgame snapshot request: UseMidgameSnapshots is disabled", __func__);
+					AddTraffic(-1, packetCode, dataLength);
+					break;
+				}
+
 				if (snapshotProvider.requested || snapshotProvider.busy) {
 					LOG_L(L_WARNING, "[Game::%s] snapshot for player %d already in flight, ignoring duplicate request", __func__, snapshotProvider.joinerPlayerNum);
 					break;
@@ -1647,6 +1653,12 @@ void CGame::ClientReadNet()
 
 				if (joinerNum != (uint8_t) gu->myPlayerNum)
 					break;
+
+				if (!configHandler->GetBool("UseMidgameSnapshots")) {
+					LOG_L(L_WARNING, "[Game::%s] ignoring midgame snapshot notification: UseMidgameSnapshots is disabled", __func__);
+					AddTraffic(-1, packetCode, dataLength);
+					break;
+				}
 
 				const int32_t frameNum = *reinterpret_cast<const int32_t*>(inbuf + 2);
 				const uint32_t compressedSize = *reinterpret_cast<const uint32_t*>(inbuf + 6);
@@ -1718,6 +1730,12 @@ void CGame::HandleMidgameSnapshotRequest()
 {
 	if (!snapshotProvider.requested)
 		return;
+
+	if (!configHandler->GetBool("UseMidgameSnapshots")) {
+		snapshotProvider.requested = false;
+		snapshotProvider.joinerPlayerNum = -1;
+		return;
+	}
 
 	// poll the worker thread: serialization+compression+HTTP upload all happen
 	// on the thread pool (the lambda owns its data, it never touches CGame, so

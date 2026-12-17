@@ -154,7 +154,8 @@ private:
 		const std::string& clientPlatform,
 		bool isLocal,
 		bool reconnect = false,
-		int netloss = 0
+		int netloss = 0,
+		bool midgameSnapshots = false
 	);
 
 	void CheckForGameStart(bool forced = false);
@@ -251,6 +252,12 @@ private:
 		spring_time started = spring_notime;
 	};
 	SavegameTransfer savegameTransfer;
+
+	// midgame snapshot join is opt-in on both server and clients, and limited
+	// to at most one transfer per interval (default 2 minutes)
+	bool allowMidgameSnapshots = false;
+	int midgameSnapshotIntervalSecs = 120;
+	spring_time lastMidgameSnapshotStart = spring_notime;
 
 	// host-side HTTP server serving the midgame join snapshot transport
 	std::unique_ptr<SnapshotHttpServer> snapshotHttpServer;
