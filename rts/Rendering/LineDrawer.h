@@ -19,7 +19,7 @@ class CLineDrawer {
 		void SetupLineStipple();
 		void UpdateLineStipple();
 		               
-		void StartPath(const float3& pos, const float* color);
+		void StartPath(const float3& pos, const float* color, bool drawStart = true);
 		void FinishPath() const;
 		void DrawLine(const float3& endPos, const float* color);
 		void DrawLineAndIcon(int cmdID, const float3& endPos, const float* color);
@@ -34,6 +34,7 @@ class CLineDrawer {
 		void DrawAll();
 
 	private:
+		bool skipFirstSegment = false;
 		bool lineStipple;
 		bool useColorRestarts;
 		bool useRestartColor;
@@ -130,16 +131,22 @@ inline void CLineDrawer::RestartSameColor()
 }
 
 
-inline void CLineDrawer::StartPath(const float3& pos, const float* color)
+inline void CLineDrawer::StartPath(const float3& pos, const float* color, bool drawStart)
 {
-	lastPos = pos;
-	lastColor = color;
-	Restart();
+	skipFirstSegment = !drawStart;
+	Break(pos, color);
+	if (drawStart)
+		Restart();
 }
 
 
 inline void CLineDrawer::DrawLine(const float3& endPos, const float* color)
 {
+	if (skipFirstSegment) {
+		StartPath(endPos, color);
+		return;
+	}
+
 	LinePair *ptr;
 	if (lineStipple) {
 		ptr = &stippled.back();
