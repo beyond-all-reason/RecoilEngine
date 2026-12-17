@@ -385,6 +385,7 @@ class CEventClient
 		virtual void DrawShadowFeaturesLua() {}
 
 		virtual void DrawBuildSquare(int unitDefID, int x, int z, int facing, const std::vector<uint8_t>& statuses) {}
+		virtual bool DrawAreaCommandDrag(int cmdID, const float3& center, float radius, bool onMiniMap) { return false; }
 
 		virtual void FontsChanged() {}
 

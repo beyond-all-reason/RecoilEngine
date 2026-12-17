@@ -3695,9 +3695,12 @@ void CGuiHandler::DrawMapStuff(bool onMiniMap)
 						const float3 outerPos = tracePos + traceDir * outerDist;
 
 						const float radius = std::min(maxRadius, innerPos.distance2D(outerPos));
-						const float* color = nullptr;
+						const int cmdID = cmdDesc.id;
+						if (eventHandler.DrawAreaCommandDrag(cmdID, innerPos, radius, onMiniMap))
+							break;
 
-						switch (cmdDesc.id) {
+						const float* color = nullptr;
+						switch (cmdID) {
 							case CMD_ATTACK:
 							case CMD_AREA_ATTACK:  { color = cmdColors.attack;    } break;
 							case CMD_REPAIR:       { color = cmdColors.repair;    } break;
@@ -3709,7 +3712,7 @@ void CGuiHandler::DrawMapStuff(bool onMiniMap)
 							case CMD_UNLOAD_UNITS: { color = cmdColors.unload;    } break;
 							case CMD_CAPTURE:      { color = cmdColors.capture;   } break;
 							default: {
-								const CCommandColors::DrawData* dd = cmdColors.GetCustomCmdData(cmdDesc.id);
+								const CCommandColors::DrawData* dd = cmdColors.GetCustomCmdData(cmdID);
 
 								if (dd != nullptr && dd->showArea) {
 									color = dd->color;
