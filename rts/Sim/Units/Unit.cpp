@@ -287,6 +287,13 @@ void CUnit::PreInit(const UnitLoadParams& params)
 	leaveTracks = unitDef->decalDef.leaveTrackDecals;
 	isReclaimable = unitDef->reclaimable;
 
+	canAssist = unitDef->canAssist;
+	canRepair = unitDef->canRepair;
+	canReclaim = unitDef->canReclaim;
+	canResurrect = unitDef->canResurrect;
+	canCapture = unitDef->canCapture;
+	canRestore = unitDef->canRestore;
+
 	unitToolTipMap.Set(id, unitDef->humanName + " - " + unitDef->tooltip);
 
 
@@ -2232,6 +2239,17 @@ bool CUnit::AllowedReclaim(CUnit* builder) const
 	return true;
 }
 
+void CUnit::SetWorkerCapabilities(bool assist, bool repair, bool reclaim, bool resurrect, bool capture, bool restore)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	canAssist = assist;
+	canRepair = repair;
+	canReclaim = reclaim;
+	canResurrect = resurrect;
+	canCapture = capture;
+	canRestore = restore;
+}
+
 void CUnit::SetStorage(const SResourcePack& newStorage)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -2913,6 +2931,12 @@ CR_REG_METADATA(CUnit, (
 	CR_MEMBER(neutral),
 	CR_MEMBER(beingBuilt),
 	CR_MEMBER(upright),
+	CR_MEMBER(canAssist),
+	CR_MEMBER(canRepair),
+	CR_MEMBER(canReclaim),
+	CR_MEMBER(canResurrect),
+	CR_MEMBER(canCapture),
+	CR_MEMBER(canRestore),
 
 	CR_MEMBER(lastAttackFrame),
 	CR_MEMBER(lastFireWeapon),

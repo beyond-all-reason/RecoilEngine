@@ -120,6 +120,7 @@ public:
 	void DependentDied(CObject* o) override;
 
 	bool AllowedReclaim(CUnit* builder) const;
+	void SetWorkerCapabilities(bool assist, bool repair, bool reclaim, bool resurrect, bool capture, bool restore);
 
 	void SetStorage(const SResourcePack& newstorage);
 	bool HaveResources(const SResourcePack& res) const;
@@ -528,6 +529,13 @@ public:
 	bool upright = true;
 	// whether the ground below this unit has been terraformed
 	bool groundLevelled = true;
+	// worker capabilities, initialized from the UnitDef flags of the same names
+	bool canAssist = false;
+	bool canRepair = false;
+	bool canReclaim = false;
+	bool canResurrect = false;
+	bool canCapture = false;
+	bool canRestore = false;
 
 	// true if the unit is currently cloaked (has enough energy etc)
 	bool isCloaked = false;

@@ -733,7 +733,7 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 		case CMD_CAPTURE: {
 			const CUnit* capturee = GetCommandUnit(c, 0);
 
-			if (!ud->canCapture)
+			if (!owner->canCapture)
 				return false;
 			if (capturee != nullptr && !capturee->pos.IsInBounds())
 				return false;
@@ -745,7 +745,7 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 
 			if (c.IsAreaCommand())
 				return true;
-			if (!ud->canReclaim)
+			if (!owner->canReclaim)
 				return false;
 
 			if (reclaimeeUnit != nullptr) {
@@ -768,24 +768,24 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 		} break;
 
 		case CMD_RESTORE: {
-			if (!ud->canRestore || mapDamage->Disabled())
+			if (!owner->canRestore || mapDamage->Disabled())
 				return false;
 		} break;
 
 		case CMD_RESURRECT: {
-			if (!ud->canResurrect)
+			if (!owner->canResurrect)
 				return false;
 		} break;
 
 		case CMD_REPAIR: {
 			const CUnit* repairee = GetCommandUnit(c, 0);
 
-			if (!ud->canRepair && !ud->canAssist)
+			if (!owner->canRepair && !owner->canAssist)
 				return false;
 
 			if (repairee != nullptr && !repairee->pos.IsInBounds())
 				return false;
-			if (repairee != nullptr && ((repairee->beingBuilt && !ud->canAssist) || (!repairee->beingBuilt && !ud->canRepair)))
+			if (repairee != nullptr && ((repairee->beingBuilt && !owner->canAssist) || (!repairee->beingBuilt && !owner->canRepair)))
 				return false;
 		} break;
 	}
