@@ -2769,19 +2769,25 @@ int LuaUnsyncedRead::GetLocalAllyTeamID(lua_State* L)
 }
 
 
-/***
+/*** Players who resign or are eliminated start spectating with their team's vision, selection and communications.
+ * Initial spectators start with full view, full selection and full communications. Games can change these from unsynced Lua.
  *
+ * @see Spring.SetSpectatorFullView
+ * @see Spring.SetSpectatorFullSelect
+ * @see Spring.SetSpectatorFullCommunications
  * @function Spring.GetSpectatingState
  * @return boolean spectating
  * @return boolean spectatingFullView
  * @return boolean spectatingFullSelect
+ * @return boolean spectatingFullCommunications Whether chat and map marks from all teams are available.
  */
 int LuaUnsyncedRead::GetSpectatingState(lua_State* L)
 {
 	lua_pushboolean(L, gu->spectating);
 	lua_pushboolean(L, gu->spectatingFullView);
 	lua_pushboolean(L, gu->spectatingFullSelect);
-	return 3;
+	lua_pushboolean(L, gu->spectatingFullCommunications);
+	return 4;
 }
 
 
