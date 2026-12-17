@@ -205,6 +205,8 @@ local mapinfo = {
 		causticsResolution = 75.0;
 		causticsStrength = 0.08;
 
+		swellAmplitude = 3.0;
+
 		shoreWaves = true,
 		forceRendering = false,
 
