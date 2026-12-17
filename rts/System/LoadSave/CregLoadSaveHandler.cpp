@@ -1,6 +1,7 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <zlib.h>
 
@@ -53,9 +54,12 @@
 #include "System/SafeUtil.h"
 #include "System/Platform/errorhandler.h"
 #include "System/FileSystem/DataDirsAccess.h"
+#include "System/FileSystem/FileHandler.h"
 #include "System/FileSystem/FileQueryFlags.h"
 #include "System/FileSystem/FileSystem.h"
 #include "System/FileSystem/GZFileHandler.h"
+#include "System/FileSystem/VFSHandler.h"
+#include "System/FileSystem/VFSModes.h"
 #include "System/Threading/ThreadPool.h"
 #include "System/creg/SerializeLuaState.h"
 #include "System/creg/Serializer.h"
@@ -195,6 +199,8 @@ void CLuaStateCollector::Write(CSplitLuaHandle* handle) {
 		return;
 
 	handle->SwapSyncedHandle(L, L_GC);
+	if (creg::GetRuntimeLuaCodeAllowlist() != nullptr)
+		handle->syncedLuaHandle.SetValidateLoadedCode(true);
 	handle->syncedLuaHandle.watchUnitDefs = watchUnitDefs;
 	handle->syncedLuaHandle.watchFeatureDefs = watchFeatureDefs;
 	handle->syncedLuaHandle.watchProjectileDefs = watchProjectileDefs;
@@ -210,6 +216,107 @@ void CLuaStateCollector::Serialize(creg::ISerializer* s) {
 	creg::SerializeLuaState(s, &L);
 	creg::SerializeLuaThread(s, &L_GC);
 }
+
+static std::string TransformUnitScriptHeader(const std::string& in)
+{
+	// Mirrors unit_script.lua's:
+	//   scriptHeader:gsub("%-%-[^\r\n]*", ""):gsub("[\r\n]", " ")
+	std::string out;
+	out.reserve(in.size());
+	bool comment = false;
+	for (size_t i = 0; i < in.size(); ++i) {
+		const char c = in[i];
+		if (!comment && c == '-' && i + 1 < in.size() && in[i + 1] == '-') {
+			comment = true;
+			++i;
+			continue;
+		}
+		if (comment) {
+			if (c == '\r' || c == '\n') {
+				comment = false;
+				out.push_back(' ');
+			}
+			continue;
+		}
+		if (c == '\r' || c == '\n')
+			out.push_back(' ');
+		else
+			out.push_back(c);
+	}
+	return out;
+}
+
+static bool EndsWithLua(const std::string& path)
+{
+	if (path.size() < 4)
+		return false;
+	const char* p = path.data() + path.size() - 4;
+	return p[0] == '.' && (p[1] == 'l' || p[1] == 'L') && (p[2] == 'u' || p[2] == 'U') && (p[3] == 'a' || p[3] == 'A');
+}
+
+static std::shared_ptr<creg::LuaCodeAllowlist> BuildLocalLuaCodeAllowlist()
+{
+	auto allowlist = std::make_shared<creg::LuaCodeAllowlist>();
+
+	std::string unitScriptHeader;
+	{
+		CFileHandler fh("gamedata/unit_script_header.lua", SPRING_VFS_ZIP);
+		std::string header;
+		if (fh.FileExists() && fh.LoadStringData(header))
+			unitScriptHeader = TransformUnitScriptHeader(header);
+	}
+
+	static constexpr CVFSHandler::Section sections[] = {
+		CVFSHandler::Section::Mod,
+		CVFSHandler::Section::Map,
+		CVFSHandler::Section::Base,
+		CVFSHandler::Section::TempMod,
+		CVFSHandler::Section::TempMap,
+		CVFSHandler::Section::TempBase,
+	};
+
+	for (const CVFSHandler::Section section: sections) {
+		if (vfsHandler == nullptr)
+			break;
+
+		std::vector<std::string> files = vfsHandler->GetFilesInDir("", true, section);
+		for (const std::string& path: files) {
+			if (!EndsWithLua(path))
+				continue;
+
+			std::vector<std::uint8_t> data;
+			if (vfsHandler->LoadFile(path, data, section) != 1 || data.empty())
+				continue;
+
+			const std::string source(reinterpret_cast<const char*>(data.data()), data.size());
+			allowlist->AddSource(source, path);
+
+			// Unit scripts are compiled with the standard unit script header
+			// prepended by unit_script.lua. Allow those prototypes too, but
+			// only when they originate from a local trusted file.
+			if (!unitScriptHeader.empty())
+				allowlist->AddSource(unitScriptHeader + source, path);
+		}
+	}
+
+	LOG("[LSH::%s] built local Lua code allowlist with %u prototypes",
+		__func__, (unsigned)allowlist->Size());
+	return allowlist;
+}
+
+struct ScopedLuaLoadAllowlist
+{
+	explicit ScopedLuaLoadAllowlist(const creg::LuaCodeAllowlist* allowlist)
+		: previous(creg::GetActiveLuaCodeAllowlist())
+	{
+		creg::SetActiveLuaCodeAllowlist(allowlist);
+	}
+	~ScopedLuaLoadAllowlist()
+	{
+		creg::SetActiveLuaCodeAllowlist(previous);
+	}
+	const creg::LuaCodeAllowlist* previous;
+};
 
 static void WriteString(std::ostream& s, const std::string& str)
 {
@@ -649,9 +756,24 @@ void CCregLoadSaveHandler::LoadMidgameSnapshot(std::stringstream& iss)
 
 		if (game != nullptr)
 			game->SetMidgameJoinProgress(0.30f, "Restoring Lua state...");
+
+		// Build a trusted reference of the Lua code shipped with the local
+		// game/mod before accepting any Lua prototypes from the provider.
+		std::shared_ptr<creg::LuaCodeAllowlist> luaCodeAllowlist = BuildLocalLuaCodeAllowlist();
+		if (luaGaia != nullptr && luaGaia->syncedLuaHandle.IsValid())
+			luaCodeAllowlist->AddCFunctionsFromState(luaGaia->syncedLuaHandle.GetLuaState());
+		if (luaRules != nullptr && luaRules->syncedLuaHandle.IsValid())
+			luaCodeAllowlist->AddCFunctionsFromState(luaRules->syncedLuaHandle.GetLuaState());
+		LOG("[LSH::%s] local Lua code allowlist: %u prototypes, %u C functions",
+			__func__, (unsigned)luaCodeAllowlist->Size(), (unsigned)luaCodeAllowlist->CFunctionCount());
+		creg::SetRuntimeLuaCodeAllowlist(luaCodeAllowlist);
+
 		// load lua state first, as lua unit scripts depend on it
-		LoadLuaState(luaGaia, inputStream, iss);
-		LoadLuaState(luaRules, inputStream, iss);
+		{
+			ScopedLuaLoadAllowlist allowlistGuard(luaCodeAllowlist.get());
+			LoadLuaState(luaGaia, inputStream, iss);
+			LoadLuaState(luaRules, inputStream, iss);
+		}
 
 		if (game != nullptr)
 			game->SetMidgameJoinProgress(0.42f, "Restoring units and map...");

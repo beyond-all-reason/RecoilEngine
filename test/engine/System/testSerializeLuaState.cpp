@@ -4,6 +4,7 @@
 #include "System/creg/SerializeLuaState.h"
 
 #include <catch_amalgamated.hpp>
+#include <memory>
 
 
 static int handlepanic(lua_State* L)
@@ -81,13 +82,27 @@ TEST_CASE("SerializeLuaState")
 		oser.SavePackage(&ss, &root, root.GetClass());
 	}
 
+	auto allowlist = std::make_shared<creg::LuaCodeAllowlist>();
+	allowlist->AddSource(code, "yield");
+	allowlist->AddCFunctionsFromState(flh.L);
+
+	// A different source must not match the allowlist.
+	{
+		lua_State* tmp = lua_newstate(l_alloc, &context);
+		REQUIRE(luaL_loadbuffer(tmp, "return 1337", 11, "other") == 0);
+		CHECK(!creg::ValidateLuaProtoForLoad(clvalue(tmp->top - 1)->l.p, allowlist.get()));
+		lua_close(tmp);
+	}
+
 	{
 		creg::CInputStreamSerializer iser;
 		void* loaded;
 		creg::Class* loadedCls;
 		creg::CopyLuaContext(flh.L);
 		LUA_CLOSE(&flh.L);
+		creg::SetActiveLuaCodeAllowlist(allowlist.get());
 		iser.LoadPackage(&ss, loaded, loadedCls);
+		creg::SetActiveLuaCodeAllowlist(nullptr);
 		LuaRoot* loadedRoot = (LuaRoot*) loaded;
 		delete loadedRoot;
 	}

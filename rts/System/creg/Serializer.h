@@ -144,9 +144,10 @@ namespace creg {
 
 		struct StoredObject
 		{
-			void* obj;
-			int classRef;
-			bool isEmbedded;
+			void* obj = nullptr;
+			int classRef = 0;
+			bool isEmbedded = false;
+			size_t size = 0;
 		};
 		std::vector<StoredObject> objects;
 
@@ -156,6 +157,7 @@ namespace creg {
 			void* userdata;
 		};
 		std::vector<PostLoadCallback> callbacks;
+		size_t currentObjectSize = 0;
 
 		void SerializeObject(Class* c, void* ptr);
 	public:
@@ -179,6 +181,7 @@ namespace creg {
 
 		/** @see ISerializer::AddPostLoadCallback */
 		void AddPostLoadCallback(void (*cb)(void* userdata), void* userdata);
+		size_t GetCurrentObjectSize() const override { return currentObjectSize; }
 
 		/** Load a package that is saved by CInputStreamSerializer
 		 * @param s the input stream to read from

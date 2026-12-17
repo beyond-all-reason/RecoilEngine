@@ -1035,6 +1035,7 @@ void CGame::KillLua(bool dtor)
 
 	LOG("[Game::%s][5] dtor=%d", __func__, dtor);
 	creg::UnregisterAllCFunctions();
+	creg::ClearRuntimeLuaCodeAllowlist();
 }
 
 void CGame::KillMisc()

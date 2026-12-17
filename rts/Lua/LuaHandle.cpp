@@ -591,6 +591,13 @@ int CLuaHandle::LoadStringData(lua_State* L)
 		return 2; // nil, then the error message
 	}
 
+	if (handle->GetValidateLoadedCode() && !creg::ValidateLuaClosureOnStack(L, -1)) {
+		lua_pop(L, 1);
+		lua_pushnil(L);
+		lua_pushliteral(L, "loadstring: code is not present in local game content");
+		return 2;
+	}
+
 	// set the chunk's fenv to the current fenv
 	if (lua_istable(L, 3)) {
 		lua_pushvalue(L, 3);
