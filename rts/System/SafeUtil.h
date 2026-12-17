@@ -48,6 +48,25 @@ namespace spring {
 		return (a / b);
 	}
 
+	// Match x86 CVTTSS2SI for synced code. Out-of-range casts (including NaN)
+	// are undefined in C++, and ARM64 would saturate positive overflow to INT_MAX.
+	constexpr int SyncedFloatToInt(float value)
+	{
+		constexpr int minInt = std::numeric_limits<int>::min();
+		// INT_MAX rounds up to 2^31 as a float, so the upper bound is exclusive.
+		constexpr float limit = -static_cast<float>(minInt);
+		return (value >= -limit && value < limit) ? static_cast<int>(value) : minInt;
+	}
+
+	// Clamp before converting so out-of-range values never enter an undefined float-to-int cast.
+	// The bounds used for map coordinates and search radii are exactly representable as floats.
+	constexpr int ClampFloatToInt(float value, int minValue, int maxValue)
+	{
+		if (value >= static_cast<float>(maxValue)) return maxValue;
+		if (!(value > static_cast<float>(minValue))) return minValue;
+		return static_cast<int>(value);
+	}
+
 	// Updated version of https://stackoverflow.com/questions/49658182/does-c-have-an-equivalent-boostnumeric-castdesttypesourcetype
 
 #if defined(__GNUC__)
