@@ -193,6 +193,50 @@ bool CUnitScript::DoSpin(float& cur, float dest, float& speed, float accel, int 
 }
 
 /**
+ * @brief Updates the dirty pieces in one pass in array order, if every piece's parent comes before it
+ *
+ * LocalModel creates its pieces in pre-order, so this holds unless Spring.SetUnitPieceParent
+ * has moved a piece under a later one. Each piece then sees its parent's updated transform,
+ * as it does in the BFS pass, without allocating a queue.
+ *
+ * @return false at the first piece whose parent comes after it. The pieces before it are
+ *         updated and no longer dirty, so the BFS pass can finish the rest.
+ */
+static bool UpdateDirtyPiecesInOrder(CUnit* unit, const LocalModelPiece* rootPiece)
+{
+	if (unit == nullptr)
+		return false;
+
+	std::vector<LocalModelPiece>& lmPieces = unit->localModel.pieces;
+
+	if (lmPieces.empty() || rootPiece != &lmPieces[0])
+		return false;
+
+	for (size_t n = 0; n < lmPieces.size(); n++) {
+		LocalModelPiece& lmp = lmPieces[n];
+
+		if (n > 0 && (lmp.parent == nullptr || lmp.parent->GetLModelPieceIndex() >= n))
+			return false;
+
+		if (!lmp.GetDirty())
+			continue;
+
+		lmp.SetDirtyRaw(false);
+		lmp.SetWasUpdatedRaw(true);
+		lmp.UpdatePieceSpaceTransform();
+
+		// same overload and arguments as the BFS pass, so the results are bit-identical
+		if (n == 0) {
+			lmp.UpdateModelSpaceTransform(Transform{});
+		} else {
+			lmp.UpdateModelSpaceTransform(lmp.parent->GetModelSpaceTransformRaw());
+		}
+	}
+
+	return true;
+}
+
+/**
  * @brief The multithreaded first half of the original CUnitScript::Tick function first does the heavy lifting of calculating all
 			  new piece positions according to the animations
 */
@@ -227,26 +271,28 @@ void CUnitScript::TickAllAnims(int deltaTime)
 
 	spring::VectorEraseIfAll(anims, [](const auto& ai) { return ai.done; });
 #if 1
-	// BFS pass
-	std::deque<std::pair<LocalModelPiece*, Transform>> q;
-	q.push_front({ rootPiece, Transform{} });
+	// BFS pass, only needed when the pieces are not stored parent first
+	if (!UpdateDirtyPiecesInOrder(unit, rootPiece)) {
+		std::deque<std::pair<LocalModelPiece*, Transform>> q;
+		q.push_front({ rootPiece, Transform{} });
 
-	while (!q.empty()) {
-		// copy
-		auto [lmp, pTra] = q.front();
-		q.pop_front();
+		while (!q.empty()) {
+			// copy
+			auto [lmp, pTra] = q.front();
+			q.pop_front();
 
-		if (lmp->GetDirty()) {
-			lmp->SetDirtyRaw(false);
-			lmp->SetWasUpdatedRaw(true);
-			lmp->UpdatePieceSpaceTransform();
-			lmp->UpdateModelSpaceTransform(pTra);
-		}
+			if (lmp->GetDirty()) {
+				lmp->SetDirtyRaw(false);
+				lmp->SetWasUpdatedRaw(true);
+				lmp->UpdatePieceSpaceTransform();
+				lmp->UpdateModelSpaceTransform(pTra);
+			}
 
-		const Transform& modelTra = lmp->GetModelSpaceTransformRaw();
+			const Transform& modelTra = lmp->GetModelSpaceTransformRaw();
 
-		for (auto* child : lmp->children) {
-			q.push_back({ child, modelTra });
+			for (auto* child : lmp->children) {
+				q.push_back({ child, modelTra });
+			}
 		}
 	}
 #else
