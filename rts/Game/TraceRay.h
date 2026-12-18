@@ -33,6 +33,13 @@ namespace TraceRay {
 		float dist;
 	};
 
+	/**
+	 * @param firstHit if true, return at the first object found closer than
+	 * traceLength rather than the closest one. Use it when only "is anything
+	 * in the way" matters, since the returned distance and hit object are
+	 * then not necessarily the closest. A hit on an object returns before the
+	 * ground test, so pass Collision::NOGROUND with it.
+	 */
 	float TraceRay(
 		const float3& pos,
 		const float3& dir,
@@ -41,7 +48,8 @@ namespace TraceRay {
 		const CUnit* owner,
 		CUnit*& hitUnit,
 		CFeature*& hitFeature,
-		CollisionQuery* hitColQuery = nullptr
+		CollisionQuery* hitColQuery = nullptr,
+		bool firstHit = false
 	);
 	float TraceRay(
 		const float3& pos,
@@ -52,7 +60,8 @@ namespace TraceRay {
 		const CUnit* owner,
 		CUnit*& hitUnit,
 		CFeature*& hitFeature,
-		CollisionQuery* hitColQuery
+		CollisionQuery* hitColQuery,
+		bool firstHit = false
 	);
 
 	void TraceRayShields(
