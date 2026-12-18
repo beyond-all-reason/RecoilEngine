@@ -39,13 +39,24 @@ spring_time BasicTimer::GetDuration() const
 }
 
 ScopedTimer::ScopedTimer(const unsigned _nameHash, bool _autoShowGraph, bool _specialTimer)
-	: BasicTimer(_nameHash)
+	// while the profiler is disabled AddTime drops all but special timers, so skip the
+	// clock reads and refCounters lookups for the others
+	: ScopedTimer(_nameHash, _autoShowGraph, _specialTimer, _specialTimer || CTimeProfiler::GetInstance().IsEnabled())
+{
+}
+
+ScopedTimer::ScopedTimer(const unsigned _nameHash, bool _autoShowGraph, bool _specialTimer, bool _counted)
+	: BasicTimer(_nameHash, _counted ? spring_gettime() : spring_notime)
 
 	// Game::SendClientProcUsage depends on "Sim" and "Draw" percentages, BenchMark on "Lua"
 	// note that address-comparison is intended here, timer names are (and must be) literals
 	, autoShowGraph(_autoShowGraph)
 	, specialTimer(_specialTimer)
+	, counted(_counted)
 {
+	if (!counted)
+		return;
+
 	auto iter = refCounters.find(nameHash);
 
 	if (iter == refCounters.end())
@@ -56,6 +67,9 @@ ScopedTimer::ScopedTimer(const unsigned _nameHash, bool _autoShowGraph, bool _sp
 
 ScopedTimer::~ScopedTimer()
 {
+	if (!counted)
+		return;
+
 	// no avoiding a second lookup since iterators can be invalidated with unordered_map
 	auto iter = refCounters.find(nameHash);
 
@@ -100,13 +114,23 @@ spring_time ScopedOnceTimer::GetDuration() const
 
 
 ScopedMtTimer::ScopedMtTimer(unsigned _nameHash, bool _autoShowGraph)
-	: BasicTimer(_nameHash)
+	: ScopedMtTimer(_nameHash, _autoShowGraph, CTimeProfiler::GetInstance().IsEnabled())
+{
+}
+
+ScopedMtTimer::ScopedMtTimer(unsigned _nameHash, bool _autoShowGraph, bool _counted)
+	: BasicTimer(_nameHash, _counted ? spring_gettime() : spring_notime)
 	, autoShowGraph(_autoShowGraph)
+	, counted(_counted)
 {
 }
 
 ScopedMtTimer::~ScopedMtTimer()
 {
+	// AddTime drops thread timers while the profiler is disabled
+	if (!counted)
+		return;
+
 	CTimeProfiler::GetInstance().AddTime(nameHash, startTime, GetDuration(), autoShowGraph, false, true);
 }
 
