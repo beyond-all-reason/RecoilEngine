@@ -250,6 +250,7 @@ bool LuaSyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(SetUnitDirection);
 	REGISTER_LUA_CFUNC(SetUnitHeadingAndUpDir);
 
+	REGISTER_LUA_CFUNC(SetFactoryAutoClose);
 	REGISTER_LUA_CFUNC(SetFactoryBuggerOff);
 	REGISTER_LUA_CFUNC(BuggerOff);
 
@@ -4323,6 +4324,26 @@ int LuaSyncedCtrl::SetUnitHeadingAndUpDir(lua_State* L)
 int LuaSyncedCtrl::SetUnitVelocity(lua_State* L)
 {
 	return (SetWorldObjectVelocity(L, ParseUnit(L, __func__, 1)));
+}
+
+
+/*** Control whether an idle factory automatically closes its yard and calls Deactivate.
+ *
+ * This leaves the yard state, idle timer and script control via COB.YARD_OPEN unchanged.
+ * Re-enabling automatic closure after the timeout allows closure on the next eligible update.
+ *
+ * @function Spring.SetFactoryAutoClose
+ * @param unitID UnitID
+ * @param enabled boolean Automatic closure is enabled by default.
+ */
+int LuaSyncedCtrl::SetFactoryAutoClose(lua_State* L)
+{
+	auto* factory = dynamic_cast<CFactory*>(ParseUnit(L, __func__, 1));
+	if (factory == nullptr)
+		return 0;
+
+	factory->autoCloseYard = luaL_checkboolean(L, 2);
+	return 0;
 }
 
 

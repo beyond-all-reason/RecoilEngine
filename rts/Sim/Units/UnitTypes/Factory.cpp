@@ -42,6 +42,7 @@ CR_REG_METADATA(CFactory, (
 	CR_MEMBER(boSherical),
 	CR_MEMBER(boForced),
 	CR_MEMBER(boPerform),
+	CR_MEMBER(autoCloseYard),
 
 	CR_MEMBER(lastBuildUpdateFrame),
 	CR_MEMBER(curBuildDef),
@@ -162,7 +163,7 @@ void CFactory::Update()
 			FinishBuild(buildee);
 	}
 
-	const bool wantClose = (!IsStunned() && yardOpen && (gs->frameNum >= (lastBuildUpdateFrame + GAME_SPEED * (UNIT_SLOWUPDATE_RATE >> 1))));
+	const bool wantClose = (autoCloseYard && !IsStunned() && yardOpen && (gs->frameNum >= (lastBuildUpdateFrame + GAME_SPEED * (UNIT_SLOWUPDATE_RATE >> 1))));
 	const bool closeYard = (wantClose && curBuild == nullptr && groundBlockingObjectMap.CanCloseYard(this));
 
 	if (closeYard) {
