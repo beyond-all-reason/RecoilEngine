@@ -15,6 +15,7 @@ class CUnit;
 class CFeature;
 class CWeapon;
 struct Command;
+struct FeatureGhostSnapshot;
 
 class CCommandAI : public CObject
 {
@@ -48,6 +49,8 @@ public:
 
 	virtual bool CanWeaponAutoTarget(const CWeapon* weapon) const { return true; }
 	virtual int GetDefaultCmd(const CUnit* pointed, const CFeature* feature);
+	// featureGhosts: default command for a dead feature ghost under the cursor
+	virtual int GetDefaultCmdFeatureGhost(const FeatureGhostSnapshot& ghost) { return GetDefaultCmd(nullptr, nullptr); }
 	virtual void SlowUpdate();
 	virtual void GiveCommandReal(const Command& c, bool fromSynced = true);
 	virtual void FinishCommand();

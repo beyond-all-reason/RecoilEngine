@@ -11,6 +11,7 @@
 #include "Map/ReadMap.h"
 #include "Sim/Features/Feature.h"
 #include "Sim/Features/FeatureDef.h"
+#include "Sim/Features/FeatureHandler.h"
 #include "Sim/Misc/BuildingMaskMap.h"
 #include "Sim/Misc/CollisionHandler.h"
 #include "Sim/Misc/CollisionVolume.h"
@@ -1400,6 +1401,17 @@ CGameHelper::BuildSquareStatus CGameHelper::TestUnitBuildSquare(
 	return testStatus;
 }
 
+// featureGhosts: unsynced build checks (the build preview) treat map features
+// like enemy buildings, plain LOS, so they show nothing about a feature out of
+// sight, whether it is still there or a dead ghost
+static bool IsFeatureInBuildView(const CFeature* f, int allyteam, bool synced)
+{
+	if (!synced && featureHandler.GetGhosts().IsEnabled() && f->allyteam == teamHandler.GaiaAllyTeamID() && !f->alwaysVisible)
+		return losHandler->InLos(f->pos, allyteam);
+
+	return f->IsInLosForAllyTeam(allyteam);
+}
+
 CGameHelper::BuildSquareStatus CGameHelper::TestBuildSquare(
 	const float3& pos,
 	const int2& xrange,
@@ -1449,7 +1461,7 @@ CGameHelper::BuildSquareStatus CGameHelper::TestBuildSquare(
 		assert(true || (so->pos.z >= zrange.x && so->pos.z <= zrange.y)); // NOLINT{misc-static-assert}
 
 		if (f != nullptr) {
-			if ((allyteam < 0) || f->IsInLosForAllyTeam(allyteam)) {
+			if ((allyteam < 0) || IsFeatureInBuildView(f, allyteam, synced)) {
 				if (!f->isReclaimable) {
 					ret = BUILDSQUARE_BLOCKED;
 				} else {

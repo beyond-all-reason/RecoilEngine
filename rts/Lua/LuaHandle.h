@@ -220,7 +220,7 @@ class CLuaHandle : public CEventClient
 		bool IsAbove(int x, int y) override;
 		std::string GetTooltip(int x, int y) override;
 
-		bool DefaultCommand(const CUnit* unit, const CFeature* feature, int& cmd) override;
+		bool DefaultCommand(const CUnit* unit, const CFeature* feature, int featureGhostID, int& cmd) override;
 
 		void ActiveCommandChanged(const SCommandDescription* cmdDesc) override;
 		void CameraRotationChanged(const float3& rot) override;

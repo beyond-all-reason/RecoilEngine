@@ -314,7 +314,8 @@ class CEventClient
 		virtual bool IsAbove(int x, int y);
 		virtual std::string GetTooltip(int x, int y);
 
-		virtual bool DefaultCommand(const CUnit* unit, const CFeature* feature, int& cmd);
+		// featureGhostID: a dead feature ghost under the cursor (featureGhosts modrule), else -1
+		virtual bool DefaultCommand(const CUnit* unit, const CFeature* feature, int featureGhostID, int& cmd);
 
 		virtual void ActiveCommandChanged(const SCommandDescription* cmdDesc);
 		virtual void CameraRotationChanged(const float3& rot);

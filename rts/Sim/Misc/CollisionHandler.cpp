@@ -225,6 +225,36 @@ bool CCollisionHandler::MouseHit(
 }
 
 
+bool CCollisionHandler::MouseHit(
+	const CMatrix44f& m,
+	const float3& relMidPos,
+	float radius,
+	const float3& p0,
+	const float3& p1,
+	const CollisionVolume* v,
+	CollisionQuery* cq
+) {
+	RECOIL_DETAILED_TRACY_ZONE;
+	if (cq != nullptr)
+		cq->Reset();
+
+	CMatrix44f mr = m;
+	mr.Translate(relMidPos);
+
+	if (v->DefaultToPieceTree()) {
+		CollisionVolume sv;
+		sv.InitSphere(radius);
+		return (CCollisionHandler::Intersect(&sv, mr, p0, p1, cq));
+	}
+
+	if (v->IgnoreHits())
+		return false;
+
+	mr.Translate(v->GetOffsets());
+	return (CCollisionHandler::Intersect(v, mr, p0, p1, cq));
+}
+
+
 /*
 bool CCollisionHandler::IntersectPieceTreeHelper(
 	LocalModelPiece* lmp,
