@@ -103,6 +103,7 @@ widgetHandler = {
 -- they are setup in UpdateCallIns()
 local flexCallIns = {
   'GamePreload',
+  'AllowTextCommand',
   'UpdateTimeOffset',
   'GameStart',
   'GameLoaded',
@@ -198,6 +199,7 @@ local callInLists = {
   'MiniMapStateChanged',
   'MiniMapGeometryChanged',
   'CommandNotify',
+  'AllowTextCommand',
   'AddConsoleLine',
   'ViewResize',
   'DrawScreen',
@@ -1216,6 +1218,15 @@ function widgetHandler:CommandNotify(id, params, options)
     end
   end
   return false
+end
+
+function widgetHandler:AllowTextCommand(command, args)
+  for _,w in ipairs(self.AllowTextCommandList) do
+    if (w:AllowTextCommand(command, args) == false) then
+      return false
+    end
+  end
+  return true
 end
 
 

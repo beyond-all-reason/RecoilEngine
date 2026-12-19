@@ -1923,6 +1923,15 @@ function gadgetHandler:CommandNotify(id, params, options)
   return false
 end
 
+function gadgetHandler:AllowTextCommand(command, args)
+  for _,g in r_ipairs(self.AllowTextCommandList) do
+    if (g:AllowTextCommand(command, args) == false) then
+      return false
+    end
+  end
+  return true
+end
+
 
 function gadgetHandler:DrawGenesis()
   for _,g in r_ipairs(self.DrawGenesisList) do

@@ -232,6 +232,7 @@ class CLuaHandle : public CEventClient
 
 		bool CommandNotify(const Command& cmd) override;
 		bool AllowQuit() override;
+		bool AllowTextCommand(const std::string& command, const std::string& args) override;
 
 		bool AddConsoleLine(const std::string& msg, const std::string& section, int level) override;
 
