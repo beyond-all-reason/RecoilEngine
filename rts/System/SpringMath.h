@@ -8,6 +8,7 @@
 #include "System/float3.h"
 #include "System/float4.h"
 #include "System/MathConstants.h"
+#include "System/SafeUtil.h"
 
 #include <cmath> // std::fabs
 #include <algorithm> // std::{min,max}

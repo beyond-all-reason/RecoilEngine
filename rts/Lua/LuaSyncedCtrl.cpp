@@ -2520,10 +2520,10 @@ static bool SetSingleUnitWeaponState(lua_State* L, CWeapon* weapon, int index)
 			weapon->salvoSize = lua_toint(L, index + 1);
 		} break;
 		case hashString("burstRate"): {
-			weapon->salvoDelay = (int) (lua_tofloat(L, index + 1) * GAME_SPEED);
+			weapon->salvoDelay = spring::SyncedFloatToInt(lua_tofloat(L, index + 1) * GAME_SPEED);
 		} break;
 		case hashString("windup"): {
-			weapon->salvoWindup = std::max(0, (int) (lua_tofloat(L, index + 1) * GAME_SPEED));
+			weapon->salvoWindup = std::max(0, spring::SyncedFloatToInt(lua_tofloat(L, index + 1) * GAME_SPEED));
 		} break;
 
 		case hashString("projectiles"): {
@@ -2554,7 +2554,7 @@ static bool SetSingleUnitWeaponState(lua_State* L, CWeapon* weapon, int index)
 		} break;
 
 		case hashString("ttl"): {
-			weapon->ttl = (int) (lua_tonumber(L, index + 1) * GAME_SPEED);
+			weapon->ttl = spring::SyncedFloatToInt(lua_tonumber(L, index + 1) * GAME_SPEED);
 		} break;
 
 		default: {
@@ -3542,7 +3542,7 @@ int LuaSyncedCtrl::SetUnitShieldRechargeDelay(lua_State* L)
 
 	if (lua_isnumber(L, 3)) {
 		const auto seconds = lua_tofloat(L, 3);
-		const auto frames = static_cast <int> (seconds * GAME_SPEED);
+		const auto frames = spring::SyncedFloatToInt(seconds * GAME_SPEED);
 		shield->SetRechargeDelay(frames, true);
 	} else {
 		/* Note, overwrite set to false on purpose. This is to emulate a regular
@@ -5523,7 +5523,7 @@ int LuaSyncedCtrl::SetFeatureFireTime(lua_State* L)
 		return luaL_error(L, "[%s] 'fireTime' must be >= 0", __func__);
 
 	const int prevFireTime = feature->fireTime;
-	feature->fireTime = fireTime * GAME_SPEED;
+	feature->fireTime = spring::SyncedFloatToInt(fireTime * GAME_SPEED);
 
 	if (prevFireTime <= 0 && feature->fireTime > 0)
 		featureHandler.SetFeatureUpdateable(feature);
@@ -5558,7 +5558,7 @@ int LuaSyncedCtrl::SetFeatureSmokeTime(lua_State* L)
 		return luaL_error(L, "[%s] 'smokeTime' must be >= 0", __func__);
 
 	const int prevSmokeTime = feature->smokeTime;
-	feature->smokeTime = smokeTime * GAME_SPEED;
+	feature->smokeTime = spring::SyncedFloatToInt(smokeTime * GAME_SPEED);
 
 	if (prevSmokeTime <= 0 && feature->smokeTime > 0)
 		featureHandler.SetFeatureUpdateable(feature);

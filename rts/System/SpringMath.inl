@@ -30,7 +30,7 @@ inline short int FloatToHeading(const float angle)
 	assert(angle >= static_cast<float>(std::numeric_limits<short int>::min())
 		&& angle <= static_cast<float>(std::numeric_limits<short int>::max()));
 
-	return static_cast<short int>(angle);
+	return static_cast<short int>(spring::SyncedFloatToInt(angle));
 }
 
 // For a float that reaches a heading without being known to be in range: an
