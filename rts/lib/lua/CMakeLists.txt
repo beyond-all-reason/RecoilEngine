@@ -67,6 +67,7 @@ endif()
 
 # Optional pinned static LuaJIT for LuaUI (x86-64, GC64, no FFI), see tools/luajit.
 # Only this target sees LuaJIT's C API. Never swap include paths for engine bindings.
+target_sources(lua PRIVATE src/LuaJit.cpp)
 set(LUAUI_LUAJIT_LIBRARY "" CACHE FILEPATH "Path to the LuaJIT static library for LuaUI (empty: build without LuaJIT)")
 if (LUAUI_LUAJIT_LIBRARY)
 	if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT EXISTS "${LUAUI_LUAJIT_LIBRARY}")
