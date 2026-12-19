@@ -256,6 +256,7 @@ class CEventHandler
 		void MiniMapGeometryChanged(const int2 newPos, const int2 newDim, const int2 oldPos, const int2 oldDim);
 		bool CommandNotify(const Command& cmd);
 		bool AllowQuit();
+		bool AllowTextCommand(const std::string& command, const std::string& args);
 
 		bool AddConsoleLine(const std::string& msg, const std::string& section, int level);
 
