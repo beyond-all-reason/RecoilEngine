@@ -39,6 +39,7 @@ jobs:
     uses: ./.github/workflows/engine-build.yml
     with:
       cmake-options: '-DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O3 -g -DNDEBUG" -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O3 -g -DNDEBUG"'
+      no-cache: true
     secrets: inherit
   build-engine-tracy:
     needs: get-tag
@@ -47,6 +48,7 @@ jobs:
       cmake-options: '-DTRACY_ENABLE=ON -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O3 -g1 -DNDEBUG -fno-omit-frame-pointer" -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O3 -g1 -DNDEBUG -fno-omit-frame-pointer"'
       package-suffix: '-tracy'
       split-debug-info: false
+      no-cache: true
     secrets: inherit
   create-release:
     runs-on: ubuntu-latest
