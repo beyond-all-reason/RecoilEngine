@@ -148,6 +148,7 @@ class LuaSyncedCtrl
 		static int SetUnitHeadingAndUpDir(lua_State* L);
 		static int SetUnitVelocity(lua_State* L);
 
+		static int SetFactoryAutoClose(lua_State* L);
 		static int SetFactoryBuggerOff(lua_State* L);
 		static int BuggerOff(lua_State* L);
 
