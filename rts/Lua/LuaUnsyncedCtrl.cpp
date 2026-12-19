@@ -447,6 +447,23 @@ static inline CFeature* ParseCtrlFeature(lua_State* L, const char* caller, int i
 }
 
 
+// featureGhosts: the local player's dead feature ghost with this ID, if no live feature has it
+static inline CFeatureGhostObject* ParseCtrlFeatureGhost(lua_State* L, int index)
+{
+	const int featureID = luaL_checkint(L, index);
+
+	if (featureHandler.GetFeature(featureID) != nullptr)
+		return nullptr;
+
+	CFeatureGhostObject* g = CFeatureDrawer::GetGhost(featureID);
+
+	if (g == nullptr || !CanControlTeam(L, g->team))
+		return nullptr;
+
+	return g;
+}
+
+
 static inline CUnit* ParseSelectUnit(lua_State* L, const char* caller, int index)
 {
 	CUnit* unit = ParseRawUnit(L, caller, index);
@@ -2399,8 +2416,12 @@ int LuaUnsyncedCtrl::SetFeatureNoDraw(lua_State* L)
 {
 	CFeature* feature = ParseCtrlFeature(L, __func__, 1);
 
-	if (feature == nullptr)
+	if (feature == nullptr) {
+		if (CFeatureGhostObject* g = ParseCtrlFeatureGhost(L, 1); g != nullptr)
+			g->noDraw = luaL_checkboolean(L, 2);
+
 		return 0;
+	}
 
 	feature->noDraw = luaL_checkboolean(L, 2);
 	return 0;
@@ -2418,8 +2439,12 @@ int LuaUnsyncedCtrl::SetFeatureEngineDrawMask(lua_State* L)
 {
 	CFeature* feature = ParseCtrlFeature(L, __func__, 1);
 
-	if (feature == nullptr)
+	if (feature == nullptr) {
+		if (CFeatureGhostObject* g = ParseCtrlFeatureGhost(L, 1); g != nullptr)
+			g->engineDrawMask = static_cast<uint8_t>(luaL_checkint(L, 2));
+
 		return 0;
+	}
 
 	feature->engineDrawMask = static_cast<uint8_t>(luaL_checkint(L, 2));
 	return 0;
@@ -2458,8 +2483,12 @@ int LuaUnsyncedCtrl::SetFeatureFade(lua_State* L)
 {
 	CFeature* feature = ParseCtrlFeature(L, __func__, 1);
 
-	if (feature == nullptr)
+	if (feature == nullptr) {
+		if (CFeatureGhostObject* g = ParseCtrlFeatureGhost(L, 1); g != nullptr)
+			g->alphaFade = luaL_checkboolean(L, 2);
+
 		return 0;
+	}
 
 	feature->alphaFade = luaL_checkboolean(L, 2);
 	return 0;
@@ -3066,11 +3095,17 @@ int LuaUnsyncedCtrl::SetFeaturePaletteIndex(lua_State* L)
 {
 	const int featureID = luaL_checkint(L, 1);
 	CFeature* feature = featureHandler.GetFeature(featureID);
-	if (feature == nullptr)
+	// featureGhosts: a dead feature ghost keeps its own palette index
+	CFeatureGhostObject* ghost = (feature == nullptr)? CFeatureDrawer::GetGhost(featureID): nullptr;
+
+	if (feature == nullptr && ghost == nullptr)
 		return 0;
 
+	uint16_t& paletteIndex = (feature != nullptr)? feature->paletteIndex: ghost->paletteIndex;
+	const int team = (feature != nullptr)? feature->team: ghost->team;
+
 	if (lua_isnoneornil(L, 2)) {
-		feature->paletteIndex = static_cast<uint16_t>(feature->team);
+		paletteIndex = static_cast<uint16_t>(team);
 		return 0;
 	}
 
@@ -3078,7 +3113,7 @@ int LuaUnsyncedCtrl::SetFeaturePaletteIndex(lua_State* L)
 	if (customIndex < 0 || customIndex >= MAX_CUSTOM_COLORS)
 		return 0;
 
-	feature->paletteIndex = CCustomColorPalette::EncodePaletteIndex(static_cast<uint16_t>(customIndex));
+	paletteIndex = CCustomColorPalette::EncodePaletteIndex(static_cast<uint16_t>(customIndex));
 	return 0;
 }
 
