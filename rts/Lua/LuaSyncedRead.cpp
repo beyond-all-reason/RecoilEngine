@@ -690,6 +690,42 @@ static const CFeature* ParseFeature(lua_State* L, const char* caller, int index)
 }
 
 
+// featureGhosts: also resolves dead ghosts and the last-seen snapshot of stale features
+static LuaUtils::FeatureView ParseFeatureView(lua_State* L, const char* caller, int index)
+{
+	if (!lua_isnumber(L, index)) {
+		luaL_error(L, "[%s] featureID (arg #%d) not a number\n", caller, index);
+		return {};
+	}
+
+	return LuaUtils::GetFeatureView(L, lua_toint(L, index));
+}
+
+// pushes the IDs of the reading allyteam's dead feature ghosts that pass <test>
+template<typename TestFunc>
+static void PushDeadFeatureGhosts(lua_State* L, int& count, TestFunc test)
+{
+	if (CLuaHandle::GetHandleFullRead(L))
+		return;
+
+	const int readAllyTeam = CLuaHandle::GetHandleReadAllyTeam(L);
+	const CFeatureGhosts& ghosts = featureHandler.GetGhosts();
+
+	if (ghosts.GetNumDeadGhosts(readAllyTeam) == 0)
+		return;
+
+	for (const FeatureGhostRecord& r: ghosts.GetRecords()) {
+		if (r.allyTeam != readAllyTeam || !r.IsDeadGhost())
+			continue;
+		if (!test(r.snap))
+			continue;
+
+		lua_pushnumber(L, r.featureID);
+		lua_rawseti(L, -2, ++count);
+	}
+}
+
+
 static const CProjectile* ParseProjectile(lua_State* L, const char* caller, int index)
 {
 	const CProjectile* p = projectileHandler.GetProjectileBySyncedID(luaL_checkint(L, index));
@@ -3432,7 +3468,8 @@ int LuaSyncedRead::GetClosestEnemyUnit(lua_State* L)
 ******************************************************************************/
 
 
-inline void ProcessFeatures(lua_State* L, const vector<CFeature*>& features) {
+template<typename GhostTestFunc>
+inline void ProcessFeatures(lua_State* L, const vector<CFeature*>& features, GhostTestFunc ghostTest) {
 	const unsigned int featureCount = features.size();
 	unsigned int arrayIndex = 1;
 
@@ -3458,6 +3495,10 @@ inline void ProcessFeatures(lua_State* L, const vector<CFeature*>& features) {
 			lua_pushnumber(L, feature->id);
 			lua_rawseti(L, -2, arrayIndex++);
 		}
+
+		// dead feature ghosts, matched at their last-seen position
+		int count = arrayIndex - 1;
+		PushDeadFeatureGhosts(L, count, ghostTest);
 	}
 }
 
@@ -3483,7 +3524,9 @@ int LuaSyncedRead::GetFeaturesInRectangle(lua_State* L)
 
 	QuadFieldQuery qfQuery;
 	quadField.GetFeaturesExact(qfQuery, mins, maxs);
-	ProcessFeatures(L, *qfQuery.features);
+	ProcessFeatures(L, *qfQuery.features, [&](const FeatureGhostSnapshot& s) {
+		return (s.pos.x >= mins.x && s.pos.x <= maxs.x && s.pos.z >= mins.z && s.pos.z <= maxs.z);
+	});
 	return 1;
 }
 
@@ -3508,7 +3551,9 @@ int LuaSyncedRead::GetFeaturesInSphere(lua_State* L)
 
 	QuadFieldQuery qfQuery;
 	quadField.GetFeaturesExact(qfQuery, pos, rad, true);
-	ProcessFeatures(L, *qfQuery.features);
+	ProcessFeatures(L, *qfQuery.features, [&](const FeatureGhostSnapshot& s) {
+		return (pos.SqDistance(s.pos) < Square(rad + s.radius));
+	});
 	return 1;
 }
 
@@ -3532,7 +3577,9 @@ int LuaSyncedRead::GetFeaturesInCylinder(lua_State* L)
 
 	QuadFieldQuery qfQuery;
 	quadField.GetFeaturesExact(qfQuery, pos, rad, false);
-	ProcessFeatures(L, *qfQuery.features);
+	ProcessFeatures(L, *qfQuery.features, [&](const FeatureGhostSnapshot& s) {
+		return (pos.SqDistance2D(s.pos) < Square(rad + s.radius));
+	});
 	return 1;
 }
 
@@ -6035,13 +6082,13 @@ int LuaSyncedRead::GetUnitFeatureSeparation(lua_State* L)
 	if (unit == nullptr)
 		return 0;
 
-	const CFeature* feature = ParseFeature(L, __func__, 2);
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 2);
 
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	if (!feature.Valid())
 		return 0;
 
-	float3 pos1 =    unit->midPos;
-	float3 pos2 = feature->midPos;
+	float3 pos1 = unit->midPos;
+	float3 pos2 = (feature.live != nullptr)? static_cast<float3>(feature.live->midPos): feature.snap->midPos;
 
 	if (!LuaUtils::IsAllyUnit(L, unit))
 		pos1 = unit->GetLuaErrorPos(CLuaHandle::GetHandleReadAllyTeam(L), CLuaHandle::GetHandleFullRead(L));
@@ -6924,7 +6971,7 @@ int LuaSyncedRead::FindUnitCmdDesc(lua_State* L)
  */
 int LuaSyncedRead::ValidFeatureID(lua_State* L)
 {
-	lua_pushboolean(L, lua_isnumber(L, 1) && ParseFeature(L, __func__, 1) != nullptr);
+	lua_pushboolean(L, lua_isnumber(L, 1) && ParseFeatureView(L, __func__, 1).Valid());
 	return 1;
 }
 
@@ -6952,6 +6999,8 @@ int LuaSyncedRead::GetAllFeatures(lua_State* L)
 				lua_rawseti(L, -2, ++count);
 			}
 		}
+
+		PushDeadFeatureGhosts(L, count, [](const FeatureGhostSnapshot&) { return true; });
 	}
 	return 1;
 }
@@ -6965,11 +7014,11 @@ int LuaSyncedRead::GetAllFeatures(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureDefID(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (!feature.Valid())
 		return 0;
 
-	lua_pushnumber(L, feature->def->id);
+	lua_pushnumber(L, (feature.snap != nullptr)? feature.snap->def->id: feature.live->def->id);
 	return 1;
 }
 
@@ -6982,14 +7031,17 @@ int LuaSyncedRead::GetFeatureDefID(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureTeam(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (!feature.Valid())
 		return 0;
 
-	if (feature->allyteam < 0) {
+	const int allyTeam = (feature.snap != nullptr)? feature.snap->allyteam: feature.live->allyteam;
+	const int team     = (feature.snap != nullptr)? feature.snap->team    : feature.live->team;
+
+	if (allyTeam < 0) {
 		lua_pushnumber(L, -1);
 	} else {
-		lua_pushnumber(L, feature->team);
+		lua_pushnumber(L, team);
 	}
 	return 1;
 }
@@ -7003,11 +7055,11 @@ int LuaSyncedRead::GetFeatureTeam(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureAllyTeam(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (!feature.Valid())
 		return 0;
 
-	lua_pushnumber(L, feature->allyteam);
+	lua_pushnumber(L, (feature.snap != nullptr)? feature.snap->allyteam: feature.live->allyteam);
 	return 1;
 }
 
@@ -7022,13 +7074,20 @@ int LuaSyncedRead::GetFeatureAllyTeam(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureHealth(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (!feature.Valid())
 		return 0;
 
-	lua_pushnumber(L, feature->health);
-	lua_pushnumber(L, feature->def->health);
-	lua_pushnumber(L, feature->resurrectProgress);
+	if (const FeatureGhostSnapshot* s = feature.snap; s != nullptr) {
+		lua_pushnumber(L, s->health);
+		lua_pushnumber(L, s->def->health);
+		lua_pushnumber(L, s->resurrectProgress);
+		return 3;
+	}
+
+	lua_pushnumber(L, feature.live->health);
+	lua_pushnumber(L, feature.live->def->health);
+	lua_pushnumber(L, feature.live->resurrectProgress);
 	return 3;
 }
 
@@ -7040,11 +7099,11 @@ int LuaSyncedRead::GetFeatureHealth(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureReclaimable(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (!feature.Valid())
 		return 0;
 
-	lua_pushboolean(L, feature->isReclaimable);
+	lua_pushboolean(L, (feature.snap != nullptr)? feature.snap->isReclaimable: feature.live->isReclaimable);
 	return 1;
 }
 
@@ -7057,11 +7116,11 @@ int LuaSyncedRead::GetFeatureReclaimable(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureHeight(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (!feature.Valid())
 		return 0;
 
-	lua_pushnumber(L, feature->height);
+	lua_pushnumber(L, (feature.snap != nullptr)? feature.snap->height: feature.live->height);
 	return 1;
 }
 
@@ -7074,11 +7133,11 @@ int LuaSyncedRead::GetFeatureHeight(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureRadius(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (!feature.Valid())
 		return 0;
 
-	lua_pushnumber(L, feature->radius);
+	lua_pushnumber(L, (feature.snap != nullptr)? feature.snap->radius: feature.live->radius);
 	return 1;
 }
 
@@ -7090,7 +7149,12 @@ int LuaSyncedRead::GetFeatureRadius(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureMass(lua_State* L)
 {
-	return (GetSolidObjectMass(L, ParseFeature(L, __func__, 1)));
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (feature.snap == nullptr)
+		return (GetSolidObjectMass(L, feature.live));
+
+	lua_pushnumber(L, feature.snap->mass);
+	return 1;
 }
 
 /***
@@ -7103,7 +7167,32 @@ int LuaSyncedRead::GetFeatureMass(lua_State* L)
  */
 int LuaSyncedRead::GetFeaturePosition(lua_State* L)
 {
-	return (GetSolidObjectPosition(L, ParseFeature(L, __func__, 1), true));
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+
+	// a feature that is still alive is shown, and so reported, at its live position
+	if (!feature.IsDeadGhost())
+		return (GetSolidObjectPosition(L, feature.live, true));
+
+	const FeatureGhostSnapshot* s = feature.snap;
+	const bool returnMidPos = luaL_optboolean(L, 2, false);
+	const bool returnAimPos = luaL_optboolean(L, 3, false);
+
+	lua_pushnumber(L, s->pos.x);
+	lua_pushnumber(L, s->pos.y);
+	lua_pushnumber(L, s->pos.z);
+
+	if (returnMidPos) {
+		lua_pushnumber(L, s->midPos.x);
+		lua_pushnumber(L, s->midPos.y);
+		lua_pushnumber(L, s->midPos.z);
+	}
+	if (returnAimPos) {
+		lua_pushnumber(L, s->aimPos.x);
+		lua_pushnumber(L, s->aimPos.y);
+		lua_pushnumber(L, s->aimPos.z);
+	}
+
+	return (3 + 3 * returnMidPos + 3 * returnAimPos);
 }
 
 
@@ -7117,16 +7206,16 @@ int LuaSyncedRead::GetFeaturePosition(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureSeparation(lua_State* L)
 {
-	const CFeature* feature1 = ParseFeature(L, __func__, 1);
-	if (feature1 == nullptr || !LuaUtils::IsFeatureVisible(L, feature1))
+	const LuaUtils::FeatureView feature1 = ParseFeatureView(L, __func__, 1);
+	if (!feature1.Valid())
 		return 0;
 
-	const CFeature* feature2 = ParseFeature(L, __func__, 2);
-	if (feature2 == nullptr || !LuaUtils::IsFeatureVisible(L, feature2))
+	const LuaUtils::FeatureView feature2 = ParseFeatureView(L, __func__, 2);
+	if (!feature2.Valid())
 		return 0;
 
-	float3 pos1 = feature1->pos;
-	float3 pos2 = feature2->pos;
+	float3 pos1 = (feature1.live != nullptr)? feature1.live->pos: feature1.snap->pos;
+	float3 pos2 = (feature2.live != nullptr)? feature2.live->pos: feature2.snap->pos;
 
 	float dist;
 	if (lua_isboolean(L, 3) && lua_toboolean(L, 3)) {
@@ -7150,11 +7239,16 @@ int LuaSyncedRead::GetFeatureSeparation(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureRotation(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
-		return 0;
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (!feature.IsDeadGhost())
+		return GetSolidObjectRotation(L, feature.live);
 
-	return GetSolidObjectRotation(L, feature);
+	const float3 angles = feature.snap->transform.GetEulerAnglesLftHand();
+
+	lua_pushnumber(L, angles[CMatrix44f::ANGLE_P]);
+	lua_pushnumber(L, angles[CMatrix44f::ANGLE_Y]);
+	lua_pushnumber(L, angles[CMatrix44f::ANGLE_R]);
+	return 3;
 }
 
 /***
@@ -7173,12 +7267,12 @@ int LuaSyncedRead::GetFeatureRotation(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureDirection(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
 
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	if (!feature.Valid())
 		return 0;
 
-	const CMatrix44f& mat = feature->GetTransformMatrixRef(true);
+	const CMatrix44f& mat = feature.IsDeadGhost()? feature.snap->transform: feature.live->GetTransformMatrixRef(true);
 	const float3& xdir = mat.GetX();
 	const float3& ydir = mat.GetY();
 	const float3& zdir = mat.GetZ();
@@ -7210,7 +7304,15 @@ int LuaSyncedRead::GetFeatureDirection(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureVelocity(lua_State* L)
 {
-	return (GetWorldObjectVelocity(L, ParseFeature(L, __func__, 1)));
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (!feature.IsDeadGhost())
+		return (GetWorldObjectVelocity(L, feature.live));
+
+	// a dead ghost does not move
+	for (int i = 0; i < 4; i++) {
+		lua_pushnumber(L, 0.0f);
+	}
+	return 4;
 }
 
 
@@ -7222,11 +7324,11 @@ int LuaSyncedRead::GetFeatureVelocity(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureHeading(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (!feature.Valid())
 		return 0;
 
-	lua_pushnumber(L, feature->heading);
+	lua_pushnumber(L, feature.IsDeadGhost()? static_cast<short>(feature.snap->heading): static_cast<short>(feature.live->heading));
 	return 1;
 }
 
@@ -7244,16 +7346,26 @@ int LuaSyncedRead::GetFeatureHeading(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureResources(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
+	if (!feature.Valid())
 		return 0;
 
-	lua_pushnumber(L,  feature->resources.metal);
-	lua_pushnumber(L,  feature->defResources.metal);
-	lua_pushnumber(L,  feature->resources.energy);
-	lua_pushnumber(L,  feature->defResources.energy);
-	lua_pushnumber(L,  feature->reclaimLeft);
-	lua_pushnumber(L,  feature->reclaimTime);
+	if (const FeatureGhostSnapshot* s = feature.snap; s != nullptr) {
+		lua_pushnumber(L,  s->resources.metal);
+		lua_pushnumber(L,  s->defResources.metal);
+		lua_pushnumber(L,  s->resources.energy);
+		lua_pushnumber(L,  s->defResources.energy);
+		lua_pushnumber(L,  s->reclaimLeft);
+		lua_pushnumber(L,  s->reclaimTime);
+		return 6;
+	}
+
+	lua_pushnumber(L,  feature.live->resources.metal);
+	lua_pushnumber(L,  feature.live->defResources.metal);
+	lua_pushnumber(L,  feature.live->resources.energy);
+	lua_pushnumber(L,  feature.live->defResources.energy);
+	lua_pushnumber(L,  feature.live->reclaimLeft);
+	lua_pushnumber(L,  feature.live->reclaimTime);
 	return 6;
 }
 
@@ -7284,12 +7396,12 @@ int LuaSyncedRead::GetFeatureBlocking(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureNoSelect(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
 
-	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+	if (!feature.Valid())
 		return 0;
 
-	lua_pushboolean(L, feature->noSelect);
+	lua_pushboolean(L, (feature.snap != nullptr)? feature.snap->noSelect: feature.live->noSelect);
 	return 1;
 }
 
@@ -7304,18 +7416,20 @@ int LuaSyncedRead::GetFeatureNoSelect(lua_State* L)
  */
 int LuaSyncedRead::GetFeatureResurrect(lua_State* L)
 {
-	const CFeature* feature = ParseFeature(L, __func__, 1);
+	const LuaUtils::FeatureView feature = ParseFeatureView(L, __func__, 1);
 
-	if (feature == nullptr)
+	if (!feature.Valid())
 		return 0;
 
-	if (feature->udef == nullptr) {
+	const UnitDef* udef = (feature.snap != nullptr)? feature.snap->udef: feature.live->udef;
+
+	if (udef == nullptr) {
 		lua_pushliteral(L, "");
 	} else {
-		lua_pushsstring(L, feature->udef->name);
+		lua_pushsstring(L, udef->name);
 	}
 
-	lua_pushnumber(L, feature->buildFacing);
+	lua_pushnumber(L, (feature.snap != nullptr)? static_cast<int>(feature.snap->buildFacing): static_cast<int>(feature.live->buildFacing));
 	return 2;
 }
 

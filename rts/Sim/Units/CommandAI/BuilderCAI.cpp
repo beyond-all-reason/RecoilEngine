@@ -11,6 +11,7 @@
 #include "Map/MapDamage.h"
 #include "Sim/Features/Feature.h"
 #include "Sim/Features/FeatureDef.h"
+#include "Sim/Features/FeatureGhosts.h"
 #include "Sim/Features/FeatureHandler.h"
 #include "Sim/Misc/GlobalSynced.h"
 #include "Sim/Misc/GroundBlockingObjectMap.h"
@@ -1059,7 +1060,18 @@ void CBuilderCAI::ExecuteReclaim(Command& c)
 		}
 
 		if (uid >= unitHandler.MaxUnits()) { // reclaim feature
-			CFeature* feature = featureHandler.GetFeature(uid - unitHandler.MaxUnits());
+			const int featureID = uid - unitHandler.MaxUnits();
+			CFeature* feature = featureHandler.GetFeature(featureID);
+
+			// featureGhosts: walk to a dead ghost until its spot is seen
+			if (const FeatureGhostRecord* ghost = GetFeatureGhost(featureID, feature); ghost != nullptr) {
+				if (!MoveToFeatureGhost(ghost->snap))
+					StopMoveAndFinishCommand();
+
+				CBuilderCaches::RemoveUnitFromFeatureReclaimers(owner);
+				CBuilderCaches::RemoveUnitFromReclaimers(owner);
+				return;
+			}
 
 			if (feature != nullptr) {
 				bool featureBeingResurrected = CBuilderCaches::IsFeatureBeingResurrected(feature->id, owner);
@@ -1148,6 +1160,37 @@ void CBuilderCAI::ExecuteReclaim(Command& c)
 }
 
 
+const FeatureGhostRecord* CBuilderCAI::GetFeatureGhost(int featureID, CFeature*& feature) const
+{
+	const CFeatureGhosts& ghosts = featureHandler.GetGhosts();
+
+	if (!ghosts.HasRecords(featureID))
+		return nullptr;
+
+	const FeatureGhostRecord* r = ghosts.GetRecord(featureID, owner->allyteam);
+
+	if (r == nullptr)
+		return nullptr;
+
+	if (r->IsUnseen()) {
+		feature = nullptr;
+		return nullptr;
+	}
+
+	return (r->IsDeadGhost()? r: nullptr);
+}
+
+bool CBuilderCAI::MoveToFeatureGhost(const FeatureGhostSnapshot& ghost)
+{
+	// the ghost is dropped (and the order ends) once its spot is in LOS;
+	// in build range but still not seen means there is nothing to do
+	if (MoveInBuildRange(ghost.pos, ghost.radius, true))
+		return false;
+
+	return (owner->moveType->progressState != AMoveType::Failed);
+}
+
+
 bool CBuilderCAI::ResurrectObject(CFeature *feature) {
 	RECOIL_DETAILED_TRACY_ZONE;
 	if (MoveInBuildRange(feature, true)) {
@@ -1170,7 +1213,18 @@ void CBuilderCAI::ExecuteResurrect(Command& c)
 		const unsigned int id = (unsigned int) c.GetParam(0);
 
 		if (id >= unitHandler.MaxUnits()) { // resurrect feature
-			CFeature* feature = featureHandler.GetFeature(id - unitHandler.MaxUnits());
+			const int featureID = id - unitHandler.MaxUnits();
+			CFeature* feature = featureHandler.GetFeature(featureID);
+
+			// featureGhosts: walk to a dead ghost until its spot is seen
+			if (const FeatureGhostRecord* ghost = GetFeatureGhost(featureID, feature); ghost != nullptr) {
+				if (ghost->snap.udef == nullptr || !MoveToFeatureGhost(ghost->snap)) {
+					CBuilderCaches::RemoveUnitFromResurrecters(owner);
+					StopMoveAndFinishCommand();
+				}
+
+				return;
+			}
 
 			if (feature && feature->udef != nullptr) {
 				if ((c.IsInternalOrder() && !(c.GetOpts() & CONTROL_KEY) && CBuilderCaches::IsFeatureBeingReclaimed(feature->id, owner)) ||
@@ -1417,6 +1471,19 @@ int CBuilderCAI::GetDefaultCmd(const CUnit* pointed, const CFeature* feature)
 	return CMD_MOVE;
 }
 
+int CBuilderCAI::GetDefaultCmdFeatureGhost(const FeatureGhostSnapshot& ghost)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	// same choice as for a live feature
+	if (owner->unitDef->canResurrect && ghost.udef != nullptr)
+		return CMD_RESURRECT;
+
+	if (owner->unitDef->canReclaim && ghost.isReclaimable)
+		return CMD_RECLAIM;
+
+	return CMD_MOVE;
+}
+
 
 bool CBuilderCAI::ReclaimObject(CSolidObject* object) {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -1526,6 +1593,46 @@ int CBuilderCAI::FindReclaimTarget(const float3& pos, float radius, unsigned cha
 
 		if (best != nullptr)
 			rid = unitHandler.MaxUnits() + best->id;
+
+		// featureGhosts: dead ghosts are part of what the allyteam knows; the
+		// builder walks there and drops the order once the spot is seen
+		const CFeatureGhosts& ghosts = featureHandler.GetGhosts();
+
+		if (ghosts.GetNumDeadGhosts(owner->allyteam) > 0 && owner->unitDef->canmove) {
+			for (const FeatureGhostRecord& r: ghosts.GetRecords()) {
+				if (r.allyTeam != owner->allyteam || !r.IsDeadGhost())
+					continue;
+
+				const FeatureGhostSnapshot& s = r.snap;
+
+				if (pos.SqDistance2D(s.pos) > Square(radius))
+					continue;
+				// in range but still not seen: a single order on it would end at once
+				if (IsInBuildRange(s.pos, s.radius))
+					continue;
+				if (!s.isReclaimable)
+					continue;
+				if (!recSpecial && !s.def->autoreclaim)
+					continue;
+				if (recNonRez && s.udef != nullptr)
+					continue;
+				if (recSpecial && metal && s.defResources.metal <= 0.0)
+					continue;
+
+				const float dist = f3SqDist(s.pos, owner->pos);
+
+				if ((dist < bestDist || (recSpecial && !metal && s.defResources.metal > 0.0)) &&
+					(noResCheck ||
+					((s.defResources.metal  > 0.0f) && (team->res.metal  < team->resStorage.metal)) ||
+					((s.defResources.energy > 0.0f) && (team->res.energy < team->resStorage.energy)))
+				) {
+					metal |= (recSpecial && !metal && s.defResources.metal > 0.0f);
+
+					bestDist = dist;
+					rid = unitHandler.MaxUnits() + r.featureID;
+				}
+			}
+		}
 	}
 
 	return rid;
@@ -1593,8 +1700,39 @@ bool CBuilderCAI::FindResurrectableFeatureAndResurrect(
 		}
 	}
 
-	if (best != nullptr) {
-		Command c(CMD_RESURRECT, options | INTERNAL_ORDER, unitHandler.MaxUnits() + best->id, pos);
+	int bestID = (best != nullptr)? best->id: -1;
+
+	// featureGhosts: dead ghosts are part of what the allyteam knows
+	const CFeatureGhosts& ghosts = featureHandler.GetGhosts();
+
+	if (ghosts.GetNumDeadGhosts(owner->allyteam) > 0 && !owner->immobile) {
+		for (const FeatureGhostRecord& r: ghosts.GetRecords()) {
+			if (r.allyTeam != owner->allyteam || !r.IsDeadGhost())
+				continue;
+
+			const FeatureGhostSnapshot& s = r.snap;
+
+			if (s.udef == nullptr)
+				continue;
+			if (pos.SqDistance2D(s.pos) > Square(radius))
+				continue;
+			// in range but still not seen: a single order on it would end at once
+			if (IsInBuildRange(s.pos, s.radius))
+				continue;
+			if (freshOnly && s.reclaimLeft < 1.0f)
+				continue;
+
+			const float dist = f3SqDist(s.pos, owner->pos);
+
+			if (dist < bestDist) {
+				bestDist = dist;
+				bestID = r.featureID;
+			}
+		}
+	}
+
+	if (bestID >= 0) {
+		Command c(CMD_RESURRECT, options | INTERNAL_ORDER, unitHandler.MaxUnits() + bestID, pos);
 		c.PushParam(radius);
 		commandQue.push_front(c);
 		return true;

@@ -72,7 +72,8 @@ namespace TraceRay {
 		const CFeature*& hitFeature,
 		bool useRadar,
 		bool groundOnly = false,
-		bool ignoreWater = true
+		bool ignoreWater = true,
+		int* hitFeatureGhostID = nullptr
 	);
 
 	/**

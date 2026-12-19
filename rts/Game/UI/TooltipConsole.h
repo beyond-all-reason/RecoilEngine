@@ -41,6 +41,7 @@ class CTooltipConsole : public CInputReceiver {
 		// helpers
 		static std::string MakeUnitString(const CUnit* unit);
 		static std::string MakeFeatureString(const CFeature* feature);
+		static std::string MakeFeatureGhostString(int featureID);
 		static std::string MakeGroundString(const float3& pos);
 		static std::string MakeUnitStatsString(const SUnitStats& stats);
 

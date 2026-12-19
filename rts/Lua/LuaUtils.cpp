@@ -14,6 +14,8 @@
 #include "Sim/Projectiles/Projectile.h"
 #include "Sim/Features/Feature.h"
 #include "Sim/Features/FeatureDef.h"
+#include "Sim/Features/FeatureGhosts.h"
+#include "Sim/Features/FeatureHandler.h"
 #include "Sim/Objects/SolidObjectDef.h"
 #include "Sim/Units/Unit.h"
 #include "Sim/Units/UnitDef.h"
@@ -1923,6 +1925,44 @@ bool LuaUtils::IsFeatureVisible(lua_State* L, const CFeature* feature)
 		return false;
 
 	return feature->IsInLosForAllyTeam(CLuaHandle::GetHandleReadAllyTeam(L));
+}
+
+LuaUtils::FeatureView LuaUtils::GetFeatureView(lua_State* L, int featureID)
+{
+	FeatureView view;
+
+	// full read (gadgets, full-view spectators) always gets the live feature
+	if (CLuaHandle::GetHandleFullRead(L)) {
+		view.live = featureHandler.GetFeature(featureID);
+		return view;
+	}
+
+	const int readAllyTeam = CLuaHandle::GetHandleReadAllyTeam(L);
+
+	if (readAllyTeam < 0)
+		return view;
+
+	if (const CFeatureGhosts& ghosts = featureHandler.GetGhosts(); ghosts.HasRecords(featureID)) {
+		if (const FeatureGhostRecord* r = ghosts.GetRecord(featureID, readAllyTeam); r != nullptr) {
+			// never seen: hidden like an out-of-LOS wreck
+			if (r->IsUnseen())
+				return view;
+
+			view.snap = &r->snap;
+
+			if (!r->dead)
+				view.live = featureHandler.GetFeature(featureID);
+
+			return view;
+		}
+	}
+
+	const CFeature* feature = featureHandler.GetFeature(featureID);
+
+	if (feature != nullptr && feature->IsInLosForAllyTeam(readAllyTeam))
+		view.live = feature;
+
+	return view;
 }
 
 bool LuaUtils::IsProjectileVisible(lua_State* L, const CProjectile* pro)

@@ -126,6 +126,7 @@ void CModInfo::ResetState()
 	}
 	{
 		featureVisibility = FEATURELOS_ALL;
+		featureGhosts = false;
 	}
 	{
 		pathFinderSystem = HAPFS_TYPE;
@@ -368,6 +369,7 @@ void CModInfo::Init(const std::string& modFileName)
 		const LuaTable& featureLOS = root.SubTable("featureLOS");
 
 		featureVisibility = featureLOS.GetInt("featureVisibility", featureVisibility);
+		featureGhosts = featureLOS.GetBool("featureGhosts", featureGhosts);
 	}
 
 	{

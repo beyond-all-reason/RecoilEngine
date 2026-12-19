@@ -183,6 +183,7 @@ bool LuaUnsyncedRead::PushEntries(lua_State* L)
 
 	REGISTER_LUA_CFUNC(ClearUnitsPreviousDrawFlag);
 	REGISTER_LUA_CFUNC(ClearFeaturesPreviousDrawFlag);
+	REGISTER_LUA_CFUNC(GetRenderFeatureGhosts);
 
 	REGISTER_LUA_CFUNC(GetUnitsInScreenRectangle);
 	REGISTER_LUA_CFUNC(GetFeaturesInScreenRectangle);
@@ -391,6 +392,23 @@ static inline CFeature* ParseFeature(lua_State* L, const char* caller, int index
 		return feature;
 
 	return nullptr;
+}
+
+// featureGhosts: calls <func> for each dead feature ghost (featureID, snapshot) that <allyTeam> sees
+template<typename Func>
+static void ForEachDeadFeatureGhost(int allyTeam, Func&& func)
+{
+	const CFeatureGhosts& ghosts = featureHandler.GetGhosts();
+
+	if (allyTeam < 0 || gu->spectatingFullView || ghosts.GetNumDeadGhosts(allyTeam) == 0)
+		return;
+
+	for (const FeatureGhostRecord& r: ghosts.GetRecords()) {
+		if (r.allyTeam != allyTeam || !r.IsDeadGhost())
+			continue;
+
+		func(r.featureID, r.snap);
+	}
 }
 
 
@@ -2310,6 +2328,15 @@ int LuaUnsyncedRead::GetVisibleFeatures(lua_State* L)
 		}
 	}
 
+	ForEachDeadFeatureGhost(allyTeamID, [&](int featureID, const FeatureGhostSnapshot& s) {
+		if (noGeos && s.def->geoThermal)
+			return;
+		if (!camera->InView(s.midPos, testRadius + (s.radius * radiusMult)))
+			return;
+
+		lua_pushnumber(L, featureID);
+		lua_rawseti(L, -2, ++count);
+	});
 
 	return 1;
 }
@@ -2589,6 +2616,67 @@ int LuaUnsyncedRead::ClearFeaturesPreviousDrawFlag(lua_State* L)
 	return 0;
 }
 
+/***
+ * Gets the dead feature ghosts the engine draws for the local player.
+ *
+ * With the `featureLOS.featureGhosts` modrule, a map feature destroyed out
+ * of the local allyteam's sight stays drawn where it was last seen until
+ * that spot is seen again. Its feature ID stays reserved until then, and the
+ * existing feature calls `VBO:InstanceDataFromFeatureIDs`,
+ * `VAO:AddFeaturesToSubmission`, `Spring.SetFeatureEngineDrawMask`,
+ * `Spring.SetFeatureNoDraw`, `Spring.SetFeatureFade` and
+ * `Spring.SetFeaturePaletteIndex` accept these IDs. Empty with full view,
+ * or when the modrule is off.
+ *
+ * @function Spring.GetRenderFeatureGhosts
+ * @param onlyChanged boolean? (Default: `false`) Only ghosts whose draw flags changed in the last draw update, and ghosts removed by it (with draw flag 0).
+ * @return FeatureID[] featureIDs
+ * @return DrawFlag[] drawFlags
+ * @return integer[] featureDefIDs
+ */
+int LuaUnsyncedRead::GetRenderFeatureGhosts(lua_State* L)
+{
+	const bool onlyChanged = luaL_optboolean(L, 1, false);
+
+	const auto& ghosts = CFeatureDrawer::GetGhosts();
+	const auto& removed = CFeatureDrawer::GetRemovedGhosts();
+
+	static std::vector<const CFeatureGhostObject*> listed;
+	listed.clear();
+
+	for (const CFeatureGhostObject* g: ghosts) {
+		if (onlyChanged && g->previousDrawFlag == g->drawFlag)
+			continue;
+
+		listed.push_back(g);
+	}
+
+	const size_t numRemoved = onlyChanged? removed.size(): 0;
+	const size_t numListed = listed.size() + numRemoved;
+
+	lua_createtable(L, numListed, 0);
+	lua_createtable(L, numListed, 0);
+	lua_createtable(L, numListed, 0);
+
+	int count = 0;
+
+	for (size_t i = 0; i < numRemoved; i++) {
+		count++;
+		lua_pushnumber(L, removed[i].first ); lua_rawseti(L, -4, count);
+		lua_pushnumber(L, 0                ); lua_rawseti(L, -3, count);
+		lua_pushnumber(L, removed[i].second); lua_rawseti(L, -2, count);
+	}
+
+	for (const CFeatureGhostObject* g: listed) {
+		count++;
+		lua_pushnumber(L, g->id      ); lua_rawseti(L, -4, count);
+		lua_pushnumber(L, g->drawFlag); lua_rawseti(L, -3, count);
+		lua_pushnumber(L, g->def->id ); lua_rawseti(L, -2, count);
+	}
+
+	return 3;
+}
+
 /*** Get units inside a rectangle area on the map
  *
  * @function Spring.GetUnitsInScreenRectangle
@@ -2722,6 +2810,18 @@ int LuaUnsyncedRead::GetFeaturesInScreenRectangle(lua_State* L)
 			lua_pushnumber(L, feature->id);
 			lua_rawseti(L, -2, ++count);
 		}
+	}
+
+	if (!CLuaHandle::GetHandleFullRead(L)) {
+		ForEachDeadFeatureGhost(CLuaHandle::GetHandleReadAllyTeam(L), [&](int featureID, const FeatureGhostSnapshot& s) {
+			const float3 vpPos = camera->CalcViewPortCoordinates(s.pos);
+
+			if (vpPos.x > r || vpPos.x < l || vpPos.y > b || vpPos.y < t || vpPos.z > 1.0f || vpPos.z < 0.0f)
+				return;
+
+			lua_pushnumber(L, featureID);
+			lua_rawseti(L, -2, ++count);
+		});
 	}
 
 	return 1;
@@ -3435,6 +3535,7 @@ int LuaUnsyncedRead::TraceScreenRay(lua_State* L)
 
 	const CUnit* unit = nullptr;
 	const CFeature* feature = nullptr;
+	int featureGhostID = -1;
 
 	const float rawRange = camera->GetFarPlaneDist() * 1.4f;
 	const float badRange = rawRange - 300.0f;
@@ -3442,14 +3543,14 @@ int LuaUnsyncedRead::TraceScreenRay(lua_State* L)
 	const float3 camPos = camera->GetPos();
 	const float3 pxlDir = camera->CalcPixelDir(wx, wy);
 
-	// trace for player's allyteam
-	const float traceDist = TraceRay::GuiTraceRay(camPos, pxlDir, rawRange, nullptr, unit, feature, true, onlyCoords, ignoreWater);
+	// trace for player's allyteam (including its dead feature ghosts)
+	const float traceDist = TraceRay::GuiTraceRay(camPos, pxlDir, rawRange, nullptr, unit, feature, true, onlyCoords, ignoreWater, &featureGhostID);
 	const float planeDist = CGround::LinePlaneCol(camPos, pxlDir, rawRange, luaL_optnumber(L, newArgIdx, 0.0f));
 
 	const float3 tracePos = camPos + (pxlDir * traceDist);
 	const float3 planePos = camPos + (pxlDir * planeDist); // backup (for includeSky and onlyCoords)
 
-	if ((traceDist < 0.0f || traceDist > badRange) && unit == nullptr && feature == nullptr) {
+	if ((traceDist < 0.0f || traceDist > badRange) && unit == nullptr && feature == nullptr && featureGhostID < 0) {
 		// ray went into the void (or started too far above terrain)
 		if (!includeSky)
 			return 0;
@@ -3466,6 +3567,12 @@ int LuaUnsyncedRead::TraceScreenRay(lua_State* L)
 			if (feature != nullptr) {
 				lua_pushliteral(L, "feature");
 				lua_pushnumber(L, feature->id);
+				return 2;
+			}
+
+			if (featureGhostID >= 0) {
+				lua_pushliteral(L, "feature");
+				lua_pushnumber(L, featureGhostID);
 				return 2;
 			}
 		}
