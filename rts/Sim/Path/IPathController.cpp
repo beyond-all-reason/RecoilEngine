@@ -1,6 +1,7 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 #include "IPathController.h"
 #include "Sim/Units/Unit.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 
 float GMTDefaultPathController::GetDeltaSpeed(
@@ -54,9 +55,9 @@ short GMTDefaultPathController::GetDeltaHeading(
 	short deltaHeading = newHeading - oldHeading;
 
 	if (deltaHeading > 0) {
-		deltaHeading = std::min(deltaHeading, short( maxTurnRate));
+		deltaHeading = std::min(deltaHeading, static_cast<short>(spring::SyncedFloatToInt(maxTurnRate)));
 	} else {
-		deltaHeading = std::max(deltaHeading, short(-maxTurnRate));
+		deltaHeading = std::max(deltaHeading, static_cast<short>(spring::SyncedFloatToInt(-maxTurnRate)));
 	}
 
 	// no orientation changes if not on ground

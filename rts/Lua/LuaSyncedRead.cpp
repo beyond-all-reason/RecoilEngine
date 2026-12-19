@@ -1429,7 +1429,8 @@ int LuaSyncedRead::GetVectorFromHeading(lua_State* L)
  */
 int LuaSyncedRead::GetFacingFromHeading(lua_State* L)
 {
-	lua_pushnumber(L, ::GetFacingFromHeading(luaL_checknumber(L, 1)));
+	const short heading = static_cast<short>(spring::SyncedFloatToInt(luaL_checknumber(L, 1)));
+	lua_pushnumber(L, ::GetFacingFromHeading(heading));
 	return 1;
 }
 
