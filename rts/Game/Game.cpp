@@ -1847,6 +1847,8 @@ void CGame::SimFrame() {
 		}
 		envResHandler.Update();
 		losHandler->Update();
+		// feature ghosts (synced) are dropped once their allyteam sees them again
+		featureHandler.GetGhosts().Update();
 		// dead ghosts have to be updated in sim, after los,
 		// to make sure they represent the current knowledge correctly.
 		// should probably be split from drawer

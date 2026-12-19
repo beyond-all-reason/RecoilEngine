@@ -201,6 +201,9 @@ public:
 	/// feature visibility style: 0 - no LOS for features, 1 - gaia features visible
 	/// 2 - gaia/allied features visible, 3 - all features visible
 	int featureVisibility;
+	/// with featureVisibility 1 or 2: each allyteam sees Gaia features as it last saw them
+	/// (resources, health, existence) until it has LOS on them again
+	bool featureGhosts;
 
 	// PFS
 	/// which pathfinder system (NOP, DEFAULT/legacy, or QT) the mod will use
