@@ -4,6 +4,7 @@
 
 #include "GroundMoveType.h"
 #include <cstdint>
+#include <limits>
 #include "MoveDefHandler.h"
 #include "Components/MoveTypesComponents.h"
 #include "ExternalAI/EngineOutHandler.h"
@@ -3341,11 +3342,12 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
 	const float3 prevPos = unit->pos;
 	const float3 newPos = unit->pos + moveDir;
 	resultantMove = moveDir;
-	constexpr float maxSafePosition = 0x1p24f * SQUARE_SIZE;
+	// Keep square coordinates below the range where float loses integer precision.
+	constexpr float maxSafePosition = (1u << std::numeric_limits<float>::digits) * SQUARE_SIZE;
 	if (!(prevPos.x > -maxSafePosition && prevPos.x < maxSafePosition &&
 	      prevPos.z > -maxSafePosition && prevPos.z < maxSafePosition &&
-	      newPos.x > -maxSafePosition && newPos.x < maxSafePosition &&
-	      newPos.z > -maxSafePosition && newPos.z < maxSafePosition)) {
+	       newPos.x > -maxSafePosition && newPos.x < maxSafePosition &&
+	       newPos.z > -maxSafePosition && newPos.z < maxSafePosition)) {
 		resultantMove = ZeroVector;
 		return;
 	}

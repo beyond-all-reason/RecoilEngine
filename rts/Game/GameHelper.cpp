@@ -1097,7 +1097,10 @@ float3 CGameHelper::ClosestBuildPos(
 	RECOIL_DETAILED_TRACY_ZONE;
 	if (unitDef == nullptr)
 		return -RgtVector;
-	if (!worldPos.IsInBounds())
+	// Allow positions just outside the map so the search can reach its edge.
+	constexpr float maxSafeBuildPosition = 1e6f;
+	if (!(worldPos.x > -maxSafeBuildPosition && worldPos.x < maxSafeBuildPosition &&
+	      worldPos.z > -maxSafeBuildPosition && worldPos.z < maxSafeBuildPosition))
 		return -RgtVector;
 
 	CFeature* feature = nullptr;

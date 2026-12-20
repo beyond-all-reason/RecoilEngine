@@ -120,7 +120,7 @@ void CTorpedoProjectile::Update()
 			SetVelocityAndSpeed(speed + (UpVector * mygravity));
 		}
 	} else {
-	DecrementTimeToLive();
+		DecrementTimeToLive();
 		if (ttl > 0) {
 			if (!luaMoveCtrl) {
 				speed.w += (std::max(0.2f, tracking) * (speed.w < maxSpeed));

@@ -7,8 +7,7 @@
 #include "Sim/Projectiles/ProjectileParams.h" // easier to include this here
 #include "Sim/Weapons/WeaponDef.h"
 #include "WeaponProjectileTypes.h"
-
-#include <limits>
+#include "System/SafeUtil.h"
 
 struct ProjectileParams;
 class CVertexArray;
@@ -81,8 +80,7 @@ protected:
 	CWeaponProjectile() { }
 	// An expired projectile must not wrap into a positive lifetime.
 	void DecrementTimeToLive() {
-		if (ttl != std::numeric_limits<int>::min())
-			--ttl;
+		ttl = spring::SaturatingAdd(ttl, -1);
 	}
 	void UpdateInterception();
 	virtual void UpdateGroundBounce();
