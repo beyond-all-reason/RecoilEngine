@@ -1279,7 +1279,7 @@ int CLuaUnitScript::GetUnitValue(lua_State* L, CUnitScript* script, int arg)
 			p[a] = PACKXZ(x, z);
 		}
 		else {
-			p[a] = (int)luaL_optnumber(L, arg, 0);
+			p[a] = spring::SyncedFloatToInt(luaL_optnumber(L, arg, 0));
 		}
 	}
 

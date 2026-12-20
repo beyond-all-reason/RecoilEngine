@@ -240,7 +240,7 @@ void CCobInstance::Killed()
 	std::array<int, 1 + MAX_COB_ARGS> callinArgs;
 
 	callinArgs[0] = 2;
-	callinArgs[1] = int(unit->recentDamage / unit->maxHealth * 100);
+	callinArgs[1] = spring::SyncedFloatToInt(unit->recentDamage / unit->maxHealth * 100);
 	callinArgs[2] = 0;
 
 	Call(COBFN_Killed, callinArgs, CBKilled, 0, nullptr);
@@ -250,7 +250,7 @@ void CCobInstance::Killed()
 void CCobInstance::WindChanged(float heading, float speed)
 {
 	ZoneScoped;
-	Call(COBFN_SetSpeed, int(speed * 3000.0f));
+	Call(COBFN_SetSpeed, spring::SyncedFloatToInt(speed * 3000.0f));
 	Call(COBFN_SetDirection, RadAngleToCobShort(heading));
 }
 
@@ -258,7 +258,7 @@ void CCobInstance::WindChanged(float heading, float speed)
 void CCobInstance::ExtractionRateChanged(float speed)
 {
 	ZoneScoped;
-	Call(COBFN_SetSpeed, int(speed * 500.0f));
+	Call(COBFN_SetSpeed, spring::SyncedFloatToInt(speed * 500.0f));
 
 	if (!unit->activated)
 		return;
@@ -304,7 +304,7 @@ void CCobInstance::HitByWeapon(const float3& hitDir, int weaponDefId, float& ino
 
 		callinArgs[0] = 4;
 		callinArgs[3] = ((wd != nullptr)? wd->id : -1);
-		callinArgs[4] = int(100 * inoutDamage);
+		callinArgs[4] = spring::SyncedFloatToInt(100 * inoutDamage);
 		// weaponHitMod, not an actual arg
 		callinArgs[MAX_COB_ARGS] = 1;
 
@@ -356,7 +356,7 @@ void CCobInstance::BeginTransport(const CUnit* unit)
 {
 	ZoneScoped;
 	// COB uses model height to identify units
-	Call(COBFN_BeginTransport, int(unit->model->height * 65536));
+	Call(COBFN_BeginTransport, spring::SyncedFloatToInt(unit->model->height * 65536));
 }
 
 
@@ -367,7 +367,7 @@ int CCobInstance::QueryTransport(const CUnit* unit)
 
 	callinArgs[0] = 2;
 	callinArgs[1] = 0;
-	callinArgs[2] = int(unit->model->height * 65536);
+	callinArgs[2] = spring::SyncedFloatToInt(unit->model->height * 65536);
 
 	Call(COBFN_QueryTransport, callinArgs);
 	return callinArgs[0];
