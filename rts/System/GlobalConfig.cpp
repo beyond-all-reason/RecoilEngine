@@ -39,6 +39,14 @@ CONFIG(int, LinkOutgoingBandwidth)
 	.defaultValue(64 * 1024)
 	.minimumValue(0);
 
+CONFIG(int, LinkOutgoingBacklogBandwidth)
+	.defaultValue(1024 * 1024)
+	.minimumValue(0)
+	.description("Upper limit in bytes per second, per connection, while data waits behind LinkOutgoingBandwidth, "
+	             "e.g. the game so far that the server sends to a client joining a running game. The connection "
+	             "then raises its rate step by step from LinkOutgoingBandwidth while the receiver reports no loss, "
+	             "and lowers it again on loss. Values not above LinkOutgoingBandwidth turn this off.");
+
 CONFIG(int, LinkIncomingSustainedBandwidth)
 	.defaultValue(2 * 1024)
 	.minimumValue(0);
@@ -103,6 +111,7 @@ void GlobalConfig::Init()
 void GlobalConfig::ReadLinkLimits()
 {
 	linkOutgoingBandwidth = configHandler->GetInt("LinkOutgoingBandwidth");
+	linkOutgoingBacklogBandwidth = configHandler->GetInt("LinkOutgoingBacklogBandwidth");
 	linkIncomingSustainedBandwidth = configHandler->GetInt("LinkIncomingSustainedBandwidth");
 	linkIncomingPeakBandwidth = configHandler->GetInt("LinkIncomingPeakBandwidth");
 	linkIncomingMaxPacketRate = configHandler->GetInt("LinkIncomingMaxPacketRate");
@@ -125,6 +134,7 @@ void GlobalConfig::InitConfigNotify()
 		"NetworkTimeout",
 		"ReconnectTimeout",
 		"LinkOutgoingBandwidth",
+		"LinkOutgoingBacklogBandwidth",
 		"LinkIncomingSustainedBandwidth",
 		"LinkIncomingPeakBandwidth",
 		"LinkIncomingMaxPacketRate",
@@ -153,6 +163,7 @@ void GlobalConfig::ConfigNotify(const std::string& key, const std::string& value
 		case hashString("NetworkTimeout"                ): { networkTimeout = configHandler->GetInt(key); } break;
 		case hashString("ReconnectTimeout"              ): { reconnectTimeout = configHandler->GetInt(key); } break;
 		case hashString("LinkOutgoingBandwidth"         ):
+		case hashString("LinkOutgoingBacklogBandwidth"  ):
 		case hashString("LinkIncomingSustainedBandwidth"):
 		case hashString("LinkIncomingPeakBandwidth"     ):
 		case hashString("LinkIncomingMaxPacketRate"     ):
