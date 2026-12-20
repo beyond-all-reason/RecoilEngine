@@ -8156,6 +8156,10 @@ int LuaSyncedRead::TestMoveOrder(lua_State* L)
 	const bool testTerrain = luaL_optboolean(L, 8, true);
 	const bool testObjects = luaL_optboolean(L, 9, true);
 	const bool centerOnly = luaL_optboolean(L, 10, false);
+	if (!pos.IsInBounds()) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
 
 	bool los = false;
 	bool ret = false;
@@ -8207,6 +8211,10 @@ int LuaSyncedRead::TestBuildOrder(lua_State* L)
 	bi.buildFacing = LuaUtils::ParseFacing(L, __func__, 5);
 	bi.def = unitDef;
 	bi.pos = {luaL_checkfloat(L, 2), luaL_checkfloat(L, 3), luaL_checkfloat(L, 4)};
+	if (!bi.pos.IsInBounds()) {
+		lua_pushnumber(L, CGameHelper::BUILDSQUARE_BLOCKED);
+		return 1;
+	}
 	bi.pos = CGameHelper::Pos2BuildPos(bi, CLuaHandle::GetHandleSynced(L));
 	CFeature* feature;
 
@@ -8346,7 +8354,8 @@ int LuaSyncedRead::ClosestBuildPos(lua_State* L)
 
 	const float searchRadius = luaL_checkfloat(L, 6);
 
-	const int minDistance = luaL_checkfloat(L, 7);
+	const int maxDistance = std::max(mapDims.mapx, mapDims.mapy);
+	const int minDistance = spring::ClampFloatToInt(luaL_checkfloat(L, 7), -maxDistance, maxDistance);
 	const int buildFacing = luaL_checkint(L, 8);
 
 	const float3 worldPos = {luaL_checkfloat(L, 3), luaL_checkfloat(L, 4), luaL_checkfloat(L, 5)};

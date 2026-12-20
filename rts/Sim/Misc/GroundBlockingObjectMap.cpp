@@ -168,6 +168,8 @@ CSolidObject* CGroundBlockingObjectMap::GroundBlocked(int x, int z) const {
 
 CSolidObject* CGroundBlockingObjectMap::GroundBlocked(const float3& pos) const {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (!pos.IsInBounds())
+		return nullptr;
 	const int xSqr = int(pos.x / SQUARE_SIZE);
 	const int zSqr = int(pos.z / SQUARE_SIZE);
 	return (GroundBlocked(xSqr, zSqr));

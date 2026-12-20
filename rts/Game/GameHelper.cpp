@@ -1097,6 +1097,8 @@ float3 CGameHelper::ClosestBuildPos(
 	RECOIL_DETAILED_TRACY_ZONE;
 	if (unitDef == nullptr)
 		return -RgtVector;
+	if (!worldPos.IsInBounds())
+		return -RgtVector;
 
 	CFeature* feature = nullptr;
 
