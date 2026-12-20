@@ -74,6 +74,7 @@
 #undef near
 
 #include "System/Misc/TracyDefs.h"
+#include "System/SafeUtil.h"
 
 GlobalUnitParams globalUnitParams;
 
@@ -732,7 +733,7 @@ void CUnit::FinishSelfD()
 void CUnit::StartSelfD(float seconds)
 {
 	assert(seconds >= 0.0f);
-	const int frames = static_cast<int>(math::ceil(seconds * GAME_SPEED));
+	const int frames = spring::SyncedFloatToInt(math::ceil(seconds * GAME_SPEED));
 
 	// 0 means inactive, which only frame 0 could produce
 	selfDTargetFrame = std::max(1, gs->frameNum + frames);

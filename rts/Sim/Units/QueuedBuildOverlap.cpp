@@ -9,6 +9,7 @@
 #include "Sim/Units/UnitDef.h"
 #include "System/Misc/TracyDefs.h"
 #include "System/SpringMath.h"
+#include "System/SafeUtil.h"
 
 namespace QueuedBuildOverlap {
 
@@ -61,12 +62,12 @@ public:
 		, earlierSize{earlier.GetXSize(), earlier.GetZSize()}
 		, proposedSize{proposed.GetXSize(), proposed.GetZSize()}
 		, earlierMins{
-			int(earlier.pos.x / SQUARE_SIZE) - (earlierSize.x >> 1),
-			int(earlier.pos.z / SQUARE_SIZE) - (earlierSize.y >> 1),
+			spring::SyncedFloatToInt(earlier.pos.x / SQUARE_SIZE) - (earlierSize.x >> 1),
+			spring::SyncedFloatToInt(earlier.pos.z / SQUARE_SIZE) - (earlierSize.y >> 1),
 		}
 		, proposedMins{
-			int(proposed.pos.x / SQUARE_SIZE) - (proposedSize.x >> 1),
-			int(proposed.pos.z / SQUARE_SIZE) - (proposedSize.y >> 1),
+			spring::SyncedFloatToInt(proposed.pos.x / SQUARE_SIZE) - (proposedSize.x >> 1),
+			spring::SyncedFloatToInt(proposed.pos.z / SQUARE_SIZE) - (proposedSize.y >> 1),
 		}
 		, earlierMaxs(earlierMins + earlierSize)
 		, proposedMaxs(proposedMins + proposedSize)
