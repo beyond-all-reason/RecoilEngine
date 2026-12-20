@@ -145,7 +145,8 @@ int2 CQuadField::WorldPosToQuadField(const float3 p) const
 int CQuadField::WorldPosToQuadFieldIdx(const float3 p) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	return spring::ClampFloatToInt(p.z / quadSizeZ, 0, numQuadsZ - 1) * numQuadsX + spring::ClampFloatToInt(p.x / quadSizeX, 0, numQuadsX - 1);
+	const int2 quad = WorldPosToQuadField(p);
+	return quad.y * numQuadsX + quad.x;
 }
 
 

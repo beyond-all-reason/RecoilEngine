@@ -389,7 +389,7 @@ void CCobInstance::TransportDrop(const CUnit* unit, const float3& pos)
 
 	callinArgs[0] = 2;
 	callinArgs[1] = unit->id;
-	callinArgs[2] = PACKXZ(pos.x, pos.z);
+	callinArgs[2] = PackXZ(pos.x, pos.z);
 
 	Call(COBFN_TransportDrop, callinArgs);
 }

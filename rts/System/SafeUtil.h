@@ -58,12 +58,20 @@ namespace spring {
 		return (value >= -limit && value < limit) ? static_cast<int>(value) : minInt;
 	}
 
+	constexpr short SyncedFloatToShort(float value)
+	{
+		return static_cast<short>(SyncedFloatToInt(value));
+	}
+
 	// Clamp before converting so out-of-range values never enter an undefined float-to-int cast.
 	// The bounds used for map coordinates and search radii are exactly representable as floats.
 	constexpr int ClampFloatToInt(float value, int minValue, int maxValue)
 	{
-		if (value >= static_cast<float>(maxValue)) return maxValue;
-		if (!(value > static_cast<float>(minValue))) return minValue;
+		if (value >= static_cast<float>(maxValue))
+			return maxValue;
+		// This also maps NaN to the lower bound.
+		if (!(value > static_cast<float>(minValue)))
+			return minValue;
 		return static_cast<int>(value);
 	}
 

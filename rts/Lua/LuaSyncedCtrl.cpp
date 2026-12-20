@@ -1732,7 +1732,7 @@ static inline void ParseCobArgs(
 				const int x = lua_toint(L, -2);
 				const int z = lua_toint(L, -1);
 
-				args[1 + (args[0]++)] = PACKXZ(x, z);
+				args[1 + (args[0]++)] = PackXZ(x, z);
 			} else {
 				args[1 + (args[0]++)] = 0;
 			}

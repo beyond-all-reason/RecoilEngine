@@ -3324,7 +3324,7 @@ bool CGroundMoveType::UpdateDirectControl()
 		ChangeSpeed(0.0f, false, true);
 	}
 
-	const short unitTurnRate = static_cast<short>(spring::SyncedFloatToInt(turnRate));
+	const short unitTurnRate = spring::SyncedFloatToShort(turnRate);
 	if (unitCon.left ) { ChangeHeading(owner->heading + unitTurnRate); turnSign =  1.0f; }
 	if (unitCon.right) { ChangeHeading(owner->heading - unitTurnRate); turnSign = -1.0f; }
 
@@ -3731,7 +3731,7 @@ bool CGroundMoveType::SetMemberValue(unsigned int memberHash, void* memberValue)
 		const auto pred = [memberHash](const std::pair<unsigned int, short*>& p) { return (memberHash == p.first); };
 		const auto iter = std::find_if(gmtMemberData.shorts.begin(), gmtMemberData.shorts.end(), pred);
 		if (iter != gmtMemberData.shorts.end()) {
-			*(iter->second) = static_cast<short>(spring::SyncedFloatToInt(*(reinterpret_cast<float*>(memberValue)))); // sic (see SetMoveTypeValue)
+			*(iter->second) = spring::SyncedFloatToShort(*(reinterpret_cast<float*>(memberValue))); // sic (see SetMoveTypeValue)
 			return true;
 		}
 	}

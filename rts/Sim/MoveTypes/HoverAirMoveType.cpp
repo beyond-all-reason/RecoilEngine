@@ -672,10 +672,10 @@ void CHoverAirMoveType::UpdateHeading()
 	const short deltaHeading = refHeading - owner->heading;
 
 	if (deltaHeading > 0) {
-		const short turn = static_cast<short>(spring::SyncedFloatToInt(turnRate));
+		const short turn = spring::SyncedFloatToShort(turnRate);
 		owner->AddHeading(std::min(deltaHeading, turn), owner->IsOnGround(), false, 0.0f);
 	} else {
-		const short turn = static_cast<short>(spring::SyncedFloatToInt(-turnRate));
+		const short turn = spring::SyncedFloatToShort(-turnRate);
 		owner->AddHeading(std::max(deltaHeading, turn), owner->IsOnGround(), false, 0.0f);
 	}
 }

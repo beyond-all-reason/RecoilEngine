@@ -1038,7 +1038,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		}
 		const float3 relPos = GetPiecePos(p1);
 		const float3 absPos = unit->GetObjectSpacePos(relPos);
-		return PACKXZ(absPos.x, absPos.z);
+		return PackXZ(absPos.x, absPos.z);
 	} break;
 	case PIECE_Y: {
 		if (!SafeGetPiece(p1)) {
@@ -1070,14 +1070,14 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	} break;
 	case UNIT_XZ: {
 		if (p1 <= 0)
-			return PACKXZ(unit->pos.x, unit->pos.z);
+			return PackXZ(unit->pos.x, unit->pos.z);
 
 		const CUnit* u = unitHandler.GetUnit(p1);
 
 		if (u == nullptr)
-			return PACKXZ(0, 0);
+			return PackXZ(0, 0);
 
-		return PACKXZ(u->pos.x, u->pos.z);
+		return PackXZ(u->pos.x, u->pos.z);
 	} break;
 	case UNIT_Y: {
 		if (p1 <= 0)

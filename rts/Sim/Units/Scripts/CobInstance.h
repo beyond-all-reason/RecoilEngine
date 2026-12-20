@@ -18,7 +18,6 @@ inline int PackXZ(float x, float z)
 	return PackXZ(spring::SyncedFloatToInt(x), spring::SyncedFloatToInt(z));
 }
 
-#define PACKXZ(x,z) PackXZ((x), (z))
 #define UNPACKX(xz) ((signed short)((std::uint32_t)(xz) >> 16))
 #define UNPACKZ(xz) ((signed short)((std::uint32_t)(xz) & 0xffff))
 
