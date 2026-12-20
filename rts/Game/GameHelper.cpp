@@ -1276,6 +1276,8 @@ CGameHelper::BuildSquareStatus CGameHelper::TestUnitBuildSquare(
 
 	const float3 testPos = buildInfo.pos;
 	      float3 sqrPos;
+	if (!testPos.IsInBounds())
+		return BUILDSQUARE_BLOCKED;
 
 	const int x1 = int(testPos.x / SQUARE_SIZE) - (xsize >> 1), x2 = x1 + xsize;
 	const int z1 = int(testPos.z / SQUARE_SIZE) - (zsize >> 1), z2 = z1 + zsize;

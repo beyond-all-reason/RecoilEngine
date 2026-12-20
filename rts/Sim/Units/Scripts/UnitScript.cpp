@@ -1066,7 +1066,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		}
 		const float3 dir = piece->GetModelSpaceTransform() * float4(FwdVector);
 		// returns pitch with same sign convention as the pitch given to AimWeaponX
-		return short(math::asin(std::clamp(dir.y, -1.0f, 1.0f)) * RAD2TAANG);
+		return spring::SyncedFloatToShort(math::asin(std::clamp(dir.y, -1.0f, 1.0f)) * RAD2TAANG);
 	} break;
 	case UNIT_XZ: {
 		if (p1 <= 0)

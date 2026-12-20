@@ -3439,7 +3439,7 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
 		const float speed = moveDir.Length2D();
 
 		auto tryToMove =
-				[this, &isSquareOpen, &prevPos, &newPosStartSquare, &resultantMove]
+				[this, &isSquareOpen, &prevPos, &newPosStartSquare, &resultantMove, &toMapSquare, &toSquareId]
 				(const float3& newPos, float3 posOffset, float maxDisplacement = 0.f)
 			{
 			// units are moved in relation to their previous position.
@@ -3448,8 +3448,7 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
 				offsetFromPrev.SafeNormalize2D() *= maxDisplacement;
 			}
 			float3 posToTest = prevPos + offsetFromPrev;
-			const int64_t curSquare = static_cast<int64_t>(spring::SyncedFloatToInt(posToTest.z / SQUARE_SIZE)) * mapDims.mapx
-				+ spring::SyncedFloatToInt(posToTest.x / SQUARE_SIZE);
+			const int64_t curSquare = toSquareId(toMapSquare(posToTest));
 			if (curSquare != newPosStartSquare) {
 				bool updatePos = isSquareOpen(posToTest);
 				if (updatePos) {

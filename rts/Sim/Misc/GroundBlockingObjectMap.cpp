@@ -202,8 +202,10 @@ bool CGroundBlockingObjectMap::GroundBlocked(int x, int z, const CSolidObject* i
 bool CGroundBlockingObjectMap::GroundBlocked(const float3& pos, const CSolidObject* ignoreObj) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	const int xSqr = static_cast<unsigned>(pos.x / SQUARE_SIZE);
-	const int zSqr = static_cast<unsigned>(pos.z / SQUARE_SIZE);
+	if (!pos.IsInBounds())
+		return false;
+	const int xSqr = int(pos.x / SQUARE_SIZE);
+	const int zSqr = int(pos.z / SQUARE_SIZE);
 	return (GroundBlocked(xSqr, zSqr, ignoreObj));
 }
 

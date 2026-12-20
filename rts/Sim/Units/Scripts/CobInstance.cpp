@@ -44,15 +44,11 @@
 
 // COB scripts encode angles as TA units where a full turn is COBSCALE (65536),
 // so any angle past a half turn exceeds the range of a signed short and is meant
-// to wrap around (it is a circular 16-bit angle). Truncating the scaled value to
-// int first is well defined for the bounded angles the sim feeds in, and the
-// following int->short narrowing performs that modular wrap deterministically.
-// Converting straight from float to short would be undefined behaviour once the
-// value leaves short's range, and produced different results on arm64 vs x86,
-// desyncing multiplayer.
+// to wrap around (it is a circular 16-bit angle). Convert through the synced
+// integer helper so nonfinite values cannot trigger undefined float-to-int casts.
 static inline short RadAngleToCobShort(float radAngle)
 {
-	return static_cast<short>(static_cast<int>(radAngle * RAD2TAANG));
+	return spring::SyncedFloatToShort(radAngle * RAD2TAANG);
 }
 
 
@@ -278,8 +274,8 @@ void CCobInstance::RockUnit(const float3& rockDir)
 	std::array<int, 1 + MAX_COB_ARGS> callinArgs;
 
 	callinArgs[0] = 2;
-	callinArgs[1] = int(rockDir.z);
-	callinArgs[2] = int(rockDir.x);
+	callinArgs[1] = spring::SyncedFloatToInt(rockDir.z);
+	callinArgs[2] = spring::SyncedFloatToInt(rockDir.x);
 
 	Call(COBFN_RockUnit, callinArgs);
 }
@@ -296,8 +292,8 @@ void CCobInstance::HitByWeapon(const float3& hitDir, int weaponDefId, float& ino
 	std::array<int, 1 + MAX_COB_ARGS> callinArgs;
 
 	callinArgs[0] = 2;
-	callinArgs[1] = int(hitDir.z);
-	callinArgs[2] = int(hitDir.x);
+	callinArgs[1] = spring::SyncedFloatToInt(hitDir.z);
+	callinArgs[2] = spring::SyncedFloatToInt(hitDir.x);
 
 	if (HasFunction(COBFN_HitByWeaponId)) {
 		const WeaponDef* wd = weaponDefHandler->GetWeaponDefByID(weaponDefId);
