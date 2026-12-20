@@ -1362,7 +1362,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	case COB_MAX:
 		return std::max(p1, p2);
 	case ABS:
-		return std::abs(p1);
+		return (p1 == std::numeric_limits<int>::min()) ? p1 : std::abs(p1);
 	case KSIN:
 		return int(1024 * math::sinf(TAANG2RAD * static_cast<float>(p1)));
 	case KCOS:
@@ -1423,7 +1423,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 
 
 	case WEAPON_RELOADSTATE: {
-		const int np1 = -p1;
+		const int np1 = (p1 == std::numeric_limits<int>::min()) ? p1 : -p1;
 
 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
 			return unit->weapons[p1 - 1]->reloadStatus;
@@ -1439,7 +1439,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	} break;
 
 	case WEAPON_RELOADTIME: {
-		const int np1 = -p1;
+		const int np1 = (p1 == std::numeric_limits<int>::min()) ? p1 : -p1;
 
 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
 			return unit->weapons[p1 - 1]->reloadTime;
@@ -1455,7 +1455,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	} break;
 
 	case WEAPON_ACCURACY: {
-		const int np1 = -p1;
+		const int np1 = (p1 == std::numeric_limits<int>::min()) ? p1 : -p1;
 
 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
 			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->accuracyError * COBSCALE);
@@ -1471,7 +1471,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	} break;
 
 	case WEAPON_SPRAY: {
-		const int np1 = -p1;
+		const int np1 = (p1 == std::numeric_limits<int>::min()) ? p1 : -p1;
 
 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
 			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->sprayAngle * COBSCALE);
@@ -1487,13 +1487,14 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	} break;
 
 	case WEAPON_RANGE: {
+		const int np1 = (p1 == std::numeric_limits<int>::min()) ? p1 : -p1;
 		// get (+)
 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
 			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->range * COBSCALE);
 
 		// set (-)
-		if (-p1 > 0 && static_cast<size_t>(-p1) <= unit->weapons.size()) {
-			CWeapon* w = unit->weapons[-p1 - 1];
+		if (np1 > 0 && static_cast<size_t>(np1) <= unit->weapons.size()) {
+			CWeapon* w = unit->weapons[np1 - 1];
 
 			const float  wr = w->range * COBSCALE;
 			const float nwr = float(p2) / COBSCALE;
@@ -1506,13 +1507,14 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	} break;
 
 	case WEAPON_PROJECTILE_SPEED: {
+		const int np1 = (p1 == std::numeric_limits<int>::min()) ? p1 : -p1;
 		// get (+)
 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
 			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->projectileSpeed * COBSCALE);
 
 		// set (-)
-		if (-p1 > 0 && static_cast<size_t>(-p1) <= unit->weapons.size()) {
-			CWeapon* w = unit->weapons[-p1 - 1];
+		if (np1 > 0 && static_cast<size_t>(np1) <= unit->weapons.size()) {
+			CWeapon* w = unit->weapons[np1 - 1];
 
 			const float  wps = w->projectileSpeed * COBSCALE;
 			const float nwps = float(p2) / COBSCALE;
