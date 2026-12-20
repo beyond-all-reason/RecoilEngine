@@ -598,10 +598,10 @@ void CUnit::UpdatePosErrorParams(bool updateError, bool updateDelta)
 	if (!updateDelta)
 		return;
 
-	// Lua's math.huge becomes INT_MIN. Wrap to INT_MAX before deciding whether to draw from gsRNG.
-	nextPosErrorUpdate = static_cast<int>(static_cast<unsigned int>(nextPosErrorUpdate) - 1u);
-	if (nextPosErrorUpdate > 0)
+	if (nextPosErrorUpdate > 1) {
+		--nextPosErrorUpdate;
 		return;
+	}
 
 	constexpr float errorScale = 1.0f / 256.0f;
 	constexpr float errorMults[] = {1.0f, -1.0f};
