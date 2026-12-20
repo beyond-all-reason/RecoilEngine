@@ -31,6 +31,7 @@
 #include "System/creg/DefTypes.h"
 #include "System/Sound/ISoundChannels.h"
 #include "System/Log/ILog.h"
+#include "System/SafeUtil.h"
 
 #include "System/Misc/TracyDefs.h"
 
@@ -494,7 +495,7 @@ void CWeapon::UpdateFire()
 		CTeam* ownerTeam = teamHandler.Team(owner->team);
 		if (!owner->UseResources(weaponDef->cost)) {
 			// not enough resource, update pull (needs factor cause called each ::Update() and not at reloadtime!)
-			const int minPeriod = std::max(1, int(reloadTime / owner->reloadSpeed));
+			const int minPeriod = std::max(1, spring::SyncedFloatToInt(reloadTime / owner->reloadSpeed));
 			const float averageFactor = 1.0f / minPeriod;
 			ownerTeam->resPull += weaponDef->cost * averageFactor;
 			return;
@@ -507,10 +508,11 @@ void CWeapon::UpdateFire()
 		eventHandler.StockpileChanged(owner, this, oldCount);
 	}
 
-	reloadStatus = gs->frameNum + int(reloadTime / owner->reloadSpeed);
+	const int reloadFrames = spring::SyncedFloatToInt(reloadTime / owner->reloadSpeed);
+	reloadStatus = static_cast<int>(static_cast<unsigned int>(gs->frameNum) + static_cast<unsigned int>(reloadFrames));
 
 	salvoLeft = salvoSize;
-	nextSalvo = gs->frameNum + salvoWindup;
+	nextSalvo = static_cast<int>(static_cast<unsigned int>(gs->frameNum) + static_cast<unsigned int>(salvoWindup));
 	salvoError = gsRNG.NextVector() * (owner->IsMoving()? weaponDef->movingAccuracy: accuracyError);
 
 	owner->lastMuzzleFlameSize = muzzleFlareSize;
@@ -552,7 +554,7 @@ void CWeapon::UpdateSalvo()
 		return;
 
 	salvoLeft--;
-	nextSalvo = gs->frameNum + salvoDelay;
+	nextSalvo = static_cast<int>(static_cast<unsigned int>(gs->frameNum) + static_cast<unsigned int>(salvoDelay));
 
 	if (burstControlWhenOutOfArc) {
 		bool haveTarget = HaveTarget();
