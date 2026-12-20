@@ -2,6 +2,7 @@
 
 #include "System/RangesCompat.h"
 #include "System/SafeUtil.h"
+#include <limits>
 #include "UnitDef.h"
 #include "Unit.h"
 #include "UnitHandler.h"
@@ -597,6 +598,12 @@ void CUnit::UpdatePosErrorParams(bool updateError, bool updateDelta)
 		posErrorVector += posErrorDelta;
 	if (!updateDelta)
 		return;
+
+	// Lua's math.huge converts to INT_MIN; x86 decremented it to INT_MAX.
+	if (nextPosErrorUpdate == std::numeric_limits<int>::min()) {
+		nextPosErrorUpdate = std::numeric_limits<int>::max();
+		return;
+	}
 
 	if (nextPosErrorUpdate > 1) {
 		--nextPosErrorUpdate;
