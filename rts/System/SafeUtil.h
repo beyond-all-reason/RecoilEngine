@@ -4,6 +4,7 @@
 #define SAFE_UTIL_H
 
 #include <limits>
+#include <cstdint>
 #include <cstring>
 #include <type_traits>
 #include <memory>
@@ -46,6 +47,16 @@ namespace spring {
 			return a;
 
 		return (a / b);
+	}
+
+	constexpr int SaturatingAdd(int lhs, int rhs)
+	{
+		const std::int64_t sum = static_cast<std::int64_t>(lhs) + rhs;
+		if (sum > std::numeric_limits<int>::max())
+			return std::numeric_limits<int>::max();
+		if (sum < std::numeric_limits<int>::min())
+			return std::numeric_limits<int>::min();
+		return static_cast<int>(sum);
 	}
 
 	// Match x86 CVTTSS2SI for synced code. Out-of-range casts (including NaN)

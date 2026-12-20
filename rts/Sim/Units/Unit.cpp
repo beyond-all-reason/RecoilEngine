@@ -684,7 +684,7 @@ void CUnit::Update()
 	if unlikely(selfDTargetFrame > 0 && !isDead) {
 		// a stunned unit's countdown waits
 		if (IsStunned()) {
-			++selfDTargetFrame;
+			selfDTargetFrame = spring::SaturatingAdd(selfDTargetFrame, 1);
 		} else if (gs->frameNum >= selfDTargetFrame) {
 			FinishSelfD();
 		}
@@ -703,7 +703,7 @@ void CUnit::StartSelfD(float seconds)
 	const int frames = spring::SyncedFloatToInt(math::ceil(seconds * GAME_SPEED));
 
 	// 0 means inactive, which only frame 0 could produce
-	selfDTargetFrame = std::max(1, static_cast<int>(static_cast<unsigned int>(gs->frameNum) + static_cast<unsigned int>(frames)));
+	selfDTargetFrame = std::max(1, spring::SaturatingAdd(gs->frameNum, frames));
 	eventHandler.UnitSelfDestructStarted(this, frames * INV_GAME_SPEED);
 }
 
@@ -748,7 +748,7 @@ unsigned int CUnit::UpdateState()
 	if (IsStunned()) {
 		// paralyzed weapons shouldn't reload
 		for (CWeapon* w: weapons) {
-			++(w->reloadStatus);
+			w->reloadStatus = spring::SaturatingAdd(w->reloadStatus, 1);
 		}
 
 		return eventBits;

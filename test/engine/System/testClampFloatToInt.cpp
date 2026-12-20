@@ -16,3 +16,14 @@ TEST_CASE("ClampFloatToInt")
 	CHECK(spring::ClampFloatToInt(-std::numeric_limits<float>::infinity(), 1, 128) == 1);
 	CHECK(spring::ClampFloatToInt(std::numeric_limits<float>::quiet_NaN(), 1, 128) == 1);
 }
+
+TEST_CASE("SaturatingAdd")
+{
+	const int minInt = std::numeric_limits<int>::min();
+	const int maxInt = std::numeric_limits<int>::max();
+	CHECK(spring::SaturatingAdd(100, 25) == 125);
+	CHECK(spring::SaturatingAdd(100, -25) == 75);
+	CHECK(spring::SaturatingAdd(maxInt - 1, 10) == maxInt);
+	CHECK(spring::SaturatingAdd(minInt + 1, -10) == minInt);
+	CHECK(spring::SaturatingAdd(maxInt, 1) == maxInt);
+}

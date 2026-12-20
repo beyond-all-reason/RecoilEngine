@@ -509,10 +509,10 @@ void CWeapon::UpdateFire()
 	}
 
 	const int reloadFrames = spring::SyncedFloatToInt(reloadTime / owner->reloadSpeed);
-	reloadStatus = static_cast<int>(static_cast<unsigned int>(gs->frameNum) + static_cast<unsigned int>(reloadFrames));
+	reloadStatus = spring::SaturatingAdd(gs->frameNum, reloadFrames);
 
 	salvoLeft = salvoSize;
-	nextSalvo = static_cast<int>(static_cast<unsigned int>(gs->frameNum) + static_cast<unsigned int>(salvoWindup));
+	nextSalvo = spring::SaturatingAdd(gs->frameNum, salvoWindup);
 	salvoError = gsRNG.NextVector() * (owner->IsMoving()? weaponDef->movingAccuracy: accuracyError);
 
 	owner->lastMuzzleFlameSize = muzzleFlareSize;
@@ -554,7 +554,7 @@ void CWeapon::UpdateSalvo()
 		return;
 
 	salvoLeft--;
-	nextSalvo = static_cast<int>(static_cast<unsigned int>(gs->frameNum) + static_cast<unsigned int>(salvoDelay));
+	nextSalvo = spring::SaturatingAdd(gs->frameNum, salvoDelay);
 
 	if (burstControlWhenOutOfArc) {
 		bool haveTarget = HaveTarget();

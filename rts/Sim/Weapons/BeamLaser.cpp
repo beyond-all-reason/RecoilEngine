@@ -195,7 +195,7 @@ void CBeamLaser::UpdateSweep()
 	//   reloadStatus is normally only set in UpdateFire and only if CanFire
 	//   (which is not true during sweeping, the integration should be better)
 	const int reloadFrames = spring::SyncedFloatToInt(reloadTime / owner->reloadSpeed);
-	reloadStatus = static_cast<int>(static_cast<unsigned int>(gs->frameNum) + static_cast<unsigned int>(reloadFrames));
+	reloadStatus = spring::SaturatingAdd(gs->frameNum, reloadFrames);
 }
 
 void CBeamLaser::Update()
