@@ -34,6 +34,7 @@
 #include "System/creg/STL_Tuple.h"
 #include "System/EventHandler.h"
 #include "System/Log/ILog.h"
+#include "System/SafeUtil.h"
 #include "System/FastMath.h"
 #include "System/SpringMath.h"
 #include "System/TimeProfiler.h"
@@ -3720,7 +3721,7 @@ bool CGroundMoveType::SetMemberValue(unsigned int memberHash, void* memberValue)
 		const auto pred = [memberHash](const std::pair<unsigned int, short*>& p) { return (memberHash == p.first); };
 		const auto iter = std::find_if(gmtMemberData.shorts.begin(), gmtMemberData.shorts.end(), pred);
 		if (iter != gmtMemberData.shorts.end()) {
-			*(iter->second) = short(*(reinterpret_cast<float*>(memberValue))); // sic (see SetMoveTypeValue)
+			*(iter->second) = static_cast<short>(spring::SyncedFloatToInt(*(reinterpret_cast<float*>(memberValue)))); // sic (see SetMoveTypeValue)
 			return true;
 		}
 	}
