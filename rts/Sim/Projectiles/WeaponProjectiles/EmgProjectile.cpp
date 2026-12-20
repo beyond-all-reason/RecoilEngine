@@ -70,7 +70,7 @@ void CEmgProjectile::Update()
 	UpdateGroundBounce();
 	UpdateInterception();
 
-	ttl = static_cast<int>(static_cast<unsigned int>(ttl) - 1u);
+	DecrementTimeToLive();
 }
 
 void CEmgProjectile::Draw()

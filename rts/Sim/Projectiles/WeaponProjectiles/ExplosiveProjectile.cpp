@@ -50,7 +50,7 @@ void CExplosiveProjectile::Update()
 	RECOIL_DETAILED_TRACY_ZONE;
 	CProjectile::Update();
 
-	ttl = static_cast<int>(static_cast<unsigned int>(ttl) - 1u);
+	DecrementTimeToLive();
 	if (ttl == 0) {
 		Collision();
 	} else {
