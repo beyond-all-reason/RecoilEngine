@@ -120,7 +120,8 @@ void CTorpedoProjectile::Update()
 			SetVelocityAndSpeed(speed + (UpVector * mygravity));
 		}
 	} else {
-		if (--ttl > 0) {
+		ttl = static_cast<int>(static_cast<unsigned int>(ttl) - 1u);
+		if (ttl > 0) {
 			if (!luaMoveCtrl) {
 				speed.w += (std::max(0.2f, tracking) * (speed.w < maxSpeed));
 

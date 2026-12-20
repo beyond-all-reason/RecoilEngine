@@ -136,7 +136,7 @@ void CStarburstProjectile::Collision(CFeature* feature)
 void CStarburstProjectile::Update()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	ttl--;
+	ttl = static_cast<int>(static_cast<unsigned int>(ttl) - 1u);
 	uptime--;
 	missileAge++;
 
