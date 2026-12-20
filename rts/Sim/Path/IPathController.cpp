@@ -80,7 +80,7 @@ short GMTDefaultPathController::GetDeltaHeading(
 	// add lookahead term to avoid overshooting target heading
 	// note that turnBrakeDist is always positive
 	const short brakeDistFactor = (absTurnSpeed >= maxTurnAccel);
-	const short brakeDist = FloatToHeading(turnBrakeDist * Sign(curTurnSpeed));
+	const short brakeDist = static_cast<short>(spring::SyncedFloatToInt(turnBrakeDist * Sign(curTurnSpeed)));
 	const short stopTurnHeading = oldHeading + (brakeDist * brakeDistFactor);
 	const short curDeltaHeading = newHeading - stopTurnHeading;
 
