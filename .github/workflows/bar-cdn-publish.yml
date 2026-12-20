@@ -1,4 +1,4 @@
-# Workflow for Beyond All Reason, it only motifies BAR infra that a new engine
+# Workflow for Beyond All Reason, it only notifies BAR infra that a new engine
 # release was published.
 name: Publish Engine to BAR CDN
 on:
@@ -12,18 +12,14 @@ on:
 jobs:
   push:
     runs-on: ubuntu-latest
+    environment: release-deploy
     permissions:
+      contents: read
+      attestations: read
       id-token: write
     steps:
-    - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-      id: auth
-      with:
-        project_id: 'bar-springfiles-syncer'
-        workload_identity_provider: 'projects/741013749543/locations/global/workloadIdentityPools/github-actions/providers/github'
-        create_credentials_file: false
-    - uses: actions/github-script@v9
-      env:
-        ACCESS_TOKEN: ${{ steps.auth.outputs.auth_token }}
+    - name: Resolve release assets
+      uses: actions/github-script@v9
       with:
         script: |
           const rel = await github.rest.repos.getRelease({
@@ -31,26 +27,63 @@ jobs:
             repo: context.repo.repo,
             release_id: context.payload.release?.id ?? context.payload.inputs.releaseId
           });
-          const engines = rel.data.assets
-            .filter((a) => /amd64-(linux|windows)\.7z$/.test(a.name))
-            .map((a) => a.browser_download_url)
-            .sort();
-          if (engines.length != 2) {
-            throw new Error("Not found engine archives!");
+          if (!rel.data.immutable) {
+            throw new Error("Release is not immutable!");
           }
-
+          const tag = rel.data.tag_name;
+          if (!/^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}$/.test(tag)) {
+            throw new Error(`Unexpected release tag: ${tag}`);
+          }
+          const linux = rel.data.assets.filter((a) => /amd64-linux\.7z$/.test(a.name));
+          const windows = rel.data.assets.filter((a) => /amd64-windows\.7z$/.test(a.name));
+          if (linux.length !== 1 || windows.length !== 1) {
+            throw new Error(`Expected 1 linux and 1 windows amd64 archive, found ${linux.length} linux and ${windows.length} windows`);
+          }
+          core.exportVariable('RELEASE_TAG', tag);
+          core.exportVariable('ASSETS_JSON', JSON.stringify({
+            linux64: { url: linux[0].browser_download_url },
+            windows64: { url: windows[0].browser_download_url },
+          }));
+    - name: Verify release asset attestations
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        [[ "$(jq 'length' <<< "$ASSETS_JSON")" -gt 0 ]]
+        while IFS= read -r url; do
+          file="$RUNNER_TEMP/$(basename "$url")"
+          curl -fsSL --retry 3 -o "$file" "$url"
+          gh release verify-asset "$RELEASE_TAG" "$file" --repo "$GITHUB_REPOSITORY"
+          gh attestation verify "$file" \
+            --repo "$GITHUB_REPOSITORY" \
+            --cert-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release-build.yml@refs/tags/${RELEASE_TAG}" \
+            --source-ref "refs/tags/${RELEASE_TAG}" \
+            --deny-self-hosted-runners
+        done < <(jq -r '.[].url' <<< "$ASSETS_JSON")
+    - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      id: auth
+      with:
+        project_id: 'bar-springfiles-syncer'
+        workload_identity_provider: 'projects/741013749543/locations/global/workloadIdentityPools/github-actions/providers/github'
+        create_credentials_file: false
+    - name: Publish to BAR CDN Pub/Sub
+      uses: actions/github-script@v9
+      env:
+        ACCESS_TOKEN: ${{ steps.auth.outputs.auth_token }}
+      with:
+        script: |
           const msg = JSON.stringify({
             category: "engine",
-            linux64: { url: engines[0] },
-            windows64: { url: engines[1] },
+            ...JSON.parse(process.env.ASSETS_JSON),
           });
           const resp = await fetch("https://pubsub.googleapis.com/v1/projects/bar-springfiles-syncer/topics/cache-requests:publish", {
-              method: 'POST',
-              body: JSON.stringify({messages: [{ attributes: { "requestType": "SyncRequest"}, data: btoa(msg) }]}),
-              headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${process.env.ACCESS_TOKEN}`
-              }
+            method: 'POST',
+            body: JSON.stringify({
+              messages: [{ attributes: { "requestType": "SyncRequest" }, data: btoa(msg) }]
+            }),
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": `Bearer ${process.env.ACCESS_TOKEN}`
+            }
           });
           if (!resp.ok) {
             throw new Error(`Failed to push message: ${resp.statusText}`);
