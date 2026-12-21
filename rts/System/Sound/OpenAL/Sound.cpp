@@ -388,7 +388,7 @@ void CSound::ConfigNotify(const std::string& key, const std::string& value)
 			// unset means the default device, which is how a failed open ends up too
 			const std::string deviceName = configHandler->IsSet("snd_device") ? configHandler->GetString("snd_device") : "";
 
-			if (ToSdlDeviceName(deviceName) != selectedDeviceName && !(deviceName.empty() && selectedDeviceName == "default"))
+			if (sdlAudioStream == nullptr || ToSdlDeviceName(deviceName.empty() ? "default" : deviceName) != selectedDeviceName)
 				ReopenSdlDevice();
 		} break;
 
@@ -594,6 +594,7 @@ bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtaine
 	}
 
 	SDL_AudioDeviceID physicalDeviceID = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+	const std::string sdlDeviceName = ToSdlDeviceName(deviceName);
 
 	{
 		int n = 0;
@@ -610,7 +611,7 @@ bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtaine
 			const char* devName = SDL_GetAudioDeviceName(devices[i]);
 			LOG("[Sound::%s]  * \"%d\" \"%s\"", __func__, i, devName ? devName : "(unknown)");
 
-			if (!deviceName.empty() && devName && SDL_strcmp(devName, ToSdlDeviceName(deviceName).c_str()) == 0) {
+			if (!sdlDeviceName.empty() && devName != nullptr && sdlDeviceName == devName) {
 				physicalDeviceID = devices[i];
 			}
 		}
@@ -620,8 +621,13 @@ bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtaine
 	// Keep the app side identical to the OpenAL loopback across device changes.
 	// SDL converts this source to the playback device's format and channel layout.
 	const SDL_AudioSpec desiredSpec = {SDL_AUDIO_S16, 2, 44100};
-	selectedDeviceName = physicalDeviceID == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK ? "default" : ToSdlDeviceName(deviceName);
 	sdlAudioStream = SDL_OpenAudioDeviceStream(physicalDeviceID, &desiredSpec, RenderSDLSamplesStream, this);
+
+	if (sdlAudioStream == nullptr && physicalDeviceID != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK) {
+		LOG_L(L_WARNING, "[Sound::%s] could not open configured device %s: %s. Trying the default device.", __func__, sdlDeviceName.c_str(), SDL_GetError());
+		physicalDeviceID = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+		sdlAudioStream = SDL_OpenAudioDeviceStream(physicalDeviceID, &desiredSpec, RenderSDLSamplesStream, this);
+	}
 
 	if (sdlAudioStream == nullptr) {
 		LOG("[Sound::%s] failed to open SDL audio, error:  \"%s\"", __func__, SDL_GetError());
@@ -644,6 +650,7 @@ bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtaine
 		return false;
 	}
 
+	selectedDeviceName = physicalDeviceID == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK ? "default" : sdlDeviceName;
 	frameSize = SDL_AUDIO_FRAMESIZE(obtainedSpec);
 	LOG("[Sound::%s] SDL stream source %dch %dHz %d bytes/frame, destination %dch %dHz", __func__,
 		obtainedSpec.channels, obtainedSpec.freq, frameSize, deviceSpec.channels, deviceSpec.freq);
