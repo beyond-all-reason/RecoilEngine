@@ -2417,7 +2417,7 @@ void CUnit::IncomingMissile(CMissileProjectile* missile)
 	// always drop a flare for dramatic effect; only the
 	// first <N> missiles have a chance to go after this
 	if (lastFlareDrop < (gs->frameNum - unitDef->flareReloadTime * GAME_SPEED))
-		projMemPool.alloc<CFlareProjectile>(pos, speed, this, int((lastFlareDrop = gs->frameNum) + unitDef->flareDelay * (1 + gsRNG.NextFloat()) * 15));
+		projMemPool.alloc<CFlareProjectile>(pos, speed, this, spring::SyncedFloatToInt((lastFlareDrop = gs->frameNum) + unitDef->flareDelay * (1 + gsRNG.NextFloat()) * 15));
 
 	const auto missileIter = std::find(incomingMissiles.begin(), incomingMissiles.end(), nullptr);
 

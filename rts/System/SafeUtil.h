@@ -59,6 +59,16 @@ namespace spring {
 		return static_cast<int>(sum);
 	}
 
+	constexpr int SaturatingMultiply(int lhs, int rhs)
+	{
+		const std::int64_t product = static_cast<std::int64_t>(lhs) * rhs;
+		if (product > std::numeric_limits<int>::max())
+			return std::numeric_limits<int>::max();
+		if (product < std::numeric_limits<int>::min())
+			return std::numeric_limits<int>::min();
+		return static_cast<int>(product);
+	}
+
 	// Match x86 CVTTSS2SI for synced code. Out-of-range casts (including NaN)
 	// are undefined in C++, and ARM64 would saturate positive overflow to INT_MAX.
 	constexpr int SyncedFloatToInt(float value)

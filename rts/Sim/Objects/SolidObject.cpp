@@ -259,10 +259,10 @@ bool CSolidObject::FootPrintOnGround() const {
 
 	const auto fpr = CGameHelper::BuildPosToRect(pos, buildFacing, xsize, zsize);
 	SRectangle hmFpr = {
-		std::clamp(int(fpr.x) / SQUARE_SIZE, 0, mapDims.mapxm1),
-		std::clamp(int(fpr.y) / SQUARE_SIZE, 0, mapDims.mapxm1),
-		std::clamp(int(fpr.z) / SQUARE_SIZE, 0, mapDims.mapym1),
-		std::clamp(int(fpr.w) / SQUARE_SIZE, 0, mapDims.mapym1)
+		spring::ClampFloatToInt(fpr.x / SQUARE_SIZE, 0, mapDims.mapxm1),
+		spring::ClampFloatToInt(fpr.y / SQUARE_SIZE, 0, mapDims.mapxm1),
+		spring::ClampFloatToInt(fpr.z / SQUARE_SIZE, 0, mapDims.mapym1),
+		spring::ClampFloatToInt(fpr.w / SQUARE_SIZE, 0, mapDims.mapym1)
 	};
 
 	for (int z = hmFpr.z1; z <= hmFpr.z2; ++z) {

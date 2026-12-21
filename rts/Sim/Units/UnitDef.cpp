@@ -686,9 +686,9 @@ UnitDef::UnitDef(const LuaTable& udTable, const std::string& unitName, int id)
 	flareDelay      = udTable.GetFloat("flareDelay",      0.3f);
 	flareEfficiency = udTable.GetFloat("flareEfficiency", 0.5f);
 	flareDropVector = udTable.GetFloat3("flareDropVector", ZeroVector);
-	flareTime       = udTable.GetInt("flareTime", 3) * GAME_SPEED;
+	flareTime       = spring::SaturatingMultiply(udTable.GetInt("flareTime", 3), GAME_SPEED);
 	flareSalvoSize  = udTable.GetInt("flareSalvoSize",  4);
-	flareSalvoDelay = udTable.GetInt("flareSalvoDelay", 0) * GAME_SPEED;
+	flareSalvoDelay = spring::SaturatingMultiply(udTable.GetInt("flareSalvoDelay", 0), GAME_SPEED);
 
 	canLoopbackAttack = udTable.GetBool("canLoopbackAttack", false);
 	levelGround = udTable.GetBool("levelGround", true);
