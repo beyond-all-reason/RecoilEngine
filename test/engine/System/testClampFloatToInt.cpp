@@ -3,7 +3,17 @@
 #include <catch_amalgamated.hpp>
 #include <limits>
 
+#include "Map/MapPosition.h"
 #include "System/SafeUtil.h"
+
+TEST_CASE("Map queries allow positions beyond the edges before grid conversion")
+{
+	CHECK(IsSafeMapPosition({-1.0f, 0.0f, -1.0f}));
+	CHECK(IsSafeMapPosition({65544.0f, 0.0f, -8.0f}));
+	CHECK_FALSE(IsSafeMapPosition({std::numeric_limits<float>::max(), 0.0f, 0.0f}));
+	CHECK_FALSE(IsSafeMapPosition({0.0f, 0.0f, -std::numeric_limits<float>::infinity()}));
+	CHECK_FALSE(IsSafeMapPosition({std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f}));
+}
 
 TEST_CASE("ClampFloatToInt")
 {

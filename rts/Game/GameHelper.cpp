@@ -8,6 +8,7 @@
 #include "Lua/LuaUI.h"
 #include "Map/Ground.h"
 #include "Map/MapDamage.h"
+#include "Map/MapPosition.h"
 #include "Map/ReadMap.h"
 #include "Sim/Features/Feature.h"
 #include "Sim/Features/FeatureDef.h"
@@ -1094,10 +1095,7 @@ float3 CGameHelper::ClosestBuildPos(
 	RECOIL_DETAILED_TRACY_ZONE;
 	if (unitDef == nullptr)
 		return -RgtVector;
-	// Allow positions just outside the map so the search can reach its edge.
-	constexpr float maxSafeBuildPosition = 1e6f;
-	if (!(worldPos.x > -maxSafeBuildPosition && worldPos.x < maxSafeBuildPosition &&
-	      worldPos.z > -maxSafeBuildPosition && worldPos.z < maxSafeBuildPosition))
+	if (!IsSafeMapPosition(worldPos))
 		return -RgtVector;
 
 	CFeature* feature = nullptr;
@@ -1276,7 +1274,7 @@ CGameHelper::BuildSquareStatus CGameHelper::TestUnitBuildSquare(
 
 	const float3 testPos = buildInfo.pos;
 	      float3 sqrPos;
-	if (!testPos.IsInBounds())
+	if (!IsSafeMapPosition(testPos))
 		return BUILDSQUARE_BLOCKED;
 
 	const int x1 = int(testPos.x / SQUARE_SIZE) - (xsize >> 1), x2 = x1 + xsize;
