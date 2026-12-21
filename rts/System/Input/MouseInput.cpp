@@ -210,7 +210,7 @@ bool IMouseInput::WarpPos(int2 pos)
 	//   Windows 10 FCU bug with relative mode warping which similarly relies
 	//   on WMIW
 	#if 1
-	// SDL_PeepEvents with SDL_GETEVENT auto-pumps events in SDL3
+	SDL_PumpEvents();
 	SDL_PeepEvents(&events[0], sizeof(events) / sizeof(events[0]), SDL_GETEVENT, SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION);
 	#else
 	// should be equivalent, but for some reason is not
