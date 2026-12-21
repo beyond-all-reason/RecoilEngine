@@ -77,7 +77,7 @@ void CFlareProjectile::Update()
 		SetVelocityAndSpeed((speed * 0.95f) + (UpVector * mygravity));
 
 		//FIXME: just spawn new flares, if new missiles incoming?
-		if (owner != nullptr && static_cast<std::int64_t>(lastSubProj) + ownerDef->flareSalvoDelay < gs->frameNum && numSubProjs < maxSubProjs) {
+		if (owner != nullptr && (static_cast<std::int64_t>(lastSubProj) + ownerDef->flareSalvoDelay) < gs->frameNum && numSubProjs < maxSubProjs) {
 			subProjPos[numSubProjs] = owner->pos;
 			subProjVel[numSubProjs] = owner->speed;
 
