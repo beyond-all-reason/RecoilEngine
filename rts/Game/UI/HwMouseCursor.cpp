@@ -220,7 +220,9 @@ IHardwareCursor* IHardwareCursor::Alloc(void* mem) {
 	if (SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr)) {
 		return (new (mem) HardwareCursorX11());
 	}
-	return (new (mem) HardwareCursorSDL());
+	if (SDL_GetDefaultCursor() != nullptr) {
+		return (new (mem) HardwareCursorSDL());
+	}
 #endif
 
 	// Offscreen SDL drivers have no window-system cursor; software drawing still works.
