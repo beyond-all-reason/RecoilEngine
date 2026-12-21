@@ -934,12 +934,12 @@ int LuaUnsyncedRead::DiffTimers(lua_State* L)
  *
  * @function Spring.GetNumDisplays
  *
- * @return integer numDisplays as returned by `SDL_GetNumVideoDisplays`
+ * @return integer numDisplays as returned by `SDL_GetDisplays`
  */
 int LuaUnsyncedRead::GetNumDisplays(lua_State* L)
 {
 	int displayCount = 0;
-	SDL_GetDisplays(&displayCount);
+	SDL_free(SDL_GetDisplays(&displayCount));
 	lua_pushnumber(L, displayCount);
 	return 1;
 }

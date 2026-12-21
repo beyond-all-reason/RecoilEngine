@@ -1440,7 +1440,7 @@ void CGlobalRendering::SetWindowAttributes(SDL_Window* window)
 	winPosY = configHandler->GetInt("WindowPosY");
 
 	// update display count
-	{ int dc = 0; SDL_GetDisplays(&dc); numDisplays = dc; }
+	SDL_free(SDL_GetDisplays(&numDisplays));
 
 	// get desired resolution
 	// note that the configured fullscreen resolution is just
@@ -1659,8 +1659,10 @@ void CGlobalRendering::GetDisplayBounds(SDL_Rect& r, const int* di) const
 	const int displayIndex = di ? *di : GetCurrentDisplayIndex();
 	int displayCount = 0;
 	SDL_DisplayID* displays = SDL_GetDisplays(&displayCount);
-	SDL_DisplayID displayID = displays[displayIndex];
-	SDL_GetDisplayBounds(displayID, &r);
+	if (displayIndex >= 0 && displayIndex < displayCount)
+		SDL_GetDisplayBounds(displays[displayIndex], &r);
+	else
+		r = {};
 	SDL_free(displays);
 }
 
@@ -1669,8 +1671,10 @@ void CGlobalRendering::GetUsableDisplayBounds(SDL_Rect& r, const int* di) const
 	const int displayIndex = di ? *di : GetCurrentDisplayIndex();
 	int displayCount = 0;
 	SDL_DisplayID* displays = SDL_GetDisplays(&displayCount);
-	SDL_DisplayID displayID = displays[displayIndex];
-	SDL_GetDisplayUsableBounds(displayID, &r);
+	if (displayIndex >= 0 && displayIndex < displayCount)
+		SDL_GetDisplayUsableBounds(displays[displayIndex], &r);
+	else
+		r = {};
 	SDL_free(displays);
 }
 
