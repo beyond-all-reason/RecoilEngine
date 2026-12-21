@@ -2,8 +2,6 @@
 
 #include "GameHelper.h"
 
-#include <limits>
-
 #include "Camera.h"
 #include "GameSetup.h"
 #include "Game/GlobalUnsynced.h"
@@ -170,9 +168,8 @@ void CGameHelper::DoExplosionDamage(
 		// damage directly
 		unit->DoDamage(expDamages, expImpulse, owner, weaponDefID, projectileID);
 	} else {
-		// Zero speed used to convert infinity or NaN to INT_MIN on x86.
 		const int delay = (expSpeed == 0.0f)
-			? std::numeric_limits<int>::min()
+			? 0
 			: spring::SyncedFloatToInt(expDist / expSpeed);
 
 		// Wrap in unsigned arithmetic before masking the ring buffer index.
