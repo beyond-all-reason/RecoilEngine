@@ -26,6 +26,7 @@
 #include "System/Log/ILog.h"
 #include "System/EventHandler.h"
 #include "System/SpringMath.h"
+#include "System/SafeUtil.h"
 #include "System/StringUtil.h"
 #include <assert.h>
 
@@ -297,7 +298,7 @@ void CMobileCAI::GiveCommandReal(const Command& c, bool fromSynced)
 				return;
 
 			// toggle between the "land" and "fly" idle-modes
-			airMT->autoLand = (int(c.GetParam(0)) == 1);
+			airMT->autoLand = (spring::SyncedFloatToInt(c.GetParam(0)) == 1);
 
 			if (!airMT->owner->beingBuilt) {
 				if (!airMT->autoLand)
@@ -955,7 +956,7 @@ void CMobileCAI::ExecuteAttack(Command& c)
 
 	// if our target is dead or we lost it then stop attacking
 	// NOTE: unit should actually just continue to target area!
-	if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(int(c.GetParam(0))) == 0)) {
+	if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(spring::SyncedFloatToInt(c.GetParam(0))) == 0)) {
 		// cancel keeppointingto
 		StopMoveAndFinishCommand();
 		return;
@@ -1389,7 +1390,7 @@ void CMobileCAI::ExecuteLoadUnits(Command& c)
 				} else {
 					const Command& currentUnitCommand = unit->commandAI->commandQue[0];
 
-					if ((currentUnitCommand.GetID() == CMD_LOAD_ONTO) && (currentUnitCommand.GetNumParams() == 1) && (int(currentUnitCommand.GetParam(0)) == owner->id)) {
+					if ((currentUnitCommand.GetID() == CMD_LOAD_ONTO) && (currentUnitCommand.GetNumParams() == 1) && (spring::SyncedFloatToInt(currentUnitCommand.GetParam(0)) == owner->id)) {
 						if ((unit->moveType->progressState == AMoveType::Failed) && (owner->moveType->progressState == AMoveType::Failed)) {
 							unit->commandAI->FinishCommand();
 							StopMoveAndFinishCommand();
@@ -1409,7 +1410,7 @@ void CMobileCAI::ExecuteLoadUnits(Command& c)
 				return;
 			}
 
-			if (!owner->CanTransport(unit) || !UpdateTargetLostTimer(int(c.GetParam(0)))) {
+			if (!owner->CanTransport(unit) || !UpdateTargetLostTimer(spring::SyncedFloatToInt(c.GetParam(0)))) {
 				StopMoveAndFinishCommand();
 				return;
 			}
@@ -1603,7 +1604,7 @@ bool CMobileCAI::AllowedCommand(const Command& c, bool fromSynced)
 				if (fromSynced) {
 					// point transported buildings (...) in their wanted direction after unloading
 					for (const CUnit::TransportedUnit& tu: transportees) {
-						tu.unit->buildFacing = std::abs(int(c.GetParam(4))) % NUM_FACINGS;
+						tu.unit->buildFacing = std::abs(spring::SyncedFloatToInt(c.GetParam(4)) % NUM_FACINGS);
 					}
 				}
 			}
