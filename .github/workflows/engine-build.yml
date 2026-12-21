@@ -194,9 +194,18 @@ jobs:
           digest=${image_version[${{ matrix.system.target }}]}
           ghcr_image=ghcr.io/${{ github.repository_owner }}/recoil-build-${{ matrix.system.target }}
 
+          image="$ghcr_image@$digest"
           docker version
-          docker pull $ghcr_image@$digest
-          echo "image=$ghcr_image@$digest" >> "$GITHUB_OUTPUT"
+          docker pull "$image"
+
+          # The published image digests are updated after the Docker Images Build workflow passes.
+          # Until then, build against the SDL3 image defined in this checkout.
+          if ! docker run --rm "$image" sh -c 'test -f "${MINGWLIBS:-/usr}/include/SDL3/SDL.h"'; then
+            src/docker-build-v2/images/${{ matrix.system.target }}/build.sh
+            image=recoil-build-${{ matrix.system.target }}:latest
+          fi
+
+          echo "image=$image" >> "$GITHUB_OUTPUT"
       - name: Build
         # Instead of manually running docker, it would be cool to just run whole GitHub actions
         # in container, but unfortunately ubuntu 18.04 is just too old to be able to do it ;(.
