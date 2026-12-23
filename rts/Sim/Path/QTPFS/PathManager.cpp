@@ -258,15 +258,10 @@ QTPFS::PathManager::~PathManager() {
 	};
 
 	nodeLayerUpdatePriorityOrder.clear();
-	for (unsigned int layerNum = 0; layerNum < nodeLayers.size(); layerNum++) {
-		auto& nodeLayer = nodeLayers[layerNum];
-		for (int i = 0; i < nodeLayer.GetRootNodeCount(); ++i){
-			auto curRootNode = nodeLayer.GetPoolNode(i);
-			curRootNode->Merge(nodeLayers[layerNum]);
-		}
+	// The layers own their nodes. Merging roots here would grow the free lists just before destruction.
+	for (auto& nodeLayer : nodeLayers)
+		nodeLayer.Clear();
 
-		nodeLayers[layerNum].Clear();
-	}
 	std::for_each(pathTraces.begin(), pathTraces.end(), [](std::pair<unsigned int, QTPFS::PathSearchTrace::Execution*>& t){delete t.second;} );
 
 	auto clearTrackers = [](auto& track){
