@@ -695,7 +695,8 @@ size_t CGameHelper::GenerateWeaponTargets(const CWeapon* weapon, const CUnit* av
 
 	// copy on purpose since the below calls lua
 	QuadFieldQuery qfQuery;
-	quadField.GetQuads(qfQuery, ownerPos, scanRadius);
+	const float3 scanPos = ownerPos;
+	quadField.GetQuads(qfQuery, scanPos, scanRadius);
 
 	targets.reserve(32);
 
@@ -703,6 +704,11 @@ size_t CGameHelper::GenerateWeaponTargets(const CWeapon* weapon, const CUnit* av
 
 	for (int t = 0; t < teamHandler.ActiveAllyTeams(); ++t) {
 		if (teamHandler.Ally(weaponOwner->allyteam, t))
+			continue;
+
+		// skip allyteams without units in the scanned quads; uses scanPos
+		// because Lua calls for earlier allyteams can move the owner
+		if (!quadField.MayHaveAllyTeamUnits(scanPos, scanRadius, t))
 			continue;
 
 		for (const int qi: *qfQuery.quads) {
