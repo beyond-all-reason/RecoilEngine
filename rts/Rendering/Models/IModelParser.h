@@ -3,12 +3,14 @@
 #ifndef IMODELPARSER_H
 #define IMODELPARSER_H
 
+#include <new>
 #include <vector>
 #include <string>
 #include <mutex>
 #include <condition_variable>
 #include <future>
 
+#include "3DModelDefs.hpp"
 #include "System/UnorderedMap.hpp"
 
 struct S3DModel;
@@ -20,6 +22,24 @@ public:
 	virtual void Init() {}
 	virtual void Kill() {}
 	virtual void Load(S3DModel& model, const std::string& name) = 0;
+
+protected:
+	// Called under the parser's pool lock. Keep existing piece pointers stable
+	// and reuse pieces cleared by Kill() before constructing any more.
+	template<typename Piece>
+	static Piece* AllocPoolPiece(std::vector<Piece>& pool, auto& used)
+	{
+		constexpr unsigned int limit = MAX_MODEL_OBJECTS * AVG_MODEL_PIECES;
+		if (used >= limit)
+			throw std::bad_alloc();
+
+		if (pool.empty())
+			pool.reserve(limit);
+		if (used == pool.size())
+			pool.emplace_back();
+
+		return &pool[used++];
+	}
 };
 
 

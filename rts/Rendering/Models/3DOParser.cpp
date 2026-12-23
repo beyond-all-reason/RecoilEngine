@@ -345,18 +345,7 @@ S3DOPiece* C3DOParser::AllocPiece()
 	RECOIL_DETAILED_TRACY_ZONE;
 	std::lock_guard<spring::mutex> lock(poolMutex);
 
-	// lazily reserve pool here instead of during Init
-	// this way games using only one model-type do not
-	// cause redundant allocation
-	if (piecePool.empty())
-		piecePool.resize(MAX_MODEL_OBJECTS * AVG_MODEL_PIECES);
-
-	if (numPoolPieces >= piecePool.size()) {
-		throw std::bad_alloc();
-		return nullptr;
-	}
-
-	return &piecePool[numPoolPieces++];
+	return AllocPoolPiece(piecePool, numPoolPieces);
 }
 
 S3DOPiece* C3DOParser::LoadPiece(S3DModel* model, S3DOPiece* parent, const std::vector<uint8_t>& buf, int pos)

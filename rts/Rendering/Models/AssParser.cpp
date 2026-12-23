@@ -975,18 +975,7 @@ SAssPiece* CAssParser::AllocPiece()
 	RECOIL_DETAILED_TRACY_ZONE;
 	std::lock_guard<spring::mutex> lock(poolMutex);
 
-	// lazily reserve pool here instead of during Init
-	// this way games using only one model-type do not
-	// cause redundant allocation
-	if (piecePool.empty())
-		piecePool.resize(MAX_MODEL_OBJECTS * AVG_MODEL_PIECES);
-
-	if (numPoolPieces >= piecePool.size()) {
-		throw std::bad_alloc();
-		return nullptr;
-	}
-
-	return &piecePool[numPoolPieces++];
+	return AllocPoolPiece(piecePool, numPoolPieces);
 }
 
 SAssPiece* CAssParser::LoadPiece(
