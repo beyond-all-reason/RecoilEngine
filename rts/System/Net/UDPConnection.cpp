@@ -1039,6 +1039,15 @@ void UDPConnection::SendIfNecessary(bool flushed)
 	}
 
 	// on a lossy connection chunks can be sent multiple times, see switch above
+	// these extra copies are skipped while more data waits behind the bandwidth
+	// limit: there every copy delays the waiting data (e.g. the backlog sent to a
+	// joining client) by its own size, and lost chunks are still resent when the
+	// receiver reports them missing (NAK)
+	if (!outgoingData.empty() || !newChunks.empty()) {
+		UpdateResendRequests();
+		return;
+	}
+
 	for (int i = unackPrevSize; i < unackedChunks.size(); ++i) {
 		RequestResend(unackedChunks[i], true);
 	}
