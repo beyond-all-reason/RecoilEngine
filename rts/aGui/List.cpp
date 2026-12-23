@@ -2,7 +2,9 @@
 
 #include "List.h"
 
-#include <SDL_mouse.h>
+#include <algorithm>
+#include <cmath>
+#include <SDL3/SDL_mouse.h>
 
 #include "Rendering/Fonts/glFont.h"
 #include "Rendering/GlobalRendering.h"
@@ -93,18 +95,6 @@ bool List::MousePress(int x, int y, int button)
 int List::NumDisplay()
 {
 	return std::max(1.0f, (size[1] - 2.0f * borderSpacing) / (itemHeight + itemSpacing));
-}
-
-void List::ScrollUpOne()
-{
-	if(topIndex > 0)
-		--topIndex;
-}
-
-void List::ScrollDownOne()
-{
-	if(topIndex + NumDisplay() < filteredItems->size())
-		++topIndex;
 }
 
 void List::MouseMove(int x, int y, int dx,int dy, int button)
@@ -296,57 +286,59 @@ void List::DrawSelf()
 bool List::HandleEventSelf(const SDL_Event& ev)
 {
 	switch (ev.type) {
-		case SDL_MOUSEBUTTONDOWN: {
-			hasFocus = gui->MouseOverElement(GetRoot(), ev.button.x, ev.button.y);
-			if(MouseOver(ev.button.x, ev.button.y)) {
+		case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+			int mx = int(ev.button.x);
+			int my = int(ev.button.y);
+			hasFocus = gui->MouseOverElement(GetRoot(), mx, my);
+			if(MouseOver(mx, my)) {
 				if(hasFocus) {
-					MousePress(ev.button.x, ev.button.y, ev.button.button);
+					MousePress(mx, my, ev.button.button);
 					return true;
 				}
 			}
 			break;
 		}
-		case SDL_MOUSEBUTTONUP: {
+		case SDL_EVENT_MOUSE_BUTTON_UP: {
 			if (!hasFocus)
 				break;
-			if (MouseOver(ev.button.x, ev.button.y) || activeScrollbar)
+			if (MouseOver(int(ev.button.x), int(ev.button.y)) || activeScrollbar)
 			{
-				MouseRelease(ev.button.x, ev.button.y, ev.button.button);
+				MouseRelease(int(ev.button.x), int(ev.button.y), ev.button.button);
 				return true;
 			}
 			break;
 		}
-		case SDL_MOUSEWHEEL: {
-			int mousex, mousey;
-			SDL_GetMouseState(&mousex, &mousey);
-			if(hasFocus && MouseOver(mousex, mousey)) {
-				if (ev.wheel.y > 0) {
-					ScrollUpOne();
-				} else {
-					ScrollDownOne();
-				}
-				return true;
-			}
+		case SDL_EVENT_MOUSE_WHEEL: {
+			if (!hasFocus || ev.wheel.y == 0.0f || !MouseOver(int(ev.wheel.mouse_x), int(ev.wheel.mouse_y)))
+				break;
+
+			float rows;
+			wheelRemainder = std::modf(wheelRemainder + ev.wheel.y, &rows);
+			const int last = std::max(0, int(filteredItems->size()) - NumDisplay());
+			topIndex = std::clamp(topIndex - rows, 0.0f, float(last));
+			return true;
 		} break;
-		case SDL_MOUSEMOTION: {
+		case SDL_EVENT_MOUSE_MOTION: {
 			if (!hasFocus)
 				break;
-			if (MouseOver(ev.motion.x, ev.motion.y) || activeScrollbar)
+			int mx = int(ev.motion.x);
+			int my = int(ev.motion.y);
+			if (MouseOver(mx, my) || activeScrollbar)
 			{
-				MouseMove(ev.motion.x, ev.motion.y, ev.motion.xrel, ev.motion.yrel, ev.motion.state);
+				MouseMove(mx, my, int(ev.motion.xrel), int(ev.motion.yrel), 0);
 				return true;
 			}
 			break;
 		}
-		case SDL_KEYDOWN: {
+		case SDL_EVENT_KEY_DOWN: {
 			if (!hasFocus)
 				break;
-			if(ev.key.keysym.sym == SDLK_ESCAPE)
+			if(ev.key.key == SDLK_ESCAPE)
 			{
 				hasFocus = false;
 				break;
 			}
-			return KeyPressed(ev.key.keysym.sym, false);
+			return KeyPressed(ev.key.key, false);
 		}
 	}
 	return false;

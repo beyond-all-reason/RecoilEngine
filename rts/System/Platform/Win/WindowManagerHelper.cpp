@@ -1,8 +1,11 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "System/Platform/WindowManagerHelper.h"
-#include <SDL_hints.h>
-#include <SDL_syswm.h>
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_properties.h>
+#include <SDL3/SDL_video.h>
+
 #include <windows.h>
 
 #include <cassert>
@@ -37,11 +40,12 @@ int GetWindowState(SDL_Window* window)
 	WINDOWPLACEMENT wp;
 	wp.length = sizeof(WINDOWPLACEMENT);
 
-	struct SDL_SysWMinfo info;
-	SDL_VERSION(&info.version);
-	SDL_GetWindowWMInfo(window, &info);
+	const SDL_PropertiesID props = SDL_GetWindowProperties(window);
+	HWND hwnd = (HWND)SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+	if (!hwnd)
+		return 0;
 
-	if (GetWindowPlacement(info.info.win.window, &wp)) {
+	if (GetWindowPlacement(hwnd, &wp)) {
 		if (wp.showCmd == SW_SHOWMAXIMIZED)
 			state = SDL_WINDOW_MAXIMIZED;
 		if (wp.showCmd == SW_SHOWMINIMIZED)
@@ -56,11 +60,11 @@ int GetWindowState(SDL_Window* window)
 void SetWindowResizable(SDL_Window* window, bool resizable)
 {
 #ifndef HEADLESS
-	SDL_SysWMinfo info;
-	SDL_VERSION(&info.version);
-	SDL_GetWindowWMInfo(window, &info);
+	const SDL_PropertiesID props = SDL_GetWindowProperties(window);
+	HWND hwnd = (HWND)SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+	if (!hwnd)
+		return;
 
-	HWND hwnd = info.info.win.window;
 	DWORD style = GetWindowLong(hwnd, GWL_STYLE);
 	if (resizable) {
 		style |= (WS_THICKFRAME | WS_MAXIMIZEBOX);
@@ -75,12 +79,12 @@ void SetWindowResizable(SDL_Window* window, bool resizable)
 void LowerWindow(SDL_Window* window)
 {
 #ifndef HEADLESS
-	SDL_SysWMinfo info;
-	SDL_VERSION(&info.version);
-	if (!SDL_GetWindowWMInfo(window, &info))
+	const SDL_PropertiesID props = SDL_GetWindowProperties(window);
+	HWND hwnd = (HWND)SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+	if (!hwnd)
 		return;
 
-	SetWindowPos(info.info.win.window, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 #endif
 }
 
@@ -89,7 +93,7 @@ void SetNoInitialFocus(SDL_Window* window)
 {
 #ifndef HEADLESS
 	// on Windows the hint alone keeps the focus away
-	assert(SDL_GetHintBoolean(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, SDL_FALSE));
+	assert(!SDL_GetHintBoolean(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, true));
 #endif
 }
 
