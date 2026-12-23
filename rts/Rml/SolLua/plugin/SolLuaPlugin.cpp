@@ -140,7 +140,9 @@ namespace Rml::SolLua
 	}
 
 	void SolLuaPlugin::AddContextTracking(Context* context) {
-		luaContexts.emplace_back(context);
+		// CreateContext returns the existing context when a name is reused
+		if (!OwnsContext(context))
+			luaContexts.emplace_back(context);
 	}
 
 	void SolLuaPlugin::OnContextDestroy(Context* context) {

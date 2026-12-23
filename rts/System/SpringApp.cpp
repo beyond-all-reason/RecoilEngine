@@ -7,6 +7,9 @@
 #include <SDL.h>
 #include <System/GflagsExt.h>
 
+// before Xlib, whose macros (None, Always, ...) break RmlUi's headers
+#include "Rml/Backends/RmlUi_Backend.h"
+
 #ifdef _WIN32
 //windows workarrounds
 #undef KeyPress
@@ -25,7 +28,6 @@
 
 #include "Rendering/GL/myGL.h"
 #include "System/SpringApp.h"
-#include "Rml/Backends/RmlUi_Backend.h"
 #ifndef HEADLESS
 #include "aGui/Gui.h"
 #endif

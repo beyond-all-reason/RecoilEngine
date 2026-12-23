@@ -196,6 +196,11 @@ TEST_CASE("Two Lua states creating the same context name get their own context; 
 		CHECK(a["missing"].get<Rml::Context*>() == nullptr);
 		CHECK(pluginA->GetContexts().size() == 1);
 
+		// creating the same name again returns the same context and lists it once
+		REQUIRE(a.safe_script("again = RmlUi.CreateContext('shared')").valid());
+		CHECK(a["again"].get<Rml::Context*>() == contextA);
+		CHECK(pluginA->GetContexts().size() == 1);
+
 		// state A shuts down: only its context goes
 		RmlGui::markedForRemoval.clear();
 		pluginA->RemoveLuaItems();
