@@ -3,6 +3,7 @@
 #ifndef LUA_CONTEXT_DATA_H
 #define LUA_CONTEXT_DATA_H
 
+#include "lib/lua/include/LuaJit.h"
 #include "Lua/LuaAllocState.h"
 #include "Lua/LuaGarbageCollectCtrl.h"
 #include "LuaMemPool.h"
@@ -97,6 +98,7 @@ public:
 	int readAllyTeam;
 	int selectTeam;
 
+	LuaJitIO jitIO;
 	SLuaAllocState allocState;
 	SLuaGarbageCollectCtrl gcCtrl;
 
