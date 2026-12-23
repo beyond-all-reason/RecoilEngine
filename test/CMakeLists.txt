@@ -636,10 +636,10 @@ endif()
 	target_include_directories(test_${test_name} PRIVATE ${ENGINE_SOURCE_DIR}/lib/lua/include)
 
 ################################################################################
-### LuaAbsIndex
-	set(test_name LuaAbsIndex)
+### Lua API tests
+foreach(test_name IN ITEMS LuaAbsIndex LuaStringFormat)
 	set(test_src
-			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testLuaAbsIndex.cpp"
+			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/test${test_name}.cpp"
 			"${ENGINE_SOURCE_DIR}/Lua/LuaMemPool.cpp"
 			"${ENGINE_SOURCE_DIR}/System/Misc/SpringTime.cpp"
 			${sources_engine_System_Threading}
@@ -653,6 +653,7 @@ endif()
 	add_spring_test(${test_name} "${test_src}" "${test_libs}" "")
 	target_include_directories(test_${test_name} PRIVATE ${ENGINE_SOURCE_DIR}/lib/)
 	target_include_directories(test_${test_name} PRIVATE ${ENGINE_SOURCE_DIR}/lib/lua/include)
+endforeach()
 
 ################################################################################
 ### MemPoolTypes
