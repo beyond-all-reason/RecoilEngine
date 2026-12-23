@@ -1,5 +1,8 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
+#if defined(__linux__)
+	#include "System/Platform/Linux/Futex.h"
+#endif
 #include "System/Threading/ThreadPool.h"
 #include "System/Log/ILog.h"
 #include "System/Threading/SpringThreading.h"
@@ -9,7 +12,9 @@
 
 #include <vector>
 #include <atomic>
+#include <chrono>
 #include <future>
+#include <thread>
 
 #include <catch_amalgamated.hpp>
 
@@ -343,3 +348,22 @@ TEST_CASE("Cleanup")
 	CHECK(ThreadPool::GetNumThreads() == 1);
 }
 
+
+#if defined(__linux__)
+TEST_CASE("one notification releases a sleeping worker")
+{
+	struct Signal: linux_signal {
+		using linux_signal::sleepers;
+	} signal;
+
+	auto worker = std::async(std::launch::async, [&] { signal.wait_for(spring_msecs(750)); });
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+	while (signal.sleepers.load() == 0 && std::chrono::steady_clock::now() < deadline)
+		std::this_thread::yield();
+
+	REQUIRE(signal.sleepers.load() == 1);
+	signal.notify_all();
+	CHECK(worker.wait_for(std::chrono::milliseconds(250)) == std::future_status::ready);
+	worker.get();
+}
+#endif
