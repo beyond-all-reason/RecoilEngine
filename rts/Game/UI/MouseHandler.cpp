@@ -272,8 +272,20 @@ void CMouseHandler::MouseMove(int x, int y, int dx, int dy)
 	}
 
 	const int movedPixels = (int)fastmath::sqrt_sse(float(dx*dx + dy*dy));
-	buttons[SDL_BUTTON_LEFT ].movement += movedPixels;
-	buttons[SDL_BUTTON_RIGHT].movement += movedPixels;
+
+	// A drag is measured by how far the cursor got from where the button went down, not by the
+	// length of its path, so a click whose cursor shakes a few pixels stays a click (and keeps
+	// its double-click) instead of becoming an empty selection box.
+	for (const int button: {SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT}) {
+		ButtonPressEvt& bp = buttons[button];
+
+		if (!bp.pressed)
+			continue;
+
+		bp.offset.x += dx;
+		bp.offset.y += dy;
+		bp.movement = std::max({bp.movement, std::abs(bp.offset.x), std::abs(bp.offset.y)});
+	}
 
 	if (game != nullptr && !game->IsGameOver())
 		playerHandler.Player(gu->myPlayerNum)->currentStats.mousePixels += movedPixels;
@@ -353,7 +365,7 @@ void CMouseHandler::MousePress(int x, int y, int button)
 	bp.y        = y;
 	bp.camPos   = camera->GetPos();
 	bp.dir      = (dir = GetCursorCameraDir(x, y));
-	bp.movement = 0;
+	CancelButtonMovement(button);
 
 	pressedBitMask |= 1 << button;
 

@@ -42,7 +42,10 @@ public:
 	void HideMouse();
 	void ShowMouse();
 	void ToggleMiddleClickScroll(); /// lock+hide
-	void CancelButtonMovement(int button) { buttons[button].movement = 0; }
+	void CancelButtonMovement(int button) {
+		buttons[button].movement = 0;
+		buttons[button].offset = {0, 0};
+	}
 	void WarpMouse(int x, int y, bool moveSystemPointer = true);
 
 	void DrawSelectionBox() const; /// draw mousebox (selection box)
@@ -167,6 +170,7 @@ public:
 		bool chorded = false;
 		int x = 0;
 		int y = 0;
+		int2 offset = {0, 0}; ///< accumulated motion since press or cancellation
 		float3 camPos;
 		float3 dir;
 		float time = 0.0f;
