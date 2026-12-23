@@ -2517,15 +2517,13 @@ static std::vector<int> gtuObjectIDs;
 // used by GetTeamUnitsCounts
 static std::vector< std::pair<int, int> > gtuDefCounts;
 
-static bool PushVisibleUnits(
+static void PushVisibleUnits(
 	lua_State* L,
 	const std::vector<CUnit*>& defUnits,
 	int unitDefID,
 	unsigned int* unitCount,
 	unsigned int* defCount
 ) {
-	bool createdTable = false;
-
 	for (const CUnit* unit: defUnits) {
 		if (!LuaUtils::IsUnitVisible(L, unit))
 			continue;
@@ -2536,9 +2534,7 @@ static bool PushVisibleUnits(
 		}
 
 		// push new table for first unit of type <unitDefID> to be visible
-		if (!createdTable) {
-			createdTable = true;
-
+		if (*unitCount == 0) {
 			lua_pushnumber(L, unitDefID);
 			lua_createtable(L, defUnits.size(), 0);
 
@@ -2547,10 +2543,8 @@ static bool PushVisibleUnits(
 
 		// add count-th unitID to table
 		lua_pushnumber(L, unit->id);
-		lua_rawseti(L, -2, (*unitCount)++);
+		lua_rawseti(L, -2, ++(*unitCount));
 	}
-
-	return createdTable;
 }
 
 static inline void InsertSearchUnitDefs(const UnitDef* ud, bool allied)
@@ -2585,7 +2579,6 @@ int LuaSyncedRead::GetTeamUnitsSorted(lua_State* L)
 	const int teamID = team->teamNum;
 
 	unsigned int defCount = 0;
-	unsigned int unitCount = 1;
 
 	// table = {[unitDefID] = {[1] = unitID, [2] = unitID, ...}}
 	lua_createtable(L, unitDefHandler->NumUnitDefs(), 0);
@@ -2601,10 +2594,11 @@ int LuaSyncedRead::GetTeamUnitsSorted(lua_State* L)
 			lua_pushnumber(L, i + 1);
 			lua_createtable(L, unitsByDef.size(), 0);
 			defCount++;
+			unsigned int unitCount = 0;
 
 			for (const CUnit* unit: unitsByDef) {
 				lua_pushnumber(L, unit->id);
-				lua_rawseti(L, -2, unitCount++);
+				lua_rawseti(L, -2, ++unitCount);
 			}
 			lua_rawset(L, -3);
 		}
@@ -2622,7 +2616,8 @@ int LuaSyncedRead::GetTeamUnitsSorted(lua_State* L)
 			if (ud->decoyDef != nullptr)
 				continue;
 
-			bool createdTable = PushVisibleUnits(L, unitHandler.GetUnitsByTeamAndDef(teamID, unitDefID), unitDefID, &unitCount, &defCount);
+			unsigned int unitCount = 0;
+			PushVisibleUnits(L, unitHandler.GetUnitsByTeamAndDef(teamID, unitDefID), unitDefID, &unitCount, &defCount);
 
 			// for all decoy-defs of unitDefID, add decoy units under the same ID
 			const auto& decoyMap = unitDefHandler->GetDecoyDefIDs();
@@ -2630,11 +2625,11 @@ int LuaSyncedRead::GetTeamUnitsSorted(lua_State* L)
 
 			if (decoyMapIt != decoyMap.end()) {
 				for (int decoyDefID: decoyMapIt->second) {
-					createdTable |= PushVisibleUnits(L, unitHandler.GetUnitsByTeamAndDef(teamID, decoyDefID), unitDefID, &unitCount, &defCount);
+					PushVisibleUnits(L, unitHandler.GetUnitsByTeamAndDef(teamID, decoyDefID), unitDefID, &unitCount, &defCount);
 				}
 			}
 
-			if (createdTable)
+			if (unitCount != 0)
 				lua_rawset(L, -3);
 
 		}
@@ -2643,13 +2638,13 @@ int LuaSyncedRead::GetTeamUnitsSorted(lua_State* L)
 			LuaPushString(L, "unknown");
 
 			defCount += 1;
-			unitCount = 1;
+			unsigned int unitCount = 0;
 
 			lua_createtable(L, gtuObjectIDs.size(), 0);
 
 			for (int unitID: gtuObjectIDs) {
 				lua_pushnumber(L, unitID);
-				lua_rawseti(L, -2, unitCount++);
+				lua_rawseti(L, -2, ++unitCount);
 			}
 			lua_rawset(L, -3);
 		}
