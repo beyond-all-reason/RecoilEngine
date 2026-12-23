@@ -855,6 +855,12 @@ bool CEventHandler::AllowQuit()
 	return ControlIterateDefTrue(listAllowQuit, &CEventClient::AllowQuit);
 }
 
+bool CEventHandler::AllowTextCommand(const std::string& command, const std::string& args)
+{
+	ZoneScoped;
+	return ControlIterateDefTrue(listAllowTextCommand, &CEventClient::AllowTextCommand, command, args);
+}
+
 void CEventHandler::KeyBindingsChanged()
 {
 	ZoneScoped;

@@ -3997,6 +3997,37 @@ bool CLuaHandle::AllowQuit()
 }
 
 
+/*** Called when the player types a slash command into the engine's chat prompt and presses Enter.
+ *
+ * Every unsynced handle is asked and one `false` is enough to block the command. A blocked line does nothing and is not sent as chat. Only typed commands are asked: key bindings, `Spring.SendCommands`, Skirmish AI text and commands received from other players are not. `/quitforce` is never asked.
+ *
+ * @function Callins:AllowTextCommand
+ * @param command string lower-case command name, without the slash
+ * @param args string the rest of the line, as the command receives it
+ * @return boolean allow false blocks the command
+ */
+bool CLuaHandle::AllowTextCommand(const std::string& command, const std::string& args)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	LUA_CALL_IN_CHECK(L, true);
+	luaL_checkstack(L, 4, __func__);
+	static const LuaHashString cmdStr(__func__);
+
+	if (!cmdStr.GetGlobalFunc(L))
+		return true;
+
+	lua_pushsstring(L, command);
+	lua_pushsstring(L, args);
+
+	if (!RunCallIn(L, cmdStr, 2, 1))
+		return true;
+
+	const bool retval = luaL_optboolean(L, -1, true);
+	lua_pop(L, 1);
+	return retval;
+}
+
+
 /*** Called when text is entered into the console (e.g. `Spring.Echo`).
  *
  * @function Callins:AddConsoleLine
