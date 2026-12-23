@@ -18,6 +18,12 @@ jobs:
     name: Regenerate library
     runs-on: ubuntu-latest
     steps:
+      - name: Validate library repository
+        if: ${{ !contains(vars.RECOIL_LUA_LIBRARY_RESPOSITORY, '/') }}
+        run: |
+          echo "::error::Set RECOIL_LUA_LIBRARY_RESPOSITORY to owner/repository."
+          exit 1
+
       - name: Configure git
         run: |
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
