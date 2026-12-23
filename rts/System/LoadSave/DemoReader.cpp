@@ -85,6 +85,26 @@ CDemoReader::CDemoReader(const std::string& filename, float curTime): playbackDe
 		playbackDemo->Read(const_cast<char*>(setupScript.data()), setupScript.size());
 	}
 
+	firstChunkPos = playbackDemo->GetPos();
+	ReadFirstChunkHeader(curTime);
+}
+
+
+CDemoReader::~CDemoReader()
+{
+	delete playbackDemo;
+}
+
+
+void CDemoReader::Restart(float curTime)
+{
+	playbackDemo->Seek(firstChunkPos);
+	ReadFirstChunkHeader(curTime);
+}
+
+
+void CDemoReader::ReadFirstChunkHeader(float curTime)
+{
 	playbackDemo->Read((char*)&chunkHeader, sizeof(chunkHeader));
 	chunkHeader.swab();
 
@@ -105,12 +125,6 @@ CDemoReader::CDemoReader(const std::string& filename, float curTime): playbackDe
 		bytesRemaining = playbackDemoSize - curPos;
 	}
 	playbackDemo->Seek(curPos);
-}
-
-
-CDemoReader::~CDemoReader()
-{
-	delete playbackDemo;
 }
 
 

@@ -15,6 +15,7 @@ class ILoadSaveHandler;
 class GameData;
 class CGameSetup;
 class ClientSetup;
+class CDemoReader;
 
 
 namespace netcode {
@@ -58,7 +59,7 @@ private:
 	void AddModArchivesToVFS(const CGameSetup* setup);
 
 	void StartServer(const std::string& setupscript);
-	void StartServerForDemo(const std::string& demoName);
+	void StartServerForDemo(const std::string& demoName, std::unique_ptr<CDemoReader> demoReader);
 
 	/// reads out map, mod and script from demos (with or without a gameSetupScript)
 	void ReadDataFromDemo(const std::string& demoName);

@@ -34,6 +34,11 @@ public:
 	netcode::RawPacket* GetData(const float curTime);
 
 	/**
+	@brief Go back to the first packet, as if the file was opened again at curTime
+	*/
+	void Restart(float curTime);
+
+	/**
 	@brief Whether the demo has reached the end
 	@return true when end reached, false when there is still stuff to read
 	*/
@@ -56,12 +61,16 @@ public:
 	void LoadStats();
 
 private:
+	void ReadFirstChunkHeader(float curTime);
+
+private:
 	CFileHandler* playbackDemo;
 
 	float demoTimeOffset;
 	float nextDemoReadTime;
 	int bytesRemaining;
 	int playbackDemoSize;
+	int firstChunkPos;
 
 	DemoStreamChunkHeader chunkHeader;
 
