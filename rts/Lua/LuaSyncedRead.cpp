@@ -215,6 +215,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetUnitTeam);
 	REGISTER_LUA_CFUNC(GetUnitAllyTeam);
 	REGISTER_LUA_CFUNC(GetUnitNeutral);
+	REGISTER_LUA_CFUNC(GetUnitReclaimable);
 	REGISTER_LUA_CFUNC(GetUnitHealth);
 	REGISTER_LUA_CFUNC(GetUnitIsDead);
 	REGISTER_LUA_CFUNC(GetUnitIsStunned);
@@ -250,6 +251,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetUnitBuildFacing);
 	REGISTER_LUA_CFUNC(GetUnitIsBuilding);
 	REGISTER_LUA_CFUNC(GetUnitWorkerTask);
+	REGISTER_LUA_CFUNC(GetUnitWorkerCapabilities);
 	REGISTER_LUA_CFUNC(GetUnitEffectiveBuildRange);
 	REGISTER_LUA_CFUNC(GetUnitCurrentBuildPower);
 	REGISTER_LUA_CFUNC(GetUnitHarvestStorage);
@@ -311,6 +313,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetFeatureTeam);
 	REGISTER_LUA_CFUNC(GetFeatureAllyTeam);
 	REGISTER_LUA_CFUNC(GetFeatureHealth);
+	REGISTER_LUA_CFUNC(GetFeatureReclaimable);
 	REGISTER_LUA_CFUNC(GetFeatureHeight);
 	REGISTER_LUA_CFUNC(GetFeatureRadius);
 	REGISTER_LUA_CFUNC(GetFeaturePosition);
@@ -4160,6 +4163,22 @@ int LuaSyncedRead::GetUnitNeutral(lua_State* L)
 	return 1;
 }
 
+/***
+ *
+ * @function Spring.GetUnitReclaimable
+ * @param unitID UnitID
+ * @return boolean? isReclaimable
+ */
+int LuaSyncedRead::GetUnitReclaimable(lua_State* L)
+{
+	const CUnit* unit = ParseInLosUnit(L, __func__, 1);
+	if (unit == nullptr)
+		return 0;
+
+	lua_pushboolean(L, unit->isReclaimable);
+	return 1;
+}
+
 
 /***
  *
@@ -4739,6 +4758,31 @@ int LuaSyncedRead::GetUnitWorkerTask(lua_State* L)
 		return GetFactoryWorkerTask(L, factory);
 
 	return 0;
+}
+
+/***
+ * @function Spring.GetUnitWorkerCapabilities
+ * @param unitID UnitID
+ * @return boolean? canAssist
+ * @return boolean canRepair
+ * @return boolean canReclaim
+ * @return boolean canResurrect
+ * @return boolean canCapture
+ * @return boolean canRestore
+ */
+int LuaSyncedRead::GetUnitWorkerCapabilities(lua_State* L)
+{
+	const CUnit* unit = ParseInLosUnit(L, __func__, 1);
+	if (unit == nullptr)
+		return 0;
+
+	lua_pushboolean(L, unit->canAssist);
+	lua_pushboolean(L, unit->canRepair);
+	lua_pushboolean(L, unit->canReclaim);
+	lua_pushboolean(L, unit->canResurrect);
+	lua_pushboolean(L, unit->canCapture);
+	lua_pushboolean(L, unit->canRestore);
+	return 6;
 }
 
 /***
@@ -6408,11 +6452,13 @@ int LuaSyncedRead::GetUnitCurrentCommand(lua_State* L)
 		return 0;
 
 	const Command& cmd = queue->at(cmdIndex);
+	const unsigned int numParams = cmd.GetNumParams();
+	luaL_checkstack(L, 3 + numParams, __func__);
+
 	lua_pushnumber(L, cmd.GetID());
 	lua_pushnumber(L, cmd.GetOpts());
 	lua_pushnumber(L, cmd.GetTag());
 
-	const unsigned int numParams = cmd.GetNumParams();
 	for (unsigned int i = 0; i < numParams; ++i)
 		lua_pushnumber(L, cmd.GetParam(i));
 
@@ -7010,6 +7056,22 @@ int LuaSyncedRead::GetFeatureHealth(lua_State* L)
 	lua_pushnumber(L, feature->def->health);
 	lua_pushnumber(L, feature->resurrectProgress);
 	return 3;
+}
+
+/***
+ *
+ * @function Spring.GetFeatureReclaimable
+ * @param featureID FeatureID
+ * @return boolean? isReclaimable
+ */
+int LuaSyncedRead::GetFeatureReclaimable(lua_State* L)
+{
+	const CFeature* feature = ParseFeature(L, __func__, 1);
+	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+		return 0;
+
+	lua_pushboolean(L, feature->isReclaimable);
+	return 1;
 }
 
 

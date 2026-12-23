@@ -24,13 +24,13 @@ jobs:
       matrix:
         system:
           - target: amd64-linux
-            runs-on: ubuntu-24.04
+            runs-on: ubuntu-26.04
           - target: arm64-linux
-            runs-on: ubuntu-24.04-arm
+            runs-on: ubuntu-26.04-arm
           - target: amd64-windows
-            runs-on: ubuntu-24.04
+            runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Build
         run: |
           # Disabling cache to make sure that operations like git clone are
@@ -58,9 +58,9 @@ jobs:
       packages: write
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -80,6 +80,6 @@ jobs:
             sed -i -r "s/(image_version\[$system\]=)(.*)/\1$digest/" docker-build-v2/images_versions.sh
           done
       - name: Commit and push
-        uses: stefanzweifel/git-auto-commit-action@v7
+        uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6 # v7.3.1
         with:
           commit_message: Automatic docker build image update from ${{ github.sha }}

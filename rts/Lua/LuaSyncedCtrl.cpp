@@ -213,6 +213,7 @@ bool LuaSyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(SetUnitMetalExtraction);
 	REGISTER_LUA_CFUNC(SetUnitHarvestStorage);
 	REGISTER_LUA_CFUNC(SetUnitBuildSpeed);
+	REGISTER_LUA_CFUNC(SetUnitWorkerCapabilities);
 	REGISTER_LUA_CFUNC(SetUnitBuildParams);
 	REGISTER_LUA_CFUNC(SetUnitNanoPieces);
 
@@ -229,6 +230,7 @@ bool LuaSyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(SetUnitLandGoal);
 	REGISTER_LUA_CFUNC(ClearUnitGoal);
 	REGISTER_LUA_CFUNC(SetUnitNeutral);
+	REGISTER_LUA_CFUNC(SetUnitReclaimable);
 	REGISTER_LUA_CFUNC(SetUnitTarget);
 	REGISTER_LUA_CFUNC(SetUnitMidAndAimPos);
 	REGISTER_LUA_CFUNC(SetUnitRadiusAndHeight);
@@ -270,6 +272,7 @@ bool LuaSyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(SetFeatureHealth);
 	REGISTER_LUA_CFUNC(SetFeatureMaxHealth);
 	REGISTER_LUA_CFUNC(SetFeatureReclaim);
+	REGISTER_LUA_CFUNC(SetFeatureReclaimable);
 	REGISTER_LUA_CFUNC(SetFeatureResources);
 	REGISTER_LUA_CFUNC(SetFeatureResurrect);
 
@@ -3321,6 +3324,46 @@ int LuaSyncedCtrl::SetUnitBuildSpeed(lua_State* L)
 	return 0;
 }
 
+/*** Sets what orders a builder or a factory can accept.
+ *
+ * @function Spring.SetUnitWorkerCapabilities
+ *
+ * Each capability starts as the UnitDef flag of the same name when the unit is initialized.
+ * A nil argument keeps the current value.
+ *
+ * A change applies only to new orders and generated tasks. Queued commands remain enqueued,
+ * including ones being executed. Work speeds do not change; see `Spring.SetUnitBuildSpeed`.
+ *
+ * @param unitID UnitID
+ * @param canAssist boolean?
+ * @param canRepair boolean?
+ * @param canReclaim boolean?
+ * @param canResurrect boolean?
+ * @param canCapture boolean?
+ * @param canRestore boolean?
+ * @return nil
+ */
+int LuaSyncedCtrl::SetUnitWorkerCapabilities(lua_State* L)
+{
+	CUnit* unit = ParseUnit(L, __func__, 1);
+
+	if (unit == nullptr)
+		return 0;
+
+	if (!unit->unitDef->IsBuilderUnit())
+		return 0;
+
+	unit->SetWorkerCapabilities(
+		luaL_optboolean(L, 2, unit->canAssist),
+		luaL_optboolean(L, 3, unit->canRepair),
+		luaL_optboolean(L, 4, unit->canReclaim),
+		luaL_optboolean(L, 5, unit->canResurrect),
+		luaL_optboolean(L, 6, unit->canCapture),
+		luaL_optboolean(L, 7, unit->canRestore)
+	);
+	return 0;
+}
+
 
 /***
  * @function Spring.SetUnitNanoPieces
@@ -3615,6 +3658,23 @@ int LuaSyncedCtrl::SetUnitNeutral(lua_State* L)
 		return 0;
 
 	unit->SetNeutral(luaL_checkboolean(L, 2));
+	return 0;
+}
+
+/***
+ * @function Spring.SetUnitReclaimable
+ * @param unitID UnitID
+ * @param reclaimable boolean
+ * @return nil
+ */
+int LuaSyncedCtrl::SetUnitReclaimable(lua_State* L)
+{
+	CUnit* unit = ParseUnit(L, __func__, 1);
+
+	if (unit == nullptr)
+		return 0;
+
+	unit->isReclaimable = luaL_checkboolean(L, 2);
 	return 0;
 }
 
@@ -4939,6 +4999,23 @@ int LuaSyncedCtrl::SetFeatureReclaim(lua_State* L)
 		return 0;
 
 	feature->reclaimLeft = luaL_checkfloat(L, 2);
+	return 0;
+}
+
+/***
+ * @function Spring.SetFeatureReclaimable
+ * @param featureID FeatureID
+ * @param reclaimable boolean
+ * @return nil
+ */
+int LuaSyncedCtrl::SetFeatureReclaimable(lua_State* L)
+{
+	CFeature* feature = ParseFeature(L, __func__, 1);
+
+	if (feature == nullptr)
+		return 0;
+
+	feature->isReclaimable = luaL_checkboolean(L, 2);
 	return 0;
 }
 

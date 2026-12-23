@@ -110,6 +110,7 @@ class LuaSyncedRead {
 		static int GetUnitTeam(lua_State* L);
 		static int GetUnitAllyTeam(lua_State* L);
 		static int GetUnitNeutral(lua_State* L);
+		static int GetUnitReclaimable(lua_State* L);
 		static int GetUnitHealth(lua_State* L);
 		static int GetUnitIsDead(lua_State* L);
 		static int GetUnitIsStunned(lua_State* L);
@@ -144,6 +145,7 @@ class LuaSyncedRead {
 		static int GetUnitBuildFacing(lua_State* L);
 		static int GetUnitIsBuilding(lua_State* L);
 		static int GetUnitWorkerTask(lua_State* L);
+		static int GetUnitWorkerCapabilities(lua_State* L);
 		static int GetUnitEffectiveBuildRange(lua_State* L);
 		static int GetUnitCurrentBuildPower(lua_State* L);
 		static int GetUnitHarvestStorage(lua_State* L);
@@ -210,6 +212,7 @@ class LuaSyncedRead {
 		static int GetFeatureTeam(lua_State* L);
 		static int GetFeatureAllyTeam(lua_State* L);
 		static int GetFeatureHealth(lua_State* L);
+		static int GetFeatureReclaimable(lua_State* L);
 		static int GetFeatureHeight(lua_State* L);
 		static int GetFeatureRadius(lua_State* L);
 		static int GetFeatureMass(lua_State* L);

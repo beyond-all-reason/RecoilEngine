@@ -119,7 +119,7 @@ namespace {
 
 	DECLARE_FILTER(Builder, unit->unitDef->IsBuilderUnit())
 	DECLARE_FILTER(Buildoptions, !unit->unitDef->buildOptions.empty())
-	DECLARE_FILTER(Resurrect, unit->unitDef->canResurrect)
+	DECLARE_FILTER(Resurrect, unit->canResurrect)
 	DECLARE_FILTER(Stealth, unit->unitDef->stealth)
 	DECLARE_FILTER(Cloak, unit->unitDef->canCloak)
 	DECLARE_FILTER(Cloaked, unit->isCloaked)

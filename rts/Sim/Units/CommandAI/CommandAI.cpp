@@ -733,7 +733,7 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 		case CMD_CAPTURE: {
 			const CUnit* capturee = GetCommandUnit(c, 0);
 
-			if (!ud->canCapture)
+			if (!owner->canCapture)
 				return false;
 			if (capturee != nullptr && !capturee->pos.IsInBounds())
 				return false;
@@ -745,11 +745,11 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 
 			if (c.IsAreaCommand())
 				return true;
-			if (!ud->canReclaim)
+			if (!owner->canReclaim)
 				return false;
 
 			if (reclaimeeUnit != nullptr) {
-				if (!reclaimeeUnit->unitDef->reclaimable)
+				if (!reclaimeeUnit->isReclaimable)
 					return false;
 				if (!reclaimeeUnit->AllowedReclaim(owner))
 					return false;
@@ -761,31 +761,31 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 				if (reclaimeeFeatureID >= unitHandler.MaxUnits()) {
 					reclaimeeFeature = featureHandler.GetFeature(reclaimeeFeatureID - unitHandler.MaxUnits());
 
-					if (reclaimeeFeature != nullptr && !reclaimeeFeature->def->reclaimable)
+					if (reclaimeeFeature != nullptr && !reclaimeeFeature->isReclaimable)
 						return false;
 				}
 			}
 		} break;
 
 		case CMD_RESTORE: {
-			if (!ud->canRestore || mapDamage->Disabled())
+			if (!owner->canRestore || mapDamage->Disabled())
 				return false;
 		} break;
 
 		case CMD_RESURRECT: {
-			if (!ud->canResurrect)
+			if (!owner->canResurrect)
 				return false;
 		} break;
 
 		case CMD_REPAIR: {
 			const CUnit* repairee = GetCommandUnit(c, 0);
 
-			if (!ud->canRepair && !ud->canAssist)
+			if (!owner->canRepair && !owner->canAssist)
 				return false;
 
 			if (repairee != nullptr && !repairee->pos.IsInBounds())
 				return false;
-			if (repairee != nullptr && ((repairee->beingBuilt && !ud->canAssist) || (!repairee->beingBuilt && !ud->canRepair)))
+			if (repairee != nullptr && ((repairee->beingBuilt && !owner->canAssist) || (!repairee->beingBuilt && !owner->canRepair)))
 				return false;
 		} break;
 	}
@@ -1689,10 +1689,12 @@ void CCommandAI::FinishCommand()
 	// avoid infinite loops: allow as many re-entries per frame as there were
 	// orders queued when the first one finished, so a run of orders that end
 	// as soon as they start (dead or crashing targets) is worked through in
-	// one update, while repeat orders re-pushing themselves still terminate
+	// one update, while repeat orders re-pushing themselves still terminate.
+	// Also cap recursion: a large queue must not exhaust the native stack.
 	if (lastFinishCommand != gs->frameNum) {
 		lastFinishCommand = gs->frameNum;
-		finishCommandBudget = static_cast<int>(commandQue.size());
+		constexpr size_t MAX_FINISH_COMMAND_REENTRIES = 64;
+		finishCommandBudget = static_cast<int>(std::min(commandQue.size(), MAX_FINISH_COMMAND_REENTRIES));
 	} else if (finishCommandBudget <= 0) {
 		return;
 	} else {

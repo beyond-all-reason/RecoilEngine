@@ -1,18 +1,18 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
-/// REMEMBER TO PORT BAR105 CHANGES!!!
+
+#include <cstdint>
 
 #include "TextWrap.h"
 #include "glFont.h"
 #include "FontLogSection.h"
+#include "FontConstants.hpp"
+#include "TextIterator.hpp"
 #include "System/Log/ILog.h"
 #include "System/SpringMath.h"
 #include "System/StringUtil.h"
 
 #include "System/Misc/TracyDefs.h"
 
-
-static constexpr char32_t spaceUTF16    = 0x20;
-static constexpr char32_t ellipsisUTF16 = 0x2026;
 static const std::string ellipsisUTF8 = utf8::FromUnicode(ellipsisUTF16);
 
 static constexpr const char* spaceStringTable[1 + 10] = {
@@ -28,54 +28,6 @@ static constexpr const char* spaceStringTable[1 + 10] = {
 	"         ",
 	"          ",
 };
-
-
-
-/*******************************************************************************/
-/*******************************************************************************/
-
-uint32_t CTextWrap::SkipColorCodes(const spring::u8string& text, uint32_t idx, ColorCodeText* cctPtr)
-{
-	RECOIL_DETAILED_TRACY_ZONE;
-
-	auto AdvanceAndCopy = [&text, cctPtr](uint32_t& idx, uint32_t c) {
-		if (cctPtr) {
-			std::fill(cctPtr->storage.begin(), cctPtr->storage.end(), 0);
-			std::memcpy(cctPtr->storage.data(), &text[idx], c);
-			cctPtr->size = static_cast<uint8_t>(c);
-		}
-		idx += c;
-	};
-
-	while (idx < text.size()) {
-		switch (text[idx])
-		{
-		case OldColorCodeIndicator:
-			if (fontHandler.disableOldColorIndicators)
-				break;
-			[[fallthrough]];
-		case ColorCodeIndicator: {
-			AdvanceAndCopy(idx, 3 + 1); // I+RGB
-		} continue;
-		case OldColorCodeIndicatorEx:
-			if (fontHandler.disableOldColorIndicators)
-				break;
-			[[fallthrough]];
-		case ColorCodeIndicatorEx: {
-			AdvanceAndCopy(idx, 2 * 4 + 1); // I+RGBA,RGBA
-		} continue;
-		case ColorResetIndicator: {
-			AdvanceAndCopy(idx, 1); // I
-		} continue;
-		default:
-			break; // cause next break to trigger and terminate the loop
-		}
-
-		break;
-	}
-
-	return std::min<uint32_t>(text.size(), idx);
-}
 
 /*******************************************************************************/
 /*******************************************************************************/
@@ -122,7 +74,7 @@ static inline bool IsLowerCase(const char32_t& c)
  * @param strlen total length of the word
  * @return penalty (smaller is better) to split a word at that position
  */
-static inline float GetPenalty(const char32_t& c, unsigned int strpos, unsigned int strlen)
+static inline float GetPenalty(const char32_t& c, uint32_t strpos, uint32_t strlen)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	const float dist = strlen - strpos;
@@ -177,36 +129,60 @@ CTextWrap::word CTextWrap::SplitWord(CTextWrap::word& w, float wantedWidth, bool
 			}
 		}
 
-		float width = 0.0f;
-		int i = 0;
-		float min_penalty = 1e9;
-		unsigned int goodbreak = 0;
-		char32_t c = utf8::GetNextChar(w.text,i);
-		const GlyphInfo* curGlyph = &GetGlyph(c);
-		const GlyphInfo* nextGlyph = curGlyph;
+		// Use TextIterator to iterate through the word
+		struct SplitWordHandler : public TextIteratorHandler {
+			CTextWrap* font;
+			float wantedWidth;
+			bool smart;
+			float width = 0.0f;
+			float minPenalty = 1e9f;
+			uint32_t goodbreak = 0;
+			const GlyphInfo* prevGlyph = nullptr;
+			char32_t prevChar = 0;
+			int textLen;
 
-		do {
-			const int lastCharPos = i;
-			const char32_t co     = c;
-			curGlyph = nextGlyph;
-			c = utf8::GetNextChar(w.text,i);
-			nextGlyph = &GetGlyph(c);
-			width += GetKerning(*curGlyph, *nextGlyph);
+			SplitWordHandler(CTextWrap* f, float w, bool s, int len)
+				: font(f), wantedWidth(w), smart(s), textLen(len) {}
 
-			if (width > wantedWidth) {
-				break;
-			}
-
-			if (smart) {
-				const float penalty = GetPenalty(co, lastCharPos, w.text.length());
-				if (penalty < min_penalty) {
-					min_penalty = penalty;
-					goodbreak   = lastCharPos;
+			bool OnPrintable(const CharEvent& e) override {
+				const char32_t c = std::get<char32_t>(e.value);
+				const GlyphInfo* curGlyph = &font->GetGlyph(c);
+				if (prevGlyph == nullptr) {
+					prevChar = c;
+					prevGlyph = curGlyph;
+					// The old lookahead pairs a lone glyph with the end
+					// sentinel, which can give a different advance before an ellipsis.
+					if (e.endIdx == textLen && font->GetKerning(*curGlyph, font->GetGlyph(0)) <= wantedWidth)
+						goodbreak = e.endIdx;
+					return true;
 				}
-			} else {
-				goodbreak = i;
+
+				// Kerning gives the advance of the previous character. Score
+				// the break after that character, at the next UTF-8 boundary.
+				width += font->GetKerning(*prevGlyph, *curGlyph);
+				if (width > wantedWidth)
+					return false;
+
+				if (smart) {
+					const float penalty = GetPenalty(prevChar, e.startIdx, textLen);
+					if (penalty < minPenalty) {
+						minPenalty = penalty;
+						goodbreak = e.startIdx;
+					}
+				} else {
+					goodbreak = e.endIdx;
+				}
+				prevChar = c;
+				prevGlyph = curGlyph;
+				return true;
 			}
-		} while(i < w.text.length());
+		};
+
+		SplitWordHandler handler(this, wantedWidth, smart, w.text.length());
+		TextIterator iterator(w.text, handler);
+		iterator.Execute();
+
+		uint32_t goodbreak = handler.goodbreak;
 
 		w2.text  = toustring(w.text.substr(0,goodbreak));
 		w2.width = GetTextWidth(w2.text);
@@ -339,7 +315,7 @@ void CTextWrap::WrapTextConsole(std::list<word>& words, float maxWidth, float ma
 	if (words.empty() || (GetLineHeight()<=0.0f))
 		return;
 	const bool splitAllWords = false;
-	const unsigned int maxLines = (unsigned int)std::floor(std::max(0.0f, maxHeight / GetLineHeight()));
+	const uint32_t maxLines = (uint32_t)std::floor(std::max(0.0f, maxHeight / GetLineHeight()));
 
 	line* currLine;
 	word linebreak;
@@ -445,97 +421,116 @@ void CTextWrap::WrapTextConsole(std::list<word>& words, float maxWidth, float ma
 	wi = words.erase(wi, words.end());
 }
 
+struct CTextWrap::SplitWordsHandler final : TextIteratorHandler {
+	CTextWrap& wrap;
+	const spring::u8string& text;
 
-void CTextWrap::SplitTextInWords(const spring::u8string& text, std::list<word>* words, std::list<ColorCode>& colorCodes)
-{
-	RECOIL_DETAILED_TRACY_ZONE;
-	const unsigned int length = (unsigned int)text.length();
-	const float spaceAdvance = GetGlyph(spaceUTF16).advance;
+	std::list<word>& words;
+	std::list<ColorCode>& colorCodes;
 
-	// Scan in advance so we avoid calls on every step of splitting.
-	ScanForWantedGlyphs(text);
+	const float spaceAdvance;
+	word* w = nullptr;
+	uint32_t printableBytes = 0;
+	int lastColorEnd = -1;
 
-	words->push_back(word());
-	word* w = &(words->back());
+	SplitWordsHandler(CTextWrap& wrap,
+		const spring::u8string& text,
+		std::list<word>& words,
+		std::list<ColorCode>& colorCodes,
+		float spaceAdvance)
+		: wrap(wrap)
+		, text(text)
+		, words(words)
+		, colorCodes(colorCodes)
+		, spaceAdvance(spaceAdvance)
+	{
+		words.emplace_back();
+		w = &words.back();
+	}
 
-	uint32_t numChar = 0;
-	for (int pos = 0; pos < length; pos++) {
-		const char8_t& c = text[pos];
-		switch(c) {
-			// space
-			case spaceUTF16:
-				if (!w->isSpace) {
-					if (!w->isLineBreak) {
-						w->width = GetTextWidth(w->text);
-					}
-					words->push_back(word());
-					w = &(words->back());
-					w->isSpace = true;
-					w->pos     = numChar;
-				}
-				w->numSpaces++;
-				w->width = spaceAdvance * w->numSpaces;
-				break;
-
-			// inlined colorcodes
-			case OldColorCodeIndicator:
-				if (fontHandler.disableOldColorIndicators)
-					break;
-				[[fallthrough]];
-			case OldColorCodeIndicatorEx:
-				if (fontHandler.disableOldColorIndicators)
-					break;
-				[[fallthrough]];
-			case ColorCodeIndicatorEx: [[fallthrough]];
-			case ColorCodeIndicator: [[fallthrough]];
-			case ColorResetIndicator: {
-				auto& cc = colorCodes.emplace_back();
-				cc.pos = numChar;
-
-				// -1 so for loop can "pos++"
-				pos = SkipColorCodes(text, pos, &cc.colorText) - 1;
-			} break;
-
-			// newlines
-			case CR: // CR+LF
-				pos += (pos + 1 < length && text[pos+1] == LF);
-				[[fallthrough]];
-			case LF: // LF
-				if (w->isSpace) {
-					w->width = spaceAdvance * w->numSpaces;
-				} else if (!w->isLineBreak) {
-					w->width = GetTextWidth(w->text);
-				}
-				words->push_back(word());
-				w = &(words->back());
-				w->isLineBreak = true;
-				w->pos = numChar;
-				break;
-
-			// printable chars
-			default:
-				if (w->isSpace || w->isLineBreak) {
-					if (w->isSpace) {
-						w->width = spaceAdvance * w->numSpaces;
-					} else if (!w->isLineBreak) {
-						w->width = GetTextWidth(w->text);
-					}
-					words->push_back(word());
-					w = &(words->back());
-					w->pos = numChar;
-				}
-				w->text += c;
-				numChar++;
+	void FinalizeCurrentWord()
+	{
+		if (w->isSpace) {
+			w->width = spaceAdvance * w->numSpaces;
+		}
+		else if (!w->isLineBreak) {
+			w->width = wrap.GetTextWidth(w->text);
 		}
 	}
 
-	if (w->isSpace) {
-		w->width = spaceAdvance * w->numSpaces;
-	} else if (!w->isLineBreak) {
-		w->width = GetTextWidth(w->text);
+	void StartWord(uint32_t pos, bool isSpace, bool isLineBreak)
+	{
+		words.emplace_back();
+		w = &words.back();
+		w->pos = pos;
+		w->isSpace = isSpace;
+		w->isLineBreak = isLineBreak;
 	}
-}
 
+	bool OnColorCode(const CharEvent& e) override
+	{
+		// As in SkipColorCodes, only the last of adjacent codes takes effect.
+		if (e.startIdx != lastColorEnd)
+			colorCodes.push_back({{}, printableBytes});
+		colorCodes.back().bytes.assign(text, e.startIdx, e.endIdx - e.startIdx);
+		lastColorEnd = e.endIdx;
+		return true;
+	}
+
+	bool OnColorCodeEx(const CharEvent& e) override { return OnColorCode(e); }
+	bool OnColorReset(const CharEvent& e) override { return OnColorCode(e); }
+
+	bool OnSpace(const CharEvent&) override
+	{
+		if (!w->isSpace) {
+			FinalizeCurrentWord();
+			StartWord(printableBytes, /*isSpace=*/true, /*isLineBreak=*/false);
+		}
+		w->numSpaces++;
+		return true;
+	}
+
+	bool OnNewline(const CharEvent&) override
+	{
+		FinalizeCurrentWord();
+		StartWord(printableBytes, /*isSpace=*/false, /*isLineBreak=*/true);
+		return true;
+	}
+
+	bool OnPrintable(const CharEvent& e) override
+	{
+		if (w->isSpace || w->isLineBreak) {
+			FinalizeCurrentWord();
+			StartWord(printableBytes, /*isSpace=*/false, /*isLineBreak=*/false);
+		}
+
+		// Append original UTF-8 bytes for this codepoint:
+		w->text.append(text.begin() + e.startIdx, text.begin() + e.endIdx);
+
+		// only increment on printable (not on spaces/newlines)
+		printableBytes += e.endIdx - e.startIdx;
+		return true;
+	}
+
+	void OnEnd() override
+	{
+		FinalizeCurrentWord();
+	}
+};
+
+void CTextWrap::SplitTextInWords(const spring::u8string& text,
+	std::list<word>* words,
+	std::list<ColorCode>& colorCodes)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+
+	ScanForWantedGlyphs(text);
+	const float spaceAdvance = GetGlyph(spaceUTF16).advance;
+
+	SplitWordsHandler h(*this, text, *words, colorCodes, spaceAdvance);
+	TextIterator it(text, h);
+	it.Execute();
+}
 
 void CTextWrap::RemergeColorCodes(std::list<word>* words, const std::list<ColorCode>& colorCodes) const
 {
@@ -552,7 +547,7 @@ void CTextWrap::RemergeColorCodes(std::list<word>* words, const std::list<ColorC
 		word wc;
 		wc.pos = c.pos;
 		wc.isColorCode = true;
-		wc.text = toustring(c.tostring());
+		wc.text = toustring(c.bytes);
 
 		if (wi2->isSpace || wi2->isLineBreak) {
 			while(wi2 != words->end() && (wi2->isSpace || wi2->isLineBreak))
@@ -617,7 +612,7 @@ int CTextWrap::WrapInPlace(spring::u8string& text, float _fontSize, float maxWid
 	if (words.empty())
 		return 0;
 
-	unsigned int numlines = 1;
+	uint32_t numlines = 1;
 
 	for (const auto& w: words) {
 		if (w.isSpace) {
@@ -628,7 +623,7 @@ int CTextWrap::WrapInPlace(spring::u8string& text, float _fontSize, float maxWid
 				text.append(w.numSpaces - (numSpaceStrings - 1), ' ');
 			}
 		} else if (w.isLineBreak) {
-			text.append("\x0d\x0a");
+			text.append(CRLF);
 			numlines++;
 		} else {
 			text.append(w.text);
@@ -646,6 +641,3 @@ spring::u8string CTextWrap::Wrap(const spring::u8string& text, float _fontSize, 
 	WrapInPlace(out, _fontSize, maxWidth, maxHeight);
 	return out;
 }
-
-/*******************************************************************************/
-/*******************************************************************************/

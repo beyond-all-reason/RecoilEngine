@@ -10,6 +10,7 @@
 #include "Lua/LuaMaterial.h"
 #include "Rendering/Env/IWater.h"
 #include "Rendering/GL/myGL.h"
+#include "Rendering/GL/SceneTarget.h"
 #include "Rendering/Common/ModelDrawerHelpers.h"
 #include "Rendering/Shaders/Shader.h"
 #include "Rendering/ShadowHandler.h"
@@ -31,6 +32,7 @@ CONFIG(bool, AllowDeferredModelRendering).defaultValue(false).safemodeValue(fals
 CONFIG(bool, AllowDeferredModelBufferClear).defaultValue(false).safemodeValue(false);
 CONFIG(bool, AllowDrawModelPostDeferredEvents).defaultValue(true).description("Enable Draw{Units,Features}PostDeferred Lua callins.");
 CONFIG(bool, AllowMultiSampledFrameBuffers).defaultValue(false).description("Enable FBOs that can have multisampled anti-aliasing.");;
+CONFIG(bool, ModelGBufferHDREmissive).defaultValue(false).description("Store the emissive attachment of the model deferred buffer ($model_gbuffer_emittex) as RGBA16F instead of RGBA8, so emission above 1.0 is not clipped. Takes effect only while SceneTarget is hdr; Spring.GetModelGBufferEmissiveFormat reports the format in use.");
 
 CONFIG(float, LODScale).defaultValue(1.0f);
 CONFIG(float, LODScaleShadow).defaultValue(1.0f);
@@ -280,6 +282,7 @@ void LuaObjectDrawer::Update(bool init)
 
 	// update buffer only if it is valid
 	if ((drawDeferredEnabled = geomBuffer->Valid())) {
+		geomBuffer->SetFloatEmissive(sceneTarget.IsHDRActive() && configHandler->GetBool("ModelGBufferHDREmissive"));
 		drawDeferredEnabled &= (geomBuffer->Update(init));
 
 		notifyEventFlags[LUAOBJ_UNIT   ] = !unitDrawer->DrawForward() || configHandler->GetBool("AllowDrawModelPostDeferredEvents");

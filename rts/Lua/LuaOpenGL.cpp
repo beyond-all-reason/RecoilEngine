@@ -42,6 +42,7 @@
 
 #include "Game/Camera.h"
 #include "Game/CameraHandler.h"
+#include "Game/Game.h"
 #include "Game/UI/CommandColors.h"
 #include "Game/UI/MiniMap.h"
 #include "Map/BaseGroundDrawer.h"
@@ -56,6 +57,8 @@
 #include "Rendering/UnitDefImage.h"
 #include "Rendering/Common/ModelDrawerHelpers.h"
 #include "Rendering/Units/UnitDrawer.h"
+#include "Rendering/Env/CubeMapHandler.h"
+#include "Rendering/Env/DebugCubeMapTexture.h"
 #include "Rendering/Env/ISky.h"
 #include "Rendering/Env/SunLighting.h"
 #include "Rendering/Env/WaterRendering.h"
@@ -82,6 +85,7 @@
 #include "Sim/Units/UnitDefHandler.h"
 #include "Sim/Units/UnitHandler.h"
 #include "Sim/Weapons/WeaponDefHandler.h"
+#include "Rendering/GL/SceneTarget.h"
 #include "System/Config/ConfigHandler.h"
 #include "System/Log/ILog.h"
 #include "System/Matrix44f.h"
@@ -309,6 +313,12 @@ void LuaOpenGL::Init()
 		deprecatedGLWarned.reserve(4096); // deprecated calls are logged along with caller information
 }
 
+// gl.RenderEnvironmentFace target, shared by all Lua handles: the color attachment
+// is the caller's face, attached and detached within each call
+static GLuint environmentFaceFBO = 0;
+static GLuint environmentFaceDepth = 0;
+static GLsizei environmentFaceDepthSize = 0;
+
 void LuaOpenGL::Free()
 {
 	glDisable(GL_VERTEX_PROGRAM_POINT_SIZE);
@@ -317,6 +327,11 @@ void LuaOpenGL::Free()
 	// deletes the GL queries
 
 	ClearLuaDebugGroupGpuZones();
+
+	glDeleteFramebuffersEXT(1, &environmentFaceFBO);
+	glDeleteRenderbuffersEXT(1, &environmentFaceDepth);
+	environmentFaceFBO = environmentFaceDepth = 0;
+	environmentFaceDepthSize = 0;
 }
 
 /******************************************************************************/
@@ -404,6 +419,10 @@ bool LuaOpenGL::PushEntries(lua_State* L)
 	}
 	if (IS_GL_FUNCTION_AVAILABLE(glGenerateMipmapEXT))
 		REGISTER_LUA_CFUNC(GenerateMipmap);
+	if (FBO::IsSupported())
+		REGISTER_LUA_CFUNC(RenderEnvironmentFace);
+	REGISTER_LUA_CFUNC(PublishTexture);
+	REGISTER_LUA_CFUNC(SceneTargetToneMapMask);
 
 	REGISTER_LUA_CFUNC(ActiveTexture);
 	REGISTER_LUA_CFUNC(TexEnv);
@@ -1248,6 +1267,8 @@ int LuaOpenGL::GetNumber(lua_State* L)
 	if (count > 64)
 		return 0;
 
+	luaL_checkstack(L, count, __func__);
+
 	GLfloat values[64];
 	glGetFloatv(pname, values);
 	for (GLuint i = 0; i < count; i++) {
@@ -1406,8 +1427,9 @@ int LuaOpenGL::DrawMiniMap(lua_State* L)
  *
  * The rectangle is mapped onto the unit square under the current transform:
  * (left,top) -> (0,0), (right,bottom) -> (1,1). Callers position, scale, rotate or
- * flip the result via their own matrices, e.g. inside gl.RenderToTexture. Blending,
- * scissor and viewport state are left to the caller.
+ * flip the result via their own matrices, e.g. inside gl.RenderToTexture; when rotating,
+ * also pass the angle as `rotation` so the icons stay upright. Blending, scissor and
+ * viewport state are left to the caller.
  *
  * @function gl.DrawMiniMapIcons
  * @param left number map-space rectangle edges in elmos; left < right and top < bottom (top = smaller z) are required, mirror via your own transform instead
@@ -1418,6 +1440,7 @@ int LuaOpenGL::DrawMiniMap(lua_State* L)
  * @param allyTeam integer? (Default: your allyTeam) perspective to render; other allyteams require a full-read handle
  * @param fullView boolean? (Default: true when spectating in full view with a full-read handle) draw every unit at its true position; true requires a full-read handle, false is always allowed
  * @param highlightSelected boolean? (Default: true) draw the local player's selected units white. Other players' selections are unknown to the engine — when rendering another perspective, pass false and overlay that viewer's selection yourself
+ * @param rotation number? (Default: 0) counter-clockwise screen rotation in radians that you apply to the result, with the rectangle drawn minimap-style before it ((left,top) at the top-left). Each icon is turned back by it to stay upright and icons stack by the rotated screen vertical; positions are left to your transform. For a minimap replacement pass Spring.GetMiniMapRotation()
  */
 int LuaOpenGL::DrawMiniMapIcons(lua_State* L)
 {
@@ -1448,6 +1471,7 @@ int LuaOpenGL::DrawMiniMapIcons(lua_State* L)
 	params.iconSizeX = iconSize;
 	params.iconSizeY = iconSize;
 	params.rotation = CMiniMap::ROTATION_0;
+	params.outputRotation = luaL_optfloat(L, 9, 0.0f);
 	params.viewAllyTeam = allyTeam;
 	params.fullView = fullView;
 	params.useIcons = true;
@@ -4206,6 +4230,7 @@ int LuaOpenGL::Texture(lua_State* L)
 	// $specular    --  specular cube map
 	// $reflection  --  reflection cube map
 	// $heightmap   --  ground heightmap
+	// $scene_color, $scene_depth, $scene_tonemap_mask  --  the HDR scene target (SceneTarget = hdr)
 	// ...          --  named textures
 	//
 
@@ -4550,6 +4575,7 @@ int LuaOpenGL::CopyToTexture(lua_State* L)
 	const auto target = (GLenum)luaL_optnumber(L, 8, tex->target);
 	const auto level  = (GLenum)luaL_optnumber(L, 9, 0);
 
+	ScopedSceneReadResolve resolve;
 	glCopyTexSubImage2D(target, level, xoff, yoff, x, y, w, h);
 
 	if (tex->target != GL_TEXTURE_2D) {glDisable(tex->target);}
@@ -4708,7 +4734,7 @@ int LuaOpenGL::RenderToTexture(lua_State* L)
 	if ((tex == nullptr) || (tex->fbo == 0))
 		return 0;
 
-	GLint currentFBO = 0;
+	GLint currentFBO = sceneTarget.GetDefaultFBO();
 	if (drawMode == DRAW_WORLD_SHADOW) {
 		glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &currentFBO);
 	}
@@ -4760,6 +4786,208 @@ int LuaOpenGL::GenerateMipmap(lua_State* L)
 	glGenerateMipmapEXT(tex->target);
 
 	return 0;
+}
+
+
+
+/***
+ * Draws the engine sky, and optionally the terrain reflection pass, seen from a
+ * world position into one face of a Lua cube texture, the way the engine fills
+ * its reflection cube. Only mip level 0 is written. Allowed only in DrawGenesis.
+ *
+ * The caller's framebuffer, GL state and bound program are restored; the
+ * matrices are reset to the DrawGenesis identity. Terrain reuses the player camera's ROAM tessellation, so
+ * terrain the player camera has not tessellated is missing.
+ *
+ * sunFree is for lighting where the sun is already the direct light; only
+ * ModernSky can leave the sun out, and the third return value says whether it did.
+ *
+ * @function gl.RenderEnvironmentFace
+ * @param texName string Lua cube texture of the calling handle
+ * @param face integer 0..5 in OpenGL order (+X, -X, +Y, -Y, +Z, -Z)
+ * @param x number
+ * @param y number
+ * @param z number
+ * @param skyOnly boolean? false also draws the terrain (default true)
+ * @param sunFree boolean? true leaves the sun's glow out of the sky (default false)
+ * @return boolean success
+ * @return string? error
+ * @return boolean? sunRemoved with sunFree: whether the sun was left out
+ */
+int LuaOpenGL::RenderEnvironmentFace(lua_State* L)
+{
+	CheckDrawingEnabled(L, __func__);
+
+	const int face = luaL_checkint(L, 2);
+	const float3 position(luaL_checkfloat(L, 3), luaL_checkfloat(L, 4), luaL_checkfloat(L, 5));
+	const bool skyOnly = luaL_optboolean(L, 6, true);
+	const bool sunFree = luaL_optboolean(L, 7, false);
+	bool sunRemoved = false;
+	const LuaTextures::Texture* tex = CLuaHandle::GetActiveTextures(L).GetInfo(luaL_checksstring(L, 1));
+
+	// returned rather than raised, so the caller keeps the rest of its call-in
+	const char* error = nullptr;
+	if (drawMode != DRAW_GENESIS)
+		error = "gl.RenderEnvironmentFace is only allowed in DrawGenesis";
+	else if (face < 0 || face > 5)
+		error = "gl.RenderEnvironmentFace: face must be 0..5";
+	else if (tex == nullptr || tex->target != GL_TEXTURE_CUBE_MAP)
+		error = "gl.RenderEnvironmentFace: not a Lua cube texture of this handle";
+
+	GLint previousFBO = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &previousFBO);
+
+	if (error == nullptr) {
+		if (environmentFaceFBO == 0)
+			glGenFramebuffersEXT(1, &environmentFaceFBO);
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, environmentFaceFBO);
+		if (environmentFaceDepthSize != tex->xsize) {
+			if (environmentFaceDepth == 0)
+				glGenRenderbuffersEXT(1, &environmentFaceDepth);
+			glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, environmentFaceDepth);
+			const GLenum depthFormat = static_cast<GLenum>(CGlobalRendering::DepthBitsToFormat(globalRendering->supportDepthBufferBitDepth));
+			glRenderbufferStorageEXT(GL_RENDERBUFFER_EXT, depthFormat, tex->xsize, tex->xsize);
+			glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, 0);
+			glFramebufferRenderbufferEXT(GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT, GL_RENDERBUFFER_EXT, environmentFaceDepth);
+			environmentFaceDepthSize = tex->xsize;
+		}
+		glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, tex->id, 0);
+		// core form: the headless GL stubs have no EXT glCheckFramebufferStatus
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER_EXT) != GL_FRAMEBUFFER_COMPLETE_EXT)
+			error = "gl.RenderEnvironmentFace: capture framebuffer is incomplete";
+	}
+
+	if (error == nullptr) {
+		const auto& sky = ISky::GetSky();
+		const float3* fd = CubeMapHandler::faceDirs[face];
+
+		// the sky and terrain passes change blend, depth, cull and polygon state and
+		// leave program 0 bound; the Lua caller's state is unknown
+		glPushAttrib(GL_FOG_BIT | GL_DEPTH_BUFFER_BIT | GL_VIEWPORT_BIT | GL_ENABLE_BIT | GL_SCISSOR_BIT | GL_COLOR_BUFFER_BIT | GL_POLYGON_BIT);
+		GLint previousProgram = 0;
+		glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
+
+		glDisable(GL_SCISSOR_TEST);
+		glClearColor(sky->fogColor.x, sky->fogColor.y, sky->fogColor.z, 1.0f);
+		// Lua call-ins run with depth writes off, and glClear obeys the write masks
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		glDepthMask(GL_TRUE);
+		glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+		glDepthMask(skyOnly ? GL_FALSE : GL_TRUE);
+		if (skyOnly)
+			glDisable(GL_DEPTH_TEST);
+		else
+			glEnable(GL_DEPTH_TEST);
+
+		CCamera* prvCam = CCameraHandler::GetSetActiveCamera(CCamera::CAMTYPE_ENVMAP);
+		CCamera* curCam = CCameraHandler::GetActiveCamera();
+		// mirrored, as in CubeMapHandler::CreateReflectionFace
+		curCam->forward = fd[0];
+		curCam->right   = fd[1] * -1.0f;
+		curCam->up      = fd[2] * -1.0f;
+		curCam->SetVFOV(90.0f);
+		curCam->SetAspectRatio(1.0f);
+		curCam->SetPos(position);
+		curCam->UpdateLoadViewport(0, 0, tex->xsize, tex->xsize);
+		curCam->UpdateViewRange();
+		curCam->UpdateMatrices(globalRendering->viewSizeX, globalRendering->viewSizeY, curCam->GetAspectRatio());
+		curCam->UpdateFrustum();
+		// the SMF terrain shaders read the fixed-function matrices, not the camera UBO
+		curCam->LoadMatrices();
+
+		game->SetDrawMode(CGame::gameReflectionDraw);
+		if (!globalRendering->drawDebugCubeMap) {
+			sunRemoved = sunFree && sky->SupportsSunFreeDraw();
+			sky->drawWithoutSunLobe = sunRemoved;
+			sky->Draw();
+			sky->drawWithoutSunLobe = false;
+			if (!skyOnly)
+				readMap->GetGroundDrawer()->Draw(DrawPass::TerrainReflection);
+		} else {
+			debugCubeMapTexture.Draw(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face);
+		}
+		game->SetDrawMode(CGame::gameNormalDraw);
+		CCameraHandler::SetActiveCamera(prvCam->GetCamType());
+
+		glUseProgram(static_cast<GLuint>(previousProgram));
+		glPopAttrib();
+		ResetGenesisMatrices();
+	}
+
+	if (environmentFaceFBO != 0 && tex != nullptr) {
+		// detach, so the shared FBO never references a texture Lua may delete
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, environmentFaceFBO);
+		glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D, 0, 0);
+	}
+	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, previousFBO);
+
+	lua_pushboolean(L, error == nullptr);
+	if (error == nullptr) {
+		if (!sunFree)
+			return 1;
+		lua_pushnil(L);
+		lua_pushboolean(L, sunRemoved);
+		return 3;
+	}
+
+	lua_pushstring(L, error);
+	return 2;
+}
+
+
+/***
+ * Publishes a Lua texture of this handle as `"$pub:<name>"`, so other Lua
+ * handles and engine-bound materials can sample it, or unpublishes the name
+ * when `texName` is nil.
+ *
+ * Only the publishing handle can change a name until it unpublishes it.
+ * Deleting the texture, or the handle shutting down, unpublishes it.
+ * The name is resolved on every bind, and samples as no texture (id 0) while
+ * nothing is published under it.
+ *
+ * ```lua
+ * -- LuaRules (unsynced)
+ * gl.PublishTexture("pbr_irradiance", irradianceCube)
+ * -- LuaUI, or a material's texunits
+ * gl.Texture(0, "$pub:pbr_irradiance")
+ * ```
+ *
+ * @function gl.PublishTexture
+ * @param name string the published name, sampled as `"$pub:" .. name`
+ * @param texName string? Lua texture name of this handle, nil to unpublish
+ * @return boolean success
+ * @return string? error when another handle owns the name, or texName is not a texture of this handle
+ */
+int LuaOpenGL::PublishTexture(lua_State* L)
+{
+	// no CheckDrawingEnabled: publishing makes no GL call
+	std::string error;
+	const bool published = CLuaHandle::GetActiveTextures(L).Publish(luaL_checksstring(L, 1), luaL_optsstring(L, 2, ""), error);
+
+	lua_pushboolean(L, published);
+	if (published)
+		return 1;
+
+	lua_pushsstring(L, error);
+	return 2;
+}
+
+
+/***
+ * With `SceneTarget=hdr` the display pass only tone maps pixels marked in the mask.
+ * While the mask is on, every fragment shader drawn must write output location 1
+ * (`1.0` for scene-linear colour to tone map, `0.0` for display-referred colour); turn it off afterwards.
+ * Does nothing and returns false outside the HDR world phase or while another framebuffer is bound.
+ *
+ * @function gl.SceneTargetToneMapMask
+ * @param enable boolean
+ * @return boolean writing true when the mask is written from now on
+ */
+int LuaOpenGL::SceneTargetToneMapMask(lua_State* L)
+{
+	CheckDrawingEnabled(L, __func__);
+	lua_pushboolean(L, sceneTarget.SetToneMapMaskWrites(luaL_checkboolean(L, 1)));
+	return 1;
 }
 
 
@@ -6180,7 +6408,9 @@ int LuaOpenGL::GetFixedState(lua_State* L)
 		} break;
 		case hashString("depth"): {
 			lua_pushboolean(L, glIsEnabled(GL_DEPTH_TEST));
-			lua_pushboolean(L, glIsEnabled(GL_DEPTH_WRITEMASK));
+			GLboolean depthWriteMask = GL_FALSE;
+			glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWriteMask);
+			lua_pushboolean(L, depthWriteMask);
 
 			lua_createtable(L, 0, 1);
 			PushFixedState(GL_DEPTH_FUNC);
@@ -6676,6 +6906,7 @@ int LuaOpenGL::ReadPixels(lua_State* L)
 
 	CBitmap bmp;
 	bmp.Alloc(w, h, fSize * sizeof(float));
+	ScopedSceneReadResolve resolve;
 	glReadPixels(x, y, w, h, format, GL_FLOAT, reinterpret_cast<float*>(bmp.GetRawMem()));
 
 	const float* data = reinterpret_cast<const float*>(bmp.GetRawMem());
@@ -6801,7 +7032,10 @@ int LuaOpenGL::SaveImage(lua_State* L)
 	CBitmap bitmap;
 	bitmap.Alloc(width, height);
 
-	glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, bitmap.GetRawMem());
+	{
+		ScopedSceneReadResolve resolve;
+		glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, bitmap.GetRawMem());
+	}
 
 	if (yflip)
 		bitmap.ReverseYAxis();

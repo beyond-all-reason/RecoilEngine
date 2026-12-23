@@ -33,6 +33,7 @@
 #include "ExternalAI/EngineOutHandler.h"
 #include "ExternalAI/SkirmishAIHandler.h"
 #include "Rendering/WorldDrawer.h"
+#include "Rendering/GL/SceneTarget.h"
 #include "Rendering/Env/IWater.h"
 #include "Rendering/Env/WaterRendering.h"
 #include "Rendering/Env/MapRendering.h"
@@ -530,11 +531,14 @@ void CGame::Load(const std::string& mapFileName)
 	if (forcedQuit)
 		spring::exitCode = spring::EXIT_CODE_NOLOAD;
 
+	// set before the message box: on the main thread it does not return, and
+	// KillSimulation() needs globalQuit to skip the half-loaded simulation
+	globalQuit = globalQuit | forcedQuit;
+
 	if (!contentErrors.empty())
 		ErrorMessageBox(fmt::format("Errors:\n{}", fmt::join(contentErrors, "\n")).c_str(), "Recoil: caught content_error(s)", MBF_OK | MBF_CRASH);
 
 	loadDone = true;
-	globalQuit = globalQuit | forcedQuit;
 }
 
 
@@ -1014,6 +1018,7 @@ void CGame::KillRendering()
 	icon::iconHandler.Kill();
 	spring::SafeDelete(geometricObjects);
 	worldDrawer.Kill();
+	sceneTarget.Kill();
 
 	modelUniformsStorage.Kill();
 	//transformsMemStorage.Kill(); //Add?
@@ -1558,9 +1563,12 @@ bool CGame::Draw() {
 			FBO::Unbind();
 		camera->LoadViewport();
 
+		sceneTarget.BeginFrame();
 		worldDrawer.Draw();
 		worldDrawer.ResetMVPMatrices();
 	}
+
+	sceneTarget.Present(CSceneTarget::Boundary::AfterWorld);
 
 	{
 		SCOPED_TIMER("Draw::Screen");
@@ -1569,6 +1577,7 @@ bool CGame::Draw() {
 			unitDrawer->DrawUnitIconsScreen();
 
 		eventHandler.DrawScreenEffects();
+		sceneTarget.Present(CSceneTarget::Boundary::AfterScreenEffects);
 
 		hudDrawer->Draw((gu->GetMyPlayer())->fpsController.GetControllee());
 		debugDrawerAI->Draw();
@@ -1648,8 +1657,8 @@ void CGame::DrawInterfaceWidgets()
 	#define INF_FONT_FLAGS (FONT_RIGHT | FONT_SCALE | FONT_NORM | (FONT_OUTLINE * guihandler->GetOutlineFonts()))
 
 	if (showClock) {
-		static constexpr float4 white(0.9f, 0.9f, 0.9f, 1.0f);
-		smallFont->SetColors(&white, NULL);
+		static constexpr SColor white(0.9f, 0.9f, 0.9f, 1.0f);
+		smallFont->SetColors(&white, nullptr);
 
 		const int seconds = (gs->frameNum / GAME_SPEED);
 		if (seconds < 3600) {
@@ -1660,14 +1669,14 @@ void CGame::DrawInterfaceWidgets()
 	}
 
 	if (showFPS) {
-		static constexpr float4 yellow(1.0f, 1.0f, 0.25f, 1.0f);
-		smallFont->SetColors(&yellow,NULL);
+		static constexpr SColor yellow(1.0f, 1.0f, 0.25f, 1.0f);
+		smallFont->SetColors(&yellow, nullptr);
 		smallFont->glFormat(0.99f, 0.92f, 1.0f, INF_FONT_FLAGS, "%.0f", globalRendering->FPS);
 	}
 
 	if (showSpeed) {
-		const float4 speedcol(1.0f, gs->speedFactor < gs->wantedSpeedFactor * 0.99f ? 0.25f : 1.0f, 0.25f, 1.0f);
-		smallFont->SetColors(&speedcol, NULL);
+		const SColor speedcol(1.0f, gs->speedFactor < gs->wantedSpeedFactor * 0.99f ? 0.25f : 1.0f, 0.25f, 1.0f);
+		smallFont->SetColors(&speedcol, nullptr);
 		smallFont->glFormat(0.99f, 0.90f, 1.0f, INF_FONT_FLAGS, "%2.2f", gs->speedFactor);
 	}
 

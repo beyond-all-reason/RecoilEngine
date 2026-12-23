@@ -6,6 +6,7 @@
 
 
 #include <ctype.h>
+#include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +19,7 @@
 
 #include "lauxlib.h"
 #include "lualib.h"
+#include "streflop_cond.h"
 
 
 /* macro to `unsign' a character */
@@ -753,6 +755,26 @@ static void addintlen (char *form) {
 }
 
 
+/* SPRING: saturate before casting. LLONG_MAX and ULLONG_MAX round up
+   as floats, so compare against the first unrepresentable integers. */
+static LUA_INTFRM_T formatinteger (lua_Number n) {
+  static_assert(sizeof(LUA_INTFRM_T) == 8);
+  if (!math::isfinite(n)) return 0;  /* REPORT_LUANAN disabled */
+  if (n >= 0x1p63f) return LLONG_MAX;
+  if (n < -0x1p63f) return LLONG_MIN;
+  return (LUA_INTFRM_T)n;
+}
+
+
+static unsigned LUA_INTFRM_T formatunsigned (lua_Number n) {
+  /* Clamp and truncate negatives as signed integers before wrapping. */
+  if (n < 0) return (unsigned LUA_INTFRM_T)formatinteger(n);
+  if (!math::isfinite(n)) return 0;
+  if (n >= 0x1p64f) return ULLONG_MAX;
+  return (unsigned LUA_INTFRM_T)n;
+}
+
+
 static int str_format (lua_State *L) {
   int top = lua_gettop(L);
   int arg = 1;
@@ -779,12 +801,12 @@ static int str_format (lua_State *L) {
         }
         case 'd':  case 'i': {
           addintlen(form);
-          sprintf(buff, form, (LUA_INTFRM_T)luaL_checknumber(L, arg));
+          sprintf(buff, form, formatinteger(luaL_checknumber(L, arg)));
           break;
         }
         case 'o':  case 'u':  case 'x':  case 'X': {
           addintlen(form);
-          sprintf(buff, form, (unsigned LUA_INTFRM_T)luaL_checknumber(L, arg));
+          sprintf(buff, form, formatunsigned(luaL_checknumber(L, arg)));
           break;
         }
         case 'e':  case 'E': case 'f':

@@ -390,6 +390,10 @@ bool springLegacyAI::CAIAICallback::IsUnitNeutral(int unitId) {
 	return sAICallback->Unit_isNeutral(skirmishAIId, unitId);
 }
 
+bool springLegacyAI::CAIAICallback::IsUnitReclaimable(int unitId) {
+	return sAICallback->Unit_isReclaimable(skirmishAIId, unitId);
+}
+
 bool springLegacyAI::CAIAICallback::GetUnitResourceInfo(int unitId, UnitResourceInfo* resourceInfo) {
 
 	resourceInfo->energyMake = sAICallback->Unit_getResourceMake(skirmishAIId, unitId, ENERGY_RES_IDENT);
@@ -1163,6 +1167,10 @@ float springLegacyAI::CAIAICallback::GetFeatureHealth(int featureId) {
 
 float springLegacyAI::CAIAICallback::GetFeatureReclaimLeft(int featureId) {
 	return sAICallback->Feature_getReclaimLeft(skirmishAIId, featureId);
+}
+
+bool springLegacyAI::CAIAICallback::IsFeatureReclaimable(int featureId) {
+	return sAICallback->Feature_isReclaimable(skirmishAIId, featureId);
 }
 
 float3 springLegacyAI::CAIAICallback::GetFeaturePos(int featureId) {

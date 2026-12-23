@@ -112,6 +112,7 @@ class LuaSyncedCtrl
 		static int SetUnitMetalExtraction(lua_State* L);
 		static int SetUnitHarvestStorage(lua_State* L);
 		static int SetUnitBuildSpeed(lua_State* L);
+		static int SetUnitWorkerCapabilities(lua_State* L);
 		static int SetUnitBuildParams(lua_State* L);
 		static int SetUnitNanoPieces(lua_State* L);
 		static int SetUnitBlocking(lua_State* L);
@@ -127,6 +128,7 @@ class LuaSyncedCtrl
 		static int SetUnitLandGoal(lua_State* L);
 		static int ClearUnitGoal(lua_State* L);
 		static int SetUnitNeutral(lua_State* L);
+		static int SetUnitReclaimable(lua_State* L);
 		static int SetUnitTarget(lua_State* L);
 		static int SetUnitMidAndAimPos(lua_State* L);
 		static int SetUnitRadiusAndHeight(lua_State* L);
@@ -168,6 +170,7 @@ class LuaSyncedCtrl
 		static int SetFeatureHealth(lua_State* L);
 		static int SetFeatureMaxHealth(lua_State* L);
 		static int SetFeatureReclaim(lua_State* L);
+		static int SetFeatureReclaimable(lua_State* L);
 		static int SetFeatureResources(lua_State* L);
 		static int SetFeatureResurrect(lua_State* L);
 
