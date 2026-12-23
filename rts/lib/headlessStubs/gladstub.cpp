@@ -68,6 +68,7 @@ int GLAD_GL_ARB_draw_buffers = 0;
 int GLAD_GL_ARB_depth_clamp = 0;
 int GLAD_GL_ARB_copy_image = 0;
 int GLAD_GL_ARB_copy_buffer = 0;
+int GLAD_GL_ARB_compute_shader = 0;
 int GLAD_GL_ARB_conservative_depth = 0;
 int GLAD_GL_ARB_clip_control = 0;
 int GLAD_GL_ARB_buffer_storage = 0;
