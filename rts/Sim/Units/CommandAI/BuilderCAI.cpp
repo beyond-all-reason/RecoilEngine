@@ -104,7 +104,7 @@ CBuilderCAI::CBuilderCAI(CUnit* owner):
 {
 	ownerBuilder = static_cast<CBuilder*>(owner);
 
-	if (owner->unitDef->canRepair) {
+	if (owner->canRepair) {
 		SCommandDescription c;
 
 		c.id   = CMD_REPAIR;
@@ -116,7 +116,7 @@ CBuilderCAI::CBuilderCAI(CUnit* owner):
 		c.mouseicon = c.name;
 		possibleCommands.push_back(commandDescriptionCache.GetPtr(std::move(c)));
 	}
-	else if (owner->unitDef->canAssist) {
+	else if (owner->canAssist) {
 		SCommandDescription c;
 
 		c.id   = CMD_REPAIR;
@@ -129,7 +129,7 @@ CBuilderCAI::CBuilderCAI(CUnit* owner):
 		possibleCommands.push_back(commandDescriptionCache.GetPtr(std::move(c)));
 	}
 
-	if (owner->unitDef->canReclaim) {
+	if (owner->canReclaim) {
 		SCommandDescription c;
 
 		c.id   = CMD_RECLAIM;
@@ -142,7 +142,7 @@ CBuilderCAI::CBuilderCAI(CUnit* owner):
 		possibleCommands.push_back(commandDescriptionCache.GetPtr(std::move(c)));
 	}
 
-	if (owner->unitDef->canRestore && !mapDamage->Disabled()) {
+	if (owner->canRestore && !mapDamage->Disabled()) {
 		SCommandDescription c;
 
 		c.id   = CMD_RESTORE;
@@ -156,7 +156,7 @@ CBuilderCAI::CBuilderCAI(CUnit* owner):
 		possibleCommands.push_back(commandDescriptionCache.GetPtr(std::move(c)));
 	}
 
-	if (owner->unitDef->canResurrect) {
+	if (owner->canResurrect) {
 		SCommandDescription c;
 
 		c.id   = CMD_RESURRECT;
@@ -168,7 +168,7 @@ CBuilderCAI::CBuilderCAI(CUnit* owner):
 		c.mouseicon = c.name;
 		possibleCommands.push_back(commandDescriptionCache.GetPtr(std::move(c)));
 	}
-	if (owner->unitDef->canCapture) {
+	if (owner->canCapture) {
 		SCommandDescription c;
 
 		c.id   = CMD_CAPTURE;
@@ -573,7 +573,7 @@ void CBuilderCAI::SlowUpdate()
 void CBuilderCAI::ReclaimFeature(CFeature* f)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (!owner->unitDef->canReclaim || !f->isReclaimable) {
+	if (!owner->canReclaim || !f->isReclaimable) {
 		// FIXME user shouldn't be able to queue buildings on top of features
 		// in the first place (in this case).
 		StopMoveAndFinishCommand();
@@ -770,7 +770,7 @@ void CBuilderCAI::ExecuteRepair(Command& c)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	// not all builders are repair-capable by default
-	if (!owner->unitDef->canRepair)
+	if (!owner->canRepair)
 		return;
 
 	if (c.GetNumParams() == 1 || c.GetNumParams() == 5) {
@@ -842,7 +842,7 @@ void CBuilderCAI::ExecuteCapture(Command& c)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	// not all builders are capture-capable by default
-	if (!owner->unitDef->canCapture)
+	if (!owner->canCapture)
 		return;
 
 	if (c.GetNumParams() == 1 || c.GetNumParams() == 5) {
@@ -917,20 +917,20 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 
 
 	if (CBuilder* b = dynamic_cast<CBuilder*>(guardee)) {
-		if (b->terraforming) {
+		if (b->terraforming && (owner->canRestore || b->terraformType != CBuilder::Terraform_Restore)) {
 			if (MoveInBuildRange(b->terraformCenter, b->terraformRadius * 0.7f)) {
 				ownerBuilder->HelpTerraform(b);
 			} else {
 				StopSlowGuard();
 			}
 			return;
-		} else if (b->curReclaim && !b->curReclaim->detached && owner->unitDef->canReclaim) {
+		} else if (b->curReclaim && !b->curReclaim->detached && owner->canReclaim) {
 			StopSlowGuard();
 			if (!ReclaimObject(b->curReclaim)) {
 				StopMove();
 			}
 			return;
-		} else if (b->curResurrect && !b->curResurrect->detached && owner->unitDef->canResurrect) {
+		} else if (b->curResurrect && !b->curResurrect->detached && owner->canResurrect) {
 			StopSlowGuard();
 			if (!ResurrectObject(b->curResurrect)) {
 				StopMove();
@@ -943,8 +943,8 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 		const bool pushRepairCommand =
 			(  b->curBuild != nullptr) &&
 			(  b->curBuild->soloBuilder == nullptr || b->curBuild->soloBuilder == owner) &&
-			(( b->curBuild->beingBuilt && owner->unitDef->canAssist) ||
-			( !b->curBuild->beingBuilt && owner->unitDef->canRepair));
+			(( b->curBuild->beingBuilt && owner->canAssist) ||
+			( !b->curBuild->beingBuilt && owner->canRepair));
 
 		if (pushRepairCommand) {
 			StopSlowGuard();
@@ -963,8 +963,8 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 		const bool pushRepairCommand =
 			(  fac->curBuild != nullptr) &&
 			(  fac->curBuild->soloBuilder == nullptr || fac->curBuild->soloBuilder == owner) &&
-			(( fac->curBuild->beingBuilt && owner->unitDef->canAssist) ||
-			 (!fac->curBuild->beingBuilt && owner->unitDef->canRepair));
+			(( fac->curBuild->beingBuilt && owner->canAssist) ||
+			 (!fac->curBuild->beingBuilt && owner->canRepair));
 
 		if (pushRepairCommand) {
 			StopSlowGuard();
@@ -988,8 +988,8 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 		const bool pushRepairCommand =
 			(  guardee->health < guardee->maxHealth) &&
 			(  guardee->soloBuilder == nullptr || guardee->soloBuilder == owner) &&
-			(( guardee->beingBuilt && owner->unitDef->canAssist) ||
-			 (!guardee->beingBuilt && owner->unitDef->canRepair));
+			(( guardee->beingBuilt && owner->canAssist) ||
+			 (!guardee->beingBuilt && owner->canRepair));
 
 		if (pushRepairCommand) {
 			StopSlowGuard();
@@ -1010,7 +1010,7 @@ void CBuilderCAI::ExecuteReclaim(Command& c)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	// not all builders are reclaim-capable by default
-	if (!owner->unitDef->canReclaim)
+	if (!owner->canReclaim)
 		return;
 
 	if (c.GetNumParams() == 1 || c.GetNumParams() == 5) {
@@ -1163,7 +1163,7 @@ void CBuilderCAI::ExecuteResurrect(Command& c)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	// not all builders are resurrect-capable by default
-	if (!owner->unitDef->canResurrect)
+	if (!owner->canResurrect)
 		return;
 
 	if (c.GetNumParams() == 1 || c.GetNumParams() == 5) {
@@ -1184,7 +1184,7 @@ void CBuilderCAI::ExecuteResurrect(Command& c)
 			} else {
 				CBuilderCaches::RemoveUnitFromResurrecters(owner);
 
-				if (ownerBuilder->lastResurrected && unitHandler.GetUnitUnsafe(ownerBuilder->lastResurrected) != nullptr && owner->unitDef->canRepair) {
+				if (ownerBuilder->lastResurrected && unitHandler.GetUnitUnsafe(ownerBuilder->lastResurrected) != nullptr && owner->canRepair) {
 					// resurrection finished, start repair (by overwriting the current order)
 					if (c.GetNumParams() == 5) {
 						float3 pos = c.GetPos(1);
@@ -1290,8 +1290,6 @@ void CBuilderCAI::ExecuteFight(Command& c)
 	if (pos != owner->moveType->goalPos)
 		SetGoal(pos, owner->pos);
 
-	const UnitDef* ownerDef = owner->unitDef;
-
 	const bool resurrectMode = !!(c.GetOpts() & ALT_KEY);
 	const bool reclaimEnemyMode = !!(c.GetOpts() & META_KEY);
 	const bool reclaimEnemyOnlyMode = (c.GetOpts() & CONTROL_KEY) && (c.GetOpts() & META_KEY);
@@ -1304,7 +1302,7 @@ void CBuilderCAI::ExecuteFight(Command& c)
 	const float searchRadius = (owner->immobile ? 0.0f : (300.0f * owner->moveState)) + ownerBuilder->buildDistance;
 
 	// Priority 1: Repair
-	if (!reclaimEnemyOnlyMode && (ownerDef->canRepair || ownerDef->canAssist) && FindRepairTargetAndRepair(curPosOnLine, searchRadius, c.GetOpts(), true, resurrectMode)){
+	if (!reclaimEnemyOnlyMode && (owner->canRepair || owner->canAssist) && FindRepairTargetAndRepair(curPosOnLine, searchRadius, c.GetOpts(), true, resurrectMode)){
 		tempOrder = true;
 		inCommand = CMD_STOP;
 
@@ -1317,7 +1315,7 @@ void CBuilderCAI::ExecuteFight(Command& c)
 	}
 
 	// Priority 2: Resurrect (optional)
-	if (!reclaimEnemyOnlyMode && resurrectMode && ownerDef->canResurrect && FindResurrectableFeatureAndResurrect(curPosOnLine, searchRadius, c.GetOpts(), false)) {
+	if (!reclaimEnemyOnlyMode && resurrectMode && owner->canResurrect && FindResurrectableFeatureAndResurrect(curPosOnLine, searchRadius, c.GetOpts(), false)) {
 		tempOrder = true;
 		inCommand = CMD_STOP;
 
@@ -1330,7 +1328,7 @@ void CBuilderCAI::ExecuteFight(Command& c)
 	}
 
 	// Priority 3: Reclaim / reclaim non resurrectable (optional) / reclaim enemy units (optional)
-	if (ownerDef->canReclaim && FindReclaimTargetAndReclaim(curPosOnLine, searchRadius, c.GetOpts(), recopt)) {
+	if (owner->canReclaim && FindReclaimTargetAndReclaim(curPosOnLine, searchRadius, c.GetOpts(), recopt)) {
 		tempOrder = true;
 		inCommand = CMD_STOP;
 
@@ -1358,7 +1356,7 @@ void CBuilderCAI::ExecuteFight(Command& c)
 void CBuilderCAI::ExecuteRestore(Command& c)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (!owner->unitDef->canRestore)
+	if (!owner->canRestore)
 		return;
 
 	if (inCommand == CMD_RESTORE) {
@@ -1368,7 +1366,7 @@ void CBuilderCAI::ExecuteRestore(Command& c)
 		return;
 	}
 
-	if (owner->unitDef->canRestore) {
+	if (owner->canRestore) {
 		const float3 pos(c.GetParam(0), CGround::GetHeightReal(c.GetParam(0), c.GetParam(2)), c.GetParam(2));
 		const float radius = std::min(c.GetParam(3), 200.0f);
 
@@ -1388,7 +1386,7 @@ int CBuilderCAI::GetDefaultCmd(const CUnit* pointed, const CFeature* feature)
 			if (owner->unitDef->canAttack && (owner->maxRange > 0.0f))
 				return CMD_ATTACK;
 
-			if (owner->unitDef->canReclaim && pointed->isReclaimable)
+			if (owner->canReclaim && pointed->isReclaimable)
 				return CMD_RECLAIM;
 		} else {
 			const bool canAssistPointed = ownerBuilder->CanAssistUnit(pointed);
@@ -1407,10 +1405,10 @@ int CBuilderCAI::GetDefaultCmd(const CUnit* pointed, const CFeature* feature)
 	}
 
 	if (feature != nullptr) {
-		if (owner->unitDef->canResurrect && feature->udef != nullptr)
+		if (owner->canResurrect && feature->udef != nullptr)
 			return CMD_RESURRECT;
 
-		if (owner->unitDef->canReclaim && feature->isReclaimable)
+		if (owner->canReclaim && feature->isReclaimable)
 			return CMD_RECLAIM;
 	}
 

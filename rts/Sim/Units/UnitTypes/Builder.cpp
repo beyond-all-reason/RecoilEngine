@@ -121,7 +121,7 @@ void CBuilder::PreInit(const UnitLoadParams& params)
 bool CBuilder::CanAssistUnit(const CUnit* u, const UnitDef* def) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (!unitDef->canAssist)
+	if (!canAssist)
 		return false;
 
 	return ((def == nullptr || u->unitDef == def) && u->beingBuilt && (u->buildProgress < 1.0f) && (u->soloBuilder == nullptr || u->soloBuilder == this));
@@ -131,7 +131,7 @@ bool CBuilder::CanAssistUnit(const CUnit* u, const UnitDef* def) const
 bool CBuilder::CanRepairUnit(const CUnit* u) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (!unitDef->canRepair)
+	if (!canRepair)
 		return false;
 	if (u->beingBuilt)
 		return false;

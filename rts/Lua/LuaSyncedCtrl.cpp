@@ -213,6 +213,7 @@ bool LuaSyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(SetUnitMetalExtraction);
 	REGISTER_LUA_CFUNC(SetUnitHarvestStorage);
 	REGISTER_LUA_CFUNC(SetUnitBuildSpeed);
+	REGISTER_LUA_CFUNC(SetUnitWorkerCapabilities);
 	REGISTER_LUA_CFUNC(SetUnitBuildParams);
 	REGISTER_LUA_CFUNC(SetUnitNanoPieces);
 
@@ -3320,6 +3321,46 @@ int LuaSyncedCtrl::SetUnitBuildSpeed(lua_State* L)
 	if (lua_isnumber(L, 7)) {
 		builder->terraformSpeed = INV_GAME_SPEED * max(0.0f, lua_tofloat(L, 7));
 	}
+	return 0;
+}
+
+/*** Sets what orders a builder or a factory can accept.
+ *
+ * @function Spring.SetUnitWorkerCapabilities
+ *
+ * Each capability starts as the UnitDef flag of the same name when the unit is initialized.
+ * A nil argument keeps the current value.
+ *
+ * A change applies only to new orders and generated tasks. Queued commands remain enqueued,
+ * including ones being executed. Work speeds do not change; see `Spring.SetUnitBuildSpeed`.
+ *
+ * @param unitID UnitID
+ * @param canAssist boolean?
+ * @param canRepair boolean?
+ * @param canReclaim boolean?
+ * @param canResurrect boolean?
+ * @param canCapture boolean?
+ * @param canRestore boolean?
+ * @return nil
+ */
+int LuaSyncedCtrl::SetUnitWorkerCapabilities(lua_State* L)
+{
+	CUnit* unit = ParseUnit(L, __func__, 1);
+
+	if (unit == nullptr)
+		return 0;
+
+	if (!unit->unitDef->IsBuilderUnit())
+		return 0;
+
+	unit->SetWorkerCapabilities(
+		luaL_optboolean(L, 2, unit->canAssist),
+		luaL_optboolean(L, 3, unit->canRepair),
+		luaL_optboolean(L, 4, unit->canReclaim),
+		luaL_optboolean(L, 5, unit->canResurrect),
+		luaL_optboolean(L, 6, unit->canCapture),
+		luaL_optboolean(L, 7, unit->canRestore)
+	);
 	return 0;
 }
 
