@@ -152,10 +152,17 @@ bool GameControllerTextInput::SendLabelInput() {
 }
 
 
-void GameControllerTextInput::PasteClipboard() {
+void GameControllerTextInput::PasteText(std::string text) {
 	RECOIL_DETAILED_TRACY_ZONE;
-	const CClipboard clipboard;
-	const std::string text = clipboard.GetContents();
+	// Keep the input on one line. Count a CRLF pair as one break.
+	size_t out = 0;
+	for (size_t i = 0; i < text.size(); ++i) {
+		const char c = text[i];
+		if (c == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
+			++i;
+		text[out++] = (static_cast<unsigned char>(c) < 0x20) ? ' ' : c;
+	}
+	text.resize(out);
 
 	userInput.insert(writingPos, text);
 	writingPos += text.length();
@@ -378,10 +385,9 @@ bool GameControllerTextInput::HandlePasteCommand(const std::string& rawLine) {
 	const std::string pastecommand = "pastetext ";
 
 	if (rawLine.length() > pastecommand.length()) {
-		userInput.insert(writingPos, rawLine.substr(pastecommand.length(), rawLine.length() - pastecommand.length()));
-		writingPos += (rawLine.length() - pastecommand.length());
+		PasteText(rawLine.substr(pastecommand.length()));
 	} else {
-		PasteClipboard();
+		PasteText(CClipboard().GetContents());
 	}
 
 	return true;
