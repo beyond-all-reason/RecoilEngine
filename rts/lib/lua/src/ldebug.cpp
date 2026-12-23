@@ -14,6 +14,7 @@
 #define LUA_CORE
 
 #include "lua.h"
+#include "LuaJitDispatch.h"
 
 #include "lapi.h"
 #include "lcode.h"
@@ -54,6 +55,7 @@ static int currentline (lua_State *L, CallInfo *ci) {
 ** this function can be called asynchronous (e.g. during a signal)
 */
 LUA_API int lua_sethook (lua_State *L, lua_Hook func, int mask, int count) {
+  LJ_CALL(lua_sethook, L, func, mask, count);
   if (func == NULL || mask == 0) {  /* turn off hooks? */
     mask = 0;
     func = NULL;
@@ -67,21 +69,25 @@ LUA_API int lua_sethook (lua_State *L, lua_Hook func, int mask, int count) {
 
 
 LUA_API lua_Hook lua_gethook (lua_State *L) {
+  LJ_CALL(lua_gethook, L);
   return L->hook;
 }
 
 
 LUA_API int lua_gethookmask (lua_State *L) {
+  LJ_CALL(lua_gethookmask, L);
   return L->hookmask;
 }
 
 
 LUA_API int lua_gethookcount (lua_State *L) {
+  LJ_CALL(lua_gethookcount, L);
   return L->basehookcount;
 }
 
 
 LUA_API int lua_getstack (lua_State *L, int level, lua_Debug *ar) {
+  LJ_CALL(lua_getstack, L, level, ar);
   int status;
   CallInfo *ci;
   lua_lock(L);
@@ -125,6 +131,7 @@ static const char *findlocal (lua_State *L, CallInfo *ci, int n) {
 
 
 LUA_API const char *lua_getlocal (lua_State *L, const lua_Debug *ar, int n) {
+  LJ_CALL(lua_getlocal, L, ar, n);
   CallInfo *ci = L->base_ci + ar->i_ci;
   const char *name = findlocal(L, ci, n);
   lua_lock(L);
@@ -136,6 +143,7 @@ LUA_API const char *lua_getlocal (lua_State *L, const lua_Debug *ar, int n) {
 
 
 LUA_API const char *lua_setlocal (lua_State *L, const lua_Debug *ar, int n) {
+  LJ_CALL(lua_setlocal, L, ar, n);
   CallInfo *ci = L->base_ci + ar->i_ci;
   const char *name = findlocal(L, ci, n);
   lua_lock(L);
@@ -230,6 +238,7 @@ static int auxgetinfo (lua_State *L, const char *what, lua_Debug *ar,
 
 
 LUA_API int lua_getinfo (lua_State *L, const char *what, lua_Debug *ar) {
+  LJ_CALL(lua_getinfo, L, what, ar);
   int status;
   Closure *f = NULL;
   CallInfo *ci = NULL;

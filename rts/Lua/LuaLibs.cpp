@@ -38,6 +38,12 @@ namespace LuaLibs {
 	void OpenUnsynced(lua_State* L)
 	{
 		OpenSynced(L, false);
+		if (LuaJitState(L)) {
+			// Only open the agreed libraries. Leave no optional modules
+			// registered by LuaJIT's string and table libraries.
+			lua_pushnil(L);
+			lua_setfield(L, LUA_REGISTRYINDEX, "_PRELOAD");
+		}
 		LUA_OPEN_LIB(L, luaopen_io);
 		LUA_OPEN_LIB(L, luaopen_os);
 		LUA_OPEN_LIB(L, luaopen_debug);

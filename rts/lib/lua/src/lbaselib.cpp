@@ -15,6 +15,7 @@
 #define LUA_LIB
 
 #include "lua.h"
+#include "LuaJitDispatch.h"
 
 #include "lauxlib.h"
 #include "lualib.h"
@@ -670,6 +671,17 @@ static void base_open (lua_State *L) {
 
 
 LUALIB_API int luaopen_base (lua_State *L) {
+#ifdef RECOIL_LUAUI_JIT
+  if (IsJit(L)) {
+    const int results = lj::luaopen_base(L);
+    // Use Recoil loaders. Both lua_load entry points require text in this VM.
+    lua_register(L, "load", luaB_load);
+    lua_register(L, "loadstring", luaB_loadstring);
+    lua_register(L, "loadfile", luaB_loadfile);
+    lua_register(L, "dofile", luaB_dofile);
+    return results;
+  }
+#endif
   base_open(L);
   luaL_register(L, LUA_COLIBNAME, co_funcs);
   return 2;

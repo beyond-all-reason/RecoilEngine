@@ -21,6 +21,7 @@
 #define LUA_LIB
 
 #include "lua.h"
+#include "LuaJit.h"
 #include "lauxlib.h"
 #include "lua_privileges.h"
 
@@ -577,13 +578,17 @@ LUALIB_API int luaL_loadfile (lua_State *L, const char *filename) {
   int c;
   int fnameindex = lua_gettop(L) + 1;  /* index of filename on the stack */
   lf.extraline = 0;
+  if (LuaJitState(L) && (!filename || !LuaJitGetIO(L).fopen_func)) {
+    lua_pushliteral(L, "expected a readable file");
+    return LUA_ERRFILE;
+  }
   if (filename == NULL) {
     lua_pushliteral(L, "=stdin");
     lf.f = stdin;
   }
   else {
     lua_pushfstring(L, "@%s", filename);
-    lf.f = fopen(filename, "r");
+    lf.f = LuaJitState(L) ? LuaJitGetIO(L).fopen_func(L, filename, "r") : fopen(filename, "r");
     if (lf.f == NULL) return errfile(L, "open", fnameindex);
   }
   c = getc(lf.f);
@@ -592,7 +597,7 @@ LUALIB_API int luaL_loadfile (lua_State *L, const char *filename) {
     while ((c = getc(lf.f)) != EOF && c != '\n') ;  /* skip first line */
     if (c == '\n') c = getc(lf.f);
   }
-  if (c == LUA_SIGNATURE[0] && filename) {  /* binary file? */
+  if (c == LUA_SIGNATURE[0] && filename && !LuaJitState(L)) {  /* binary file? */
     lf.f = freopen(filename, "rb", lf.f);  /* reopen in binary mode */
     if (lf.f == NULL) return errfile(L, "reopen", fnameindex);
     /* skip eventual `#!...' */

@@ -14,6 +14,7 @@
 #define LUA_LIB
 
 #include "lua.h"
+#include "LuaJitDispatch.h"
 #include "lauxlib.h"
 #include "lualib.h"
 
@@ -271,6 +272,18 @@ static const luaL_Reg mathlib[] = {
 ** Open math library
 */
 LUALIB_API int luaopen_math (lua_State *L) {
+#ifdef RECOIL_LUAUI_JIT
+  if (IsJit(L)) {
+    const int results = lj::luaopen_math(L);
+    lua_pushnumber(L, math::TWOPI);
+    lua_setfield(L, -2, "tau");
+    lua_pushcfunction(L, math_random);
+    lua_setfield(L, -2, "random");
+    lua_pushcfunction(L, math_randomseed);
+    lua_setfield(L, -2, "randomseed");
+    return results;
+  }
+#endif
   luaL_register(L, LUA_MATHLIBNAME, mathlib);
   lua_pushnumber(L, math::PI);
   lua_setfield(L, -2, "pi");

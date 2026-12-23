@@ -8,6 +8,7 @@
 #include <cassert>
 
 #include "LuaUser.h"
+#include "LuaJit.h"
 #include "lua.h"
 #include "lualib.h"
 #include "lauxlib.h"
@@ -138,7 +139,7 @@ static inline void lua_pop(lua_State* L, const int args)
 template<typename T>
 static inline T luaL_SpringOpt(lua_State* L, int idx, const T def, T(*lua_optFoo)(lua_State*, int, const T), T(*lua_toFoo)(lua_State*, int), int typeFoo, const char* caller)
 {
-	if (L->errorJmp)
+	if (LuaHasErrorHandler(L))
 		return (*lua_optFoo)(L, idx, def);
 
 	T ret = (*lua_toFoo)(L, idx);
@@ -154,7 +155,7 @@ static inline T luaL_SpringOpt(lua_State* L, int idx, const T def, T(*lua_optFoo
 
 static inline std::string luaL_SpringOptString(lua_State* L, int idx, const std::string& def, std::string(*lua_optFoo)(lua_State*, int, const std::string&), std::string(*lua_toFoo)(lua_State*, int), int typeFoo, const char* caller)
 {
-	if (L->errorJmp)
+	if (LuaHasErrorHandler(L))
 		return (*lua_optFoo)(L, idx, def);
 
 	std::string ret = (*lua_toFoo)(L, idx);
@@ -170,7 +171,7 @@ static inline std::string luaL_SpringOptString(lua_State* L, int idx, const std:
 
 static inline const char* luaL_SpringOptCString(lua_State* L, int idx, const char* def, size_t* len, const char*(*lua_optFoo)(lua_State*, int, const char*, size_t*), const char*(*lua_toFoo)(lua_State*, int, size_t*), int typeFoo, const char* caller)
 {
-	if (L->errorJmp)
+	if (LuaHasErrorHandler(L))
 		return (*lua_optFoo)(L, idx, def, len);
 
 	const char* ret = (*lua_toFoo)(L, idx, len);
@@ -214,7 +215,7 @@ struct luaContextData;
 
 static inline luaContextData* GetLuaContextData(const lua_State* L)
 {
-	return reinterpret_cast<luaContextData*>(G(L)->ud);
+	return static_cast<luaContextData*>(LuaContextUserData(L));
 }
 
 static inline lua_State* LUA_OPEN(luaContextData* lcd) {
