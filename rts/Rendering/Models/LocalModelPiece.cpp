@@ -3,6 +3,7 @@
 #include "3DModelPiece.hpp"
 #include "LocalModel.hpp"
 #include "Rendering/GL/myGL.h"
+#include "Rendering/GlobalRendering.h"
 #include "System/Misc/TracyDefs.h"
 
 CR_BIND(LocalModelPiece, )
@@ -128,7 +129,10 @@ void LocalModelPiece::ResetWasUpdated() const
 	// happens, thus uploading prevModelSpaceTra in UpdateObjectTrasform() too
 	wasUpdated[1] = std::exchange(wasUpdated[0], false);
 
+	// keep the previous transform that UpdateObjectTrasform() uploaded, so that
+	// GetDrawModelSpaceMatrix() matches the GL4 shader until the next sim frame;
 	// use this call to also reset noInterpolation
+	prevModelSpaceTra = GetEffectivePrevModelSpaceTransform();
 	noInterpolation = { false };
 }
 
@@ -151,6 +155,11 @@ const CMatrix44f& LocalModelPiece::GetModelSpaceMatrix() const
 		UpdateParentMatricesRec();
 
 	return modelSpaceMat;
+}
+
+CMatrix44f LocalModelPiece::GetDrawModelSpaceMatrix(float t) const
+{
+	return Transform::Lerp(GetEffectivePrevModelSpaceTransform(), GetModelSpaceTransform(), std::clamp(t, 0.0f, 1.0f)).ToMatrix();
 }
 
 void LocalModelPiece::SetScriptVisible(bool b)
@@ -268,7 +277,7 @@ void LocalModelPiece::Draw() const
 	assert(original);
 
 	glPushMatrix();
-	glMultMatrixf(GetModelSpaceMatrix());
+	glMultMatrixf(GetDrawModelSpaceMatrix(globalRendering->timeOffset));
 	S3DModelHelpers::BindLegacyAttrVBOs();
 	original->DrawElements();
 	S3DModelHelpers::UnbindLegacyAttrVBOs();
@@ -285,7 +294,7 @@ void LocalModelPiece::DrawLOD(uint32_t lod) const
 		return;
 
 	glPushMatrix();
-	glMultMatrixf(GetModelSpaceMatrix());
+	glMultMatrixf(GetDrawModelSpaceMatrix(globalRendering->timeOffset));
 	if (const auto ldl = lodDispLists[lod]; ldl == 0) {
 		S3DModelHelpers::BindLegacyAttrVBOs();
 		original->DrawElements();

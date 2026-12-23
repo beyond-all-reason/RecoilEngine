@@ -338,7 +338,7 @@ void CUnitDrawerGLSL::DrawUnitTrans(const CUnit* unit, uint32_t preList, uint32_
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	glPushMatrix();
-	glMultMatrixf(unit->GetTransformMatrix());
+	glMultMatrixf(unit->GetDrawTransformMatrix(globalRendering->timeOffset));
 
 	DrawUnitNoTrans(unit, preList, postList, lodCall, noLuaCall);
 
