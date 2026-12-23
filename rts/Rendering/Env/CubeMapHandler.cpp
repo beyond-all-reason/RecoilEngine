@@ -20,6 +20,7 @@
 
 CONFIG(int, CubeTexSizeSpecular).defaultValue(128).minimumValue(1).description("The square resolution of each face of the specular cubemap.");
 CONFIG(int, CubeTexSizeReflection).defaultValue(128).minimumValue(1).description("The square resolution of each face of the environment reflection cubemap.");
+CONFIG(int, CubeTexUpdateInterval).defaultValue(1).minimumValue(1).description("Once all faces of the environment reflection cubemap have been drawn, draw the next face only every Nth frame. 1 draws one face per frame. Higher values save GPU time, but reflections take N times longer to follow the camera. Ignored while the map has a Lua shader or AlwaysSendDrawGroundEvents is set.");
 CONFIG(bool, CubeTexGenerateMipMaps).defaultValue(false).description("Generate mipmaps for the reflection and specular cubemap textures, useful for efficient subsampling and blurring.");
 
 CubeMapHandler cubeMapHandler;
@@ -40,6 +41,9 @@ bool CubeMapHandler::Init() {
 	specTexFaceBuf.resize(specTexSize * specTexSize * 4, 0);
 
 	currReflectionFace = 0;
+	reflectionUpdateInterval = configHandler->GetInt("CubeTexUpdateInterval");
+	reflectionUpdateCountdown = 0;
+	reflectionCycleDone = false;
 	specularTexIter = 0;
 
 	mapSkyReflections = (!mapInfo->smf.skyReflectModTexName.empty());
@@ -136,6 +140,16 @@ void CubeMapHandler::UpdateReflectionTexture()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 
+	if (reflectionUpdateCountdown > 0) {
+		// Lua ground callins are sent from every reflection face, so keep drawing them every frame
+		if (!readMap->GetGroundDrawer()->HasDrawEvents(DrawPass::TerrainReflection)) {
+			reflectionUpdateCountdown -= 1;
+			return;
+		}
+
+		reflectionUpdateCountdown = 0;
+	}
+
 	// NOTE:
 	//   we unbind later in WorldDrawer::GenerateIBLTextures() to save render
 	//   context switches (which are one of the slowest OpenGL operations!)
@@ -173,6 +187,12 @@ void CubeMapHandler::UpdateReflectionTexture()
 		currReflectionFace += 1;
 		currReflectionFace %= 6;
 	}
+
+	// the first cycle draws a face every frame, so that all faces are valid soon after start
+	reflectionCycleDone |= (currReflectionFace == 0);
+
+	if (reflectionCycleDone)
+		reflectionUpdateCountdown = reflectionUpdateInterval - 1;
 
 	if (generateMipMaps && currReflectionFace == 0) {
 		glBindTexture(GL_TEXTURE_CUBE_MAP, envReflectionTexID);

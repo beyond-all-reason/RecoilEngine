@@ -50,6 +50,7 @@ public:
 	void SunChanged();
 
 	void SetLuaShader(const LuaMapShaderData*);
+	bool HasDrawEvents(const DrawPass::e& drawPass) const;
 	void SetDrawDeferredPass(bool b) {
 		if ((drawDeferred = b)) {
 			drawDeferred &= UpdateGeometryBuffer(false);
