@@ -1,56 +1,55 @@
+# To create a release, push an annotated tag matching YYYY.MM.NN, e.g.:
+#
+#   git tag -a 2026.12.01 -m "Version 2026.12.01" <commit-or-branch>
+#   git push origin tag 2026.12.01
+#
+# Only annotated tags (-a) are accepted so git describe picks them up.
+
 name: Create Engine Release v2
 on:
-  workflow_dispatch:
-    inputs:
-      new-tag:
-        description: 'Set to create a new annotated release tag, e.g. 2025.01.10.'
-        type: string
+  push:
+    tags:
+      - '20[0-9][0-9].[0-9][0-9].[0-9][0-9]'
+
+permissions:
+  contents: read
+
 jobs:
-  get-tag:
+  check-tag:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    outputs:
-      tag_name: ${{ steps.release-tag.outputs.tag_name }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          filter: tree:0
-          fetch-depth: 0
-      - name: Create new annotated tag
-        if: inputs.new-tag != ''
+      - name: Verify tag is annotated
         env:
-          NEW_TAG: ${{ inputs.new-tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "${{ github.actor }}"
-          git config user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
-          git tag -a -m "Version $NEW_TAG" "$NEW_TAG"
-          git push origin tag "$NEW_TAG"
-      - name: Get release tag
-        id: release-tag
-        run: |
-          if git describe --exact-match HEAD >/dev/null 2>&1; then
-            echo "tag_name=$(git describe --exact-match HEAD)" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag_name=recoil{$(git rev-parse --abbrev-ref HEAD)}$(git describe --abbrev=7)" >> "$GITHUB_OUTPUT"
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.type)" != "tag" ]]; then
+            echo "::error::Release tag $GITHUB_REF_NAME must be annotated (use: git tag -a $GITHUB_REF_NAME -m 'Version $GITHUB_REF_NAME')."
+            exit 1
           fi
   build-engine:
-    needs: get-tag
+    needs: check-tag
     uses: ./.github/workflows/engine-build.yml
     with:
       cmake-options: '-DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O3 -g -DNDEBUG" -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O3 -g -DNDEBUG"'
+      no-cache: true
     secrets: inherit
   build-engine-tracy:
-    needs: get-tag
+    needs: check-tag
     uses: ./.github/workflows/engine-build.yml
     with:
       cmake-options: '-DTRACY_ENABLE=ON -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O3 -g1 -DNDEBUG -fno-omit-frame-pointer" -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O3 -g1 -DNDEBUG -fno-omit-frame-pointer"'
       package-suffix: '-tracy'
       split-debug-info: false
+      no-cache: true
     secrets: inherit
   create-release:
-    runs-on: ubuntu-latest
-    needs: [build-engine, build-engine-tracy, get-tag]
+    runs-on: windows-latest
+    needs: [build-engine, build-engine-tracy]
+    environment: release
+    permissions:
+      contents: write
+      id-token: write # azure/login, actions/attest
+      attestations: write # actions/attest
     steps:
       - name: Download All Artifacts
         uses: actions/download-artifact@v8
@@ -58,9 +57,45 @@ jobs:
           path: artifacts
           pattern: engine-artifacts-*
           merge-multiple: true
+      - name: Unpack Windows archives
+        shell: bash
+        run: |
+          for archive in artifacts/*windows*.7z; do
+            7z x -o"sign-work/$(basename "$archive" .7z)" "$archive"
+            rm "$archive"
+          done
+      - name: Azure login
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign Windows binaries
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.WIN_CODESIGN_ENDPOINT }}
+          signing-account-name: ${{ vars.WIN_CODESIGN_ACCOUNT }}
+          certificate-profile-name: ${{ vars.WIN_CODESIGN_PROFILE }}
+          files-folder: ${{ github.workspace }}\sign-work
+          files-folder-filter: exe,dll
+          files-folder-recurse: true
+      - name: Repack Windows archives
+        shell: bash
+        run: |
+          for dir in sign-work/*; do
+            (
+              cd "$dir"
+              # Recompute checksums and compress matching docker-build-v2/scripts/package.sh
+              find . -type f ! -name files.md5.gz -exec md5sum {} + | sed 's/ \*/  /' | gzip > files.md5.gz
+              7z a -t7z -m0=lzma -mx=9 -mfb=64 -md=32m -ms=on "../../artifacts/$(basename "$dir").7z" ./*
+            )
+          done
       - name: Release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: artifacts/*
           draft: true
-          tag_name: ${{ needs.get-tag.outputs.tag_name }}
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: artifacts/*
