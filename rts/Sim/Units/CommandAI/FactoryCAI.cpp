@@ -324,6 +324,12 @@ bool CFactoryCAI::RemoveBuildCommand(CCommandQueue::iterator& it)
 		ExecuteStop(cmd);
 		return true;
 	}
+	if (cmd.GetID() < 0 && it == (commandQue.begin() + 1) && commandQue.front().GetID() == CMD_WAIT) {
+		// the current build order, paused by the wait
+		commandQue.erase(it);
+		static_cast<CFactory*>(owner)->StopBuild();
+		return true;
+	}
 
 	if (cmd.GetID() < 0) {
 		// build command, convert into a stop command
