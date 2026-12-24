@@ -715,7 +715,9 @@ class ForBackgroundTaskGroup : public ForTaskGroup<F>
 public:
 	ForBackgroundTaskGroup(bool pooled) : ForTaskGroup<F>(pooled) {}
 	bool IsHighPriority() const override { return false; }
-	bool ShouldReschedule() const override { return !this->IsFinished(); }
+	// re-queue only while a step is left to claim, a claimed step is finished by the
+	// thread running it and re-queueing for it only makes other workers draw nothing
+	bool ShouldReschedule() const override { return (this->from + this->step * this->ctr.load(std::memory_order_relaxed)) < this->to; }
 
 	bool ExecuteStep(int tid) override
 	{
@@ -839,6 +841,11 @@ static inline auto for_mt_background(int start, int end, int step, F&& f)
 			taskGroup->wantedThread.store(i);
 			ThreadPool::PushTaskGroup(taskGroup);
 		}
+
+		// a push only wakes workers when all of them sleep, and workers may now sleep
+		// while the last steps run, so wake every sleeper. With no sleepers this is
+		// one atomic load, as with the wake in WaitForFinished
+		ThreadPool::NotifyWorkerThreads(true, false);
 
 		// This will not wait for the task group to finish.
 		return taskGroup;
