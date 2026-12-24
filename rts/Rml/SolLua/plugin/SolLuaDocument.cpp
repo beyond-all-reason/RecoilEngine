@@ -43,8 +43,9 @@ namespace Rml::SolLua
 	{
 		if (!pfr.valid())
 		{
-			sol::error err = pfr;
-			Rml::Log::Message(Rml::Log::LT_ERROR, "[Lua] %s", err.what());
+			// An error can be any value. Converting a table to a string would raise another error, outside of the protected call.
+			const char* message = lua_tostring(pfr.lua_state(), pfr.stack_index());
+			Rml::Log::Message(Rml::Log::LT_ERROR, "[Lua] %s", message ? message : "(error value is not a string)");
 			// sol::state_view lua(l);
 			// auto handle = lua["__HandleError"];
 			// sol::protected_function pf = handle;

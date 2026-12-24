@@ -63,6 +63,12 @@ struct sol::is_container<Rml::ElementList> : std::true_type {};
 namespace Rml::SolLua
 {
 
+	/// <summary>
+	/// The main thread of a Lua state. A sol object that outlives a call must be created with it, because a coroutine can be collected earlier.
+	/// Operations that can raise a Lua error belong on the thread of the caller.
+	/// </summary>
+	lua_State* getMainThread(lua_State* L);
+
 	sol::object makeObjectFromVariant(const Rml::Variant* variant, sol::state_view s);
 	using SolObjectMap = std::unordered_map<std::string, sol::object>;
 

@@ -32,6 +32,7 @@
 #include "SolLuaEventListener.h"
 
 #include "SolLuaDocument.h"
+#include "../bind/bind.h"
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Log.h>
@@ -99,7 +100,7 @@ namespace Rml::SolLua
 			if (obj.get_type() == sol::type::function)
 			{
 				auto func = obj.as<sol::protected_function>();
-				m_func = func;
+				m_func = sol::protected_function(getMainThread(lua.lua_state()), func);
 			}
 			else
 			{
@@ -109,7 +110,7 @@ namespace Rml::SolLua
 	}
 
 	SolLuaEventListener::SolLuaEventListener(sol::protected_function func, Rml::Element* element)
-		: m_func(func), m_element(element)
+		: m_func(getMainThread(func.lua_state()), func), m_element(element)
 	{
 	}
 
