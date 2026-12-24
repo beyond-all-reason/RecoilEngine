@@ -2,6 +2,11 @@
 
 #include "Rendering/GL/myGL.h"
 
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <stdexcept>
+
 #include <Rml/Backends/RmlUi_Backend.h>
 #include <RmlUi/Core.h>
 #include "Game.h"
@@ -124,6 +129,7 @@
 #include "System/SpringMath.h"
 #include "System/FileSystem/FileSystem.h"
 #include "System/LoadSave/LoadSaveHandler.h"
+#include "System/LoadSave/CregLoadSaveHandler.h"
 #include "System/LoadSave/DemoRecorder.h"
 #include "System/Log/ILog.h"
 #include "System/Platform/Misc.h"
@@ -184,6 +190,11 @@ CR_REG_METADATA(CGame, (
 	// FIXME: atomic type deduction
 	CR_IGNORED(loadDone),
 	CR_IGNORED(gameOver),
+
+	// transient midgame join snapshot transfer state, never serialized
+	CR_IGNORED(snapshotProvider),
+	CR_IGNORED(snapshotJoiner),
+	CR_IGNORED(pendingMidgameSnapshotFile),
 
 	CR_IGNORED(gameDrawMode),
 	CR_MEMBER(showFPS),
@@ -472,6 +483,12 @@ void CGame::Load(const std::string& mapFileName)
 					saveFileHandler->LoadGame();
 					Watchdog::ClearTimer(WDT_LOAD);
 				}
+				if (saveFileHandler->IsMidgameSnapshot()) {
+					// the restored state already carries the provider's frame and
+					// RNG; ignore the fresh local server's startup GAMEID/RANDSEED
+					snapshotJoiner.applied = true;
+					snapshotJoiner.frameNum = gs->frameNum;
+				}
 				LoadLua(false, true);
 				Watchdog::ClearTimer(WDT_LOAD);
 			} else {
@@ -491,7 +508,11 @@ void CGame::Load(const std::string& mapFileName)
 				//needed in case pre-game terraform changed the map
 				readMap->UpdateHeightBounds();
 				Watchdog::ClearTimer(WDT_LOAD);
-				pathManager->PostFinalizeRefresh();
+				// midgame snapshots carry the complete restored QTPFS state
+				// (including any partially processed damage queue); running the
+				// post-finalize refresh would advance it past the provider's state
+				if (saveFileHandler == nullptr || !saveFileHandler->IsMidgameSnapshot())
+					pathManager->PostFinalizeRefresh();
 				Watchdog::ClearTimer(WDT_LOAD);
 				LEAVE_SYNCED_CODE();
 			}
@@ -876,12 +897,23 @@ void CGame::LoadLua(bool dryRun, bool onlyUnsynced)
 	CSplitLuaHandle* handles[] = {luaRules, luaGaia};
 	decltype(&CLuaRules::LoadFreeHandler) loaders[] = {CLuaRules::LoadFreeHandler, CLuaGaia::LoadFreeHandler};
 
+	// the joiner is mid-load when it applies a midgame snapshot; the serialized
+	// LuaRules/LuaGaia VMs it restored would be overwritten (and gsRNG shifted)
+	// by re-running the fresh loads, so keep the restored handles unloaded
+	const bool keepRestoredLua = (snapshotJoiner.applied && !dryRun && !onlyUnsynced);
+	if (keepRestoredLua)
+		LOG("[Game::%s] midgame snapshot applied, keeping restored LuaRules/LuaGaia", __func__);
+
 	for (int i = 0; i < 2; i++) {
-		loadscreen->SetLoadMessage("Loading " + prefix + names[i]);
+		// the loadscreen is destroyed as soon as the initial load completes,
+		// but ApplyMidgameSnapshot re-enters LoadLua afterwards, so there is
+		// no screen (and no WDT_LOAD) to report to any more
+		if (loadscreen != nullptr)
+			loadscreen->SetLoadMessage("Loading " + prefix + names[i]);
 
 		if (onlyUnsynced && handles[i] != nullptr) {
 			handles[i]->InitUnsynced();
-		} else {
+		} else if (!keepRestoredLua || handles[i] == nullptr) {
 			loaders[i](dryRun);
 		}
 	}
@@ -889,9 +921,18 @@ void CGame::LoadLua(bool dryRun, bool onlyUnsynced)
 	LEAVE_SYNCED_CODE();
 
 	if (!dryRun) {
-		loadscreen->SetLoadMessage("Loading LuaUI");
+		if (loadscreen != nullptr)
+			loadscreen->SetLoadMessage("Loading LuaUI");
 		auto lock = CLoadLock::GetUniqueLock();
-		CLuaUI::LoadFreeHandler();
+		if (onlyUnsynced) {
+			// a live midgame snapshot restore re-enters LoadLua after the
+			// initial load already created LuaUI; replace the stale UI handler
+			// so widgets initialize against the restored game state instead of
+			// keeping pre-join state (unit/player caches, catch-up widgets, ...)
+			CLuaUI::ReloadHandler();
+		} else {
+			CLuaUI::LoadFreeHandler();
+		}
 	}
 }
 
@@ -955,7 +996,10 @@ void CGame::PostLoad()
 	Sim::systemUtils.NotifyPostLoad();
 
 	if (gameServer != nullptr) {
-		gameServer->PostLoad(gs->frameNum);
+		const bool midgameSnapshot =
+			IPathManager::midgameSnapshotLoading ||
+			(saveFileHandler != nullptr && saveFileHandler->IsMidgameSnapshot());
+		gameServer->PostLoad(gs->frameNum, !midgameSnapshot, gs->paused);
 	}
 }
 
@@ -991,6 +1035,7 @@ void CGame::KillLua(bool dtor)
 
 	LOG("[Game::%s][5] dtor=%d", __func__, dtor);
 	creg::UnregisterAllCFunctions();
+	creg::ClearRuntimeLuaCodeAllowlist();
 }
 
 void CGame::KillMisc()
@@ -1200,6 +1245,9 @@ bool CGame::Update()
 	ENTER_SYNCED_CODE();
 	SendClientProcUsage();
 	ClientReadNet(); // issues new SimFrame()s
+	// note: the midgame snapshot provider state machine is polled inside
+	// ClientReadNet() at each frame boundary (see HandleMidgameSnapshotRequest)
+	PollMidgameSnapshot(); // applies the joiner snapshot once its download is done
 
 	if (!gameOver) {
 		if (clientNet->NeedsReconnect())
@@ -1485,6 +1533,484 @@ bool CGame::UpdateUnsynced(const spring_time currentTime)
 }
 
 
+void CGame::SetMidgameJoinProgress(float progress, const char* stage)
+{
+	if (!snapshotJoiner.requested)
+		return;
+
+	snapshotJoiner.applying = true;
+	snapshotJoiner.applyPending = false;
+	snapshotJoiner.applyProgress = std::clamp(progress, 0.0f, 1.0f);
+	if (stage != nullptr)
+		snapshotJoiner.applyStage = stage;
+
+#ifndef HEADLESS
+	if (globalRendering != nullptr) {
+		Watchdog::ClearTimer(WDT_MAIN);
+		DrawMidgameJoinOverlay();
+		globalRendering->SwapBuffers(true, false);
+	}
+#endif
+}
+
+void CGame::DrawMidgameJoinOverlay()
+{
+#ifndef HEADLESS
+	RECOIL_DETAILED_TRACY_ZONE;
+	if (font == nullptr)
+		return;
+
+	// The overlay is also drawn from inside the midgame restore path, between
+	// world frames, so explicitly reset the window viewport and the GL state
+	// that world/UI rendering may have left behind (a leftover scissor rect
+	// would clip the card, for example).
+	if (globalRendering != nullptr)
+		globalRendering->LoadViewport();
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_CULL_FACE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glDepthMask(GL_TRUE);
+	glUseProgram(0);
+
+	ClearScreen();
+
+	const float now = spring_gettime().toSecsf();
+
+	bool failed = false;
+	bool downloading = false;
+	bool applying = snapshotJoiner.applying || snapshotJoiner.applyPending;
+	uint32_t bytesHave = 0;
+	uint32_t bytesTotal = 0;
+	float progress = snapshotJoiner.applyProgress;
+
+	if (snapshotJoiner.dl) {
+		const auto phase = snapshotJoiner.dl->phase.load(std::memory_order_acquire);
+		failed = (phase == SnapshotHttpClient::SnapshotDownload::FAILED);
+		applying = applying || (phase == SnapshotHttpClient::SnapshotDownload::DONE);
+		downloading = !failed && !applying;
+		bytesHave = snapshotJoiner.dl->bytesReceived.load(std::memory_order_relaxed);
+		bytesTotal = snapshotJoiner.dl->totalBytes.load(std::memory_order_relaxed);
+		if (downloading)
+			progress = (bytesTotal > 0) ? std::min(1.0f, float(bytesHave) / float(bytesTotal)) : 0.0f;
+		else if (applying)
+			progress = snapshotJoiner.applyProgress;
+	}
+
+	if (failed)
+		progress = 1.0f;
+
+	const bool waiting = !failed && !downloading && !applying;
+	const bool indeterminate = waiting || (downloading && bytesTotal == 0) || (applying && progress <= 0.0f);
+
+	float accentR = 0.23f;
+	float accentG = 0.68f;
+	float accentB = 0.98f;
+	if (failed) {
+		accentR = 0.95f;
+		accentG = 0.28f;
+		accentB = 0.28f;
+	}
+
+	const char* heading = failed ? "SNAPSHOT TRANSFER FAILED" :
+		applying ? "LOADING SNAPSHOT" :
+		downloading ? "DOWNLOADING SNAPSHOT" : "WAITING FOR GAME STATE";
+	std::string headingStr = heading;
+	if (!failed && (waiting || (applying && progress <= 0.0f))) {
+		const int dots = (int(std::fmod(now * 2.5f, 3.0f)) + 1);
+		headingStr.append(dots, '.');
+	}
+
+	std::string rightHeading;
+	if (failed)
+		rightHeading = "FAILED";
+	else if (downloading || applying)
+		rightHeading = fmt::format("{}%", int(progress * 100.0f + 0.5f));
+
+	std::string infoLeft;
+	std::string infoRight;
+	if (failed) {
+		infoLeft = "Could not download the game state from the host.";
+		infoRight = "Disconnecting...";
+	} else if (applying) {
+		infoLeft = snapshotJoiner.applyStage.empty() ? "Restoring game state..." : snapshotJoiner.applyStage;
+		infoRight = "Please wait...";
+	} else if (downloading) {
+		if (bytesTotal > 0) {
+			infoLeft = fmt::format("{:.1f} / {:.1f} MiB",
+				bytesHave / (1024.0f * 1024.0f), bytesTotal / (1024.0f * 1024.0f));
+		} else {
+			infoLeft = fmt::format("{:.1f} MiB received", bytesHave / (1024.0f * 1024.0f));
+		}
+
+		if (snapshotJoiner.dlBytesPerSec > 0.0f) {
+			const float speed = snapshotJoiner.dlBytesPerSec / (1024.0f * 1024.0f);
+			if (bytesTotal > bytesHave) {
+				const int eta = std::max(0, int((bytesTotal - bytesHave) / snapshotJoiner.dlBytesPerSec + 0.5f));
+				infoRight = fmt::format("{:.1f} MiB/s  |  ETA {}:{:02d}", speed, eta / 60, eta % 60);
+			} else {
+				infoRight = fmt::format("{:.1f} MiB/s", speed);
+			}
+		} else {
+			infoRight = "Starting download...";
+		}
+	} else {
+		infoLeft = "Waiting for the host to prepare the game snapshot...";
+		infoRight = "Please wait";
+	}
+
+	std::string footer;
+	if (failed) {
+		footer = "The game cannot continue without restoring the running game state.";
+	} else if (applying) {
+		footer = "Restoring the complete game state - this can take a moment.";
+	} else {
+		footer = "The game will resume automatically once synchronization completes.";
+	}
+	const std::string versionStr = fmt::format("Recoil {}", SpringVersion::GetFull());
+
+	// Layout the card from the actual font metrics. FontSize is user
+	// configurable and can be much larger than the default, so all vertical
+	// positions and the card extents are derived from the line height instead
+	// of using a fixed normalized rectangle.
+	const float pxX = globalRendering->pixelX;
+	const float pxY = globalRendering->pixelY;
+	const float fontPx = float(std::max(1, font->GetSize()));
+	const float lineH = std::max(0.5f, font->GetLineHeight());
+	const float slope = std::max(0.5f, lineH + font->GetDescender());
+	const float emX = fontPx * pxX;
+	const float baseLine = fontPx * lineH * pxY;
+
+	const float brandScale = 0.85f;
+	const float titleScale = 2.45f;
+	const float subtitleScale = 1.0f;
+	const float headingScale = 1.65f;
+	const float rightScale = failed ? 1.65f : 1.85f;
+	const float infoScale = 1.0f;
+	const float footerScale = 0.9f;
+	const float versionScale = 0.8f;
+
+	const float gapBrandTitle = 0.45f;
+	const float gapTitleSubtitle = 0.45f;
+	const float gapSubtitleDivider = 0.95f;
+	const float gapDividerHeading = 1.05f;
+	const float gapHeadingBar = 0.90f;
+	const float gapBarInfo = 0.90f;
+	const float gapInfoFooter = 0.70f;
+	const float gapFooterVersion = 0.35f;
+	const float padYUnits = 2.0f;
+	const float minBarH = 0.030f;
+	const float dividerUnits = 0.06f;
+
+	const float padX = std::max(0.055f, 2.0f * emX);
+	const float minCardW = 0.53f;
+	const float maxCardW = 0.90f;
+	const float maxCardH = 0.86f;
+	const float headingGap = std::max(0.02f, 1.5f * emX);
+
+	auto textWidth = [&](const std::string& text, float scale) {
+		return scale * fontPx * pxX * font->GetTextWidth(text);
+	};
+
+	float contentW = textWidth("RECOIL ENGINE", brandScale);
+	contentW = std::max(contentW, textWidth("JOINING RUNNING GAME", titleScale));
+	contentW = std::max(contentW, textWidth("Synchronizing with the current match", subtitleScale));
+	contentW = std::max(contentW, textWidth(headingStr, headingScale) + (rightHeading.empty() ? 0.0f : headingGap + textWidth(rightHeading, rightScale)));
+	contentW = std::max(contentW, textWidth(infoLeft, infoScale) + (infoRight.empty() ? 0.0f : headingGap + textWidth(infoRight, infoScale)));
+	contentW = std::max(contentW, textWidth(footer, footerScale));
+	contentW = std::max(contentW, textWidth(versionStr, versionScale));
+
+	const float maxInnerW = std::max(0.2f, maxCardW - 2.0f * padX);
+	float fit = 1.0f;
+	if (contentW > maxInnerW)
+		fit = std::min(fit, maxInnerW / contentW);
+
+	auto calcCardHeight = [&](float f) {
+		const float rowScale = std::max(headingScale, rightScale);
+		const float line = baseLine * f;
+		const float bar = std::max(minBarH, 1.25f * line);
+		const float divider = std::max(2.0f * pxY, dividerUnits * line);
+		const float textUnits =
+			brandScale + titleScale + subtitleScale + rowScale +
+			infoScale + footerScale + versionScale;
+		const float gapUnits =
+			gapBrandTitle + gapTitleSubtitle + gapSubtitleDivider + gapDividerHeading +
+			gapHeadingBar + gapBarInfo + gapInfoFooter + gapFooterVersion;
+		return (textUnits + gapUnits) * line + bar + divider + 2.0f * padYUnits * line;
+	};
+
+	float cardH = calcCardHeight(fit);
+	if (cardH > maxCardH) {
+		fit *= maxCardH / cardH;
+		cardH = calcCardHeight(fit);
+	}
+
+	const float cardW = std::clamp(contentW * fit + 2.0f * padX, minCardW, maxCardW);
+	const float line = baseLine * fit;
+	const float padY = padYUnits * line;
+	const float gapBrandTitlePx = gapBrandTitle * line;
+	const float gapTitleSubtitlePx = gapTitleSubtitle * line;
+	const float gapSubtitleDividerPx = gapSubtitleDivider * line;
+	const float gapDividerHeadingPx = gapDividerHeading * line;
+	const float gapHeadingBarPx = gapHeadingBar * line;
+	const float gapBarInfoPx = gapBarInfo * line;
+	const float gapInfoFooterPx = gapInfoFooter * line;
+	const float gapFooterVersionPx = gapFooterVersion * line;
+	const float barH = std::max(minBarH, 1.25f * line);
+	const float dividerH = std::max(2.0f * pxY, dividerUnits * line);
+
+	const float cx0 = 0.5f - cardW * 0.5f;
+	const float cx1 = 0.5f + cardW * 0.5f;
+	const float cy0 = 0.5f - cardH * 0.5f;
+	const float cy1 = 0.5f + cardH * 0.5f;
+	const float innerX0 = cx0 + padX;
+	const float innerX1 = cx1 - padX;
+
+	// dark vertical gradient background
+	glDisable(GL_TEXTURE_2D);
+	glBegin(GL_QUADS);
+	glColor4f(0.052f, 0.068f, 0.115f, 1.0f);
+	glVertex2f(0.0f, 1.0f);
+	glVertex2f(1.0f, 1.0f);
+	glColor4f(0.016f, 0.022f, 0.042f, 1.0f);
+	glVertex2f(1.0f, 0.0f);
+	glVertex2f(0.0f, 0.0f);
+	glEnd();
+
+	// subtle top/bottom light bands
+	const float pulse = 0.5f + 0.5f * std::sin(now * 1.2f);
+	glBegin(GL_QUADS);
+	glColor4f(accentR, accentG, accentB, 0.045f + 0.025f * pulse);
+	glVertex2f(0.0f, 1.0f);
+	glVertex2f(1.0f, 1.0f);
+	glColor4f(accentR, accentG, accentB, 0.0f);
+	glVertex2f(1.0f, 0.76f);
+	glVertex2f(0.0f, 0.76f);
+	glEnd();
+
+	// card shadow
+	glColor4f(0.0f, 0.0f, 0.0f, 0.42f);
+	glRectf(cx0 + 0.006f, cy0 - 0.008f, cx1 + 0.006f, cy1 - 0.008f);
+	glColor4f(accentR * 0.25f, accentG * 0.25f, accentB * 0.25f, 0.12f);
+	glRectf(cx0 - 0.004f, cy0 - 0.004f, cx1 + 0.004f, cy1 + 0.004f);
+
+	// card body
+	glBegin(GL_QUADS);
+	glColor4f(0.082f, 0.102f, 0.155f, 0.98f);
+	glVertex2f(cx0, cy1);
+	glVertex2f(cx1, cy1);
+	glColor4f(0.050f, 0.064f, 0.102f, 0.98f);
+	glVertex2f(cx1, cy0);
+	glVertex2f(cx0, cy0);
+	glEnd();
+
+	const float cardBorder = std::max(0.0015f, 2.0f * pxY);
+	// card border
+	glColor4f(0.20f, 0.28f, 0.42f, 0.85f);
+	glRectf(cx0, cy0, cx1, cy0 + cardBorder);
+	glRectf(cx0, cy1 - cardBorder, cx1, cy1);
+	glRectf(cx0, cy0, cx0 + cardBorder, cy1);
+	glRectf(cx1 - cardBorder, cy0, cx1, cy1);
+
+	// top accent strip
+	const float accentH = std::max(0.0045f, 0.14f * line);
+	glBegin(GL_QUADS);
+	glColor4f(accentR, accentG, accentB, 0.95f);
+	glVertex2f(cx0 + cardBorder, cy1 - cardBorder);
+	glColor4f(accentR * 0.65f, accentG * 0.75f, accentB * 0.95f, 0.95f);
+	glVertex2f(cx1 - cardBorder, cy1 - cardBorder);
+	glColor4f(accentR * 0.65f, accentG * 0.75f, accentB * 0.95f, 0.35f);
+	glVertex2f(cx1 - cardBorder, cy1 - cardBorder - accentH);
+	glColor4f(accentR, accentG, accentB, 0.35f);
+	glVertex2f(cx0 + cardBorder, cy1 - cardBorder - accentH);
+	glEnd();
+
+	// vertical layout cursor (top of the content block)
+	float cursorTop = cy1 - padY;
+	auto baselineForTop = [&](float top, float scale) {
+		return top - scale * fontPx * slope * pxY;
+	};
+
+	const float brandBase = baselineForTop(cursorTop, brandScale * fit);
+	cursorTop -= brandScale * line + gapBrandTitlePx;
+
+	const float titleBase = baselineForTop(cursorTop, titleScale * fit);
+	cursorTop -= titleScale * line + gapTitleSubtitlePx;
+
+	const float subtitleBase = baselineForTop(cursorTop, subtitleScale * fit);
+	cursorTop -= subtitleScale * line + gapSubtitleDividerPx;
+
+	const float dividerY = cursorTop - dividerH * 0.5f;
+	glColor4f(0.30f, 0.42f, 0.62f, 0.35f);
+	glRectf(innerX0, dividerY - dividerH * 0.5f, innerX1, dividerY + dividerH * 0.5f);
+	cursorTop -= dividerH + gapDividerHeadingPx;
+
+	const float headingRowScale = std::max(headingScale, rightScale);
+	const float headingBase = baselineForTop(cursorTop, headingRowScale * fit);
+	cursorTop -= headingRowScale * line + gapHeadingBarPx;
+
+	const float barTop = cursorTop;
+	const float barBottom = barTop - barH;
+	cursorTop -= barH + gapBarInfoPx;
+
+	const float infoBase = baselineForTop(cursorTop, infoScale * fit);
+	cursorTop -= infoScale * line + gapInfoFooterPx;
+
+	const float footerBase = baselineForTop(cursorTop, footerScale * fit);
+	cursorTop -= footerScale * line + gapFooterVersionPx;
+
+	const float versionBase = baselineForTop(cursorTop, versionScale * fit);
+
+	// progress bar
+	const float barFrameW = cardW * 0.72f;
+	const float bx0 = 0.5f - barFrameW * 0.5f;
+	const float bx1 = 0.5f + barFrameW * 0.5f;
+	const float by0 = barBottom;
+	const float by1 = barTop;
+	const float frameBorder = std::max(0.0015f, 1.5f * pxY);
+	const float ix0 = bx0 + frameBorder;
+	const float ix1 = bx1 - frameBorder;
+	const float iy0 = by0 + frameBorder;
+	const float iy1 = by1 - frameBorder;
+
+	glColor4f(0.012f, 0.018f, 0.034f, 1.0f);
+	glRectf(bx0 - frameBorder, by0 - frameBorder, bx1 + frameBorder, by1 + frameBorder);
+	glColor4f(0.24f, 0.33f, 0.48f, 0.9f);
+	glRectf(bx0, by0, bx1, by0 + frameBorder);
+	glRectf(bx0, by1 - frameBorder, bx1, by1);
+	glRectf(bx0, by0, bx0 + frameBorder, by1);
+	glRectf(bx1 - frameBorder, by0, bx1, by1);
+	glColor4f(0.024f, 0.034f, 0.058f, 1.0f);
+	glRectf(ix0, iy0, ix1, iy1);
+
+	const float barW = ix1 - ix0;
+	if (indeterminate) {
+		const float segFrac = 0.28f;
+		const float period = 1.0f + segFrac;
+		const float t = std::fmod(now * 0.55f, period);
+		const float start = std::clamp(t - segFrac, 0.0f, 1.0f);
+		const float end = std::clamp(t, 0.0f, 1.0f);
+		if (end > start) {
+			const float x0 = ix0 + barW * start;
+			const float x1 = ix0 + barW * end;
+			glBegin(GL_QUADS);
+			glColor4f(accentR * 0.8f, accentG * 0.8f, accentB * 0.8f, 0.85f);
+			glVertex2f(x0, iy0);
+			glVertex2f(x1, iy0);
+			glColor4f(accentR * 1.15f, accentG * 1.15f, accentB * 1.15f, 0.95f);
+			glVertex2f(x1, iy1);
+			glVertex2f(x0, iy1);
+			glEnd();
+		}
+	} else {
+		const float frac = std::clamp(progress, 0.0f, 1.0f);
+		const float fillW = barW * frac;
+		if (fillW > 0.0001f) {
+			const float fx1 = ix0 + fillW;
+			if (failed) {
+				glBegin(GL_QUADS);
+				glColor4f(0.65f, 0.15f, 0.15f, 1.0f);
+				glVertex2f(ix0, iy0);
+				glVertex2f(fx1, iy0);
+				glColor4f(0.95f, 0.30f, 0.30f, 1.0f);
+				glVertex2f(fx1, iy1);
+				glVertex2f(ix0, iy1);
+				glEnd();
+			} else {
+				glBegin(GL_QUADS);
+				glColor4f(accentR * 0.62f, accentG * 0.62f, accentB * 0.65f, 1.0f);
+				glVertex2f(ix0, iy0);
+				glColor4f(accentR * 0.80f, accentG * 0.80f, accentB * 0.82f, 1.0f);
+				glVertex2f(fx1, iy0);
+				glColor4f(accentR * 1.10f, accentG * 1.10f, accentB * 1.12f, 1.0f);
+				glVertex2f(fx1, iy1);
+				glColor4f(accentR * 0.92f, accentG * 0.92f, accentB * 0.95f, 1.0f);
+				glVertex2f(ix0, iy1);
+				glEnd();
+			}
+
+			// glossy strip on the upper half of the fill
+			glColor4f(1.0f, 1.0f, 1.0f, 0.16f);
+			glRectf(ix0, iy0 + (iy1 - iy0) * 0.52f, fx1, iy1 - 0.001f);
+
+			// bright leading edge
+			if (frac < 1.0f && !failed) {
+				glColor4f(0.90f, 0.98f, 1.0f, 0.55f + 0.35f * pulse);
+				glRectf(fx1 - 0.0015f, iy0, fx1 + 0.0015f, iy1);
+			}
+		}
+
+		// soft shimmer travelling over the bar
+		if (!failed) {
+			const float shimmer = std::fmod(now * 0.18f, 1.0f);
+			const float sx = ix0 + barW * shimmer;
+			const float sw = barW * 0.085f;
+			if (sx + sw < ix1) {
+				glBegin(GL_QUADS);
+				glColor4f(1.0f, 1.0f, 1.0f, 0.0f);
+				glVertex2f(sx, iy0);
+				glColor4f(1.0f, 1.0f, 1.0f, 0.10f);
+				glVertex2f(sx + sw * 0.5f, iy0);
+				glColor4f(1.0f, 1.0f, 1.0f, 0.10f);
+				glVertex2f(sx + sw * 0.5f, iy1);
+				glColor4f(1.0f, 1.0f, 1.0f, 0.0f);
+				glVertex2f(sx, iy1);
+				glEnd();
+			}
+		}
+	}
+
+	// percentage ticks
+	glColor4f(0.55f, 0.68f, 0.88f, 0.18f);
+	glBegin(GL_LINES);
+	for (int i = 1; i < 10; ++i) {
+		const float x = bx0 + (bx1 - bx0) * (i / 10.0f);
+		glVertex2f(x, by0 + frameBorder);
+		glVertex2f(x, by1 - frameBorder);
+	}
+	glEnd();
+
+	// text
+	glEnable(GL_TEXTURE_2D);
+	font->Begin();
+	font->SetOutlineColor(0.01f, 0.015f, 0.03f, 0.95f);
+
+	font->SetTextColor(accentR, accentG, accentB, 1.0f);
+	font->glFormat(0.5f, brandBase, brandScale * fit, FONT_CENTER | FONT_SCALE | FONT_NORM | FONT_SHADOW, "RECOIL ENGINE");
+	font->SetTextColor(0.94f, 0.97f, 1.0f, 1.0f);
+	font->glFormat(0.5f, titleBase, titleScale * fit, FONT_CENTER | FONT_SCALE | FONT_NORM | FONT_SHADOW, "JOINING RUNNING GAME");
+
+	font->SetTextColor(0.62f, 0.73f, 0.90f, 1.0f);
+	font->glFormat(0.5f, subtitleBase, subtitleScale * fit, FONT_CENTER | FONT_SCALE | FONT_NORM, "Synchronizing with the current match");
+
+	font->SetTextColor(failed ? 1.0f : 0.92f, failed ? 0.45f : 0.97f, failed ? 0.45f : 1.0f, 1.0f);
+	font->glFormat(innerX0, headingBase, headingScale * fit, FONT_LEFT | FONT_SCALE | FONT_NORM | FONT_SHADOW, "%s", headingStr.c_str());
+
+	if (!rightHeading.empty()) {
+		if (failed)
+			font->SetTextColor(1.0f, 0.42f, 0.42f, 1.0f);
+		else
+			font->SetTextColor(accentR * 1.15f, accentG * 1.15f, accentB * 1.15f, 1.0f);
+		font->glFormat(innerX1, headingBase, rightScale * fit, FONT_RIGHT | FONT_SCALE | FONT_NORM | FONT_SHADOW, "%s", rightHeading.c_str());
+	}
+
+	font->SetTextColor(0.74f, 0.82f, 0.95f, 1.0f);
+	if (!infoLeft.empty())
+		font->glFormat(innerX0, infoBase, infoScale * fit, FONT_LEFT | FONT_SCALE | FONT_NORM, "%s", infoLeft.c_str());
+	if (!infoRight.empty())
+		font->glFormat(innerX1, infoBase, infoScale * fit, FONT_RIGHT | FONT_SCALE | FONT_NORM, "%s", infoRight.c_str());
+
+	font->SetTextColor(0.48f, 0.58f, 0.74f, 1.0f);
+	font->glFormat(0.5f, footerBase, footerScale * fit, FONT_CENTER | FONT_SCALE | FONT_NORM, "%s", footer.c_str());
+
+	font->SetTextColor(0.35f, 0.43f, 0.58f, 1.0f);
+	font->glFormat(0.5f, versionBase, versionScale * fit, FONT_CENTER | FONT_SCALE | FONT_NORM, "%s", versionStr.c_str());
+
+	font->End();
+#endif
+}
+
 bool CGame::Draw() {
 	const spring_time currentTimePreUpdate = spring_gettime();
 
@@ -1499,6 +2025,17 @@ bool CGame::Draw() {
 	globalRendering->SetGLTimeStamp(CGlobalRendering::FRAME_REF_TIME_QUERY_IDX);
 
 	SetDrawMode(gameNormalDraw);
+
+	// midgame-join overlay: while the joiner waits for / streams the snapshot
+	// in the background (and while the game thread restores it) show a status
+	// screen instead of the world, so the wait is not mistaken for a hang.
+	// The polling itself happens in CGame::Update (PollMidgameSnapshot()).
+#ifndef HEADLESS
+	if (snapshotJoiner.requested || snapshotJoiner.waiting) {
+		DrawMidgameJoinOverlay();
+		return true;
+	}
+#endif // HEADLESS
 
 	// Bind per-drawFrame UBO
 	UniformConstants::GetInstance().Bind();
@@ -1718,6 +2255,7 @@ void CGame::StartPlaying()
 	RECOIL_DETAILED_TRACY_ZONE;
 	assert(!playing);
 	playing = true;
+	snapshotJoiner.waiting = false;
 
 	{
 		lastReadNetTime = spring_gettime();
@@ -1882,8 +2420,45 @@ void CGame::SimFrame() {
 	// useful for desync-debugging (enter instead of -1 start & end frame of the range you want to debug)
 	DumpState(-1, -1, 1, std::nullopt);
 
+	FlushPendingMidgameSnapshotFile();
+
 	ASSERT_SYNCED(gsRNG.GetGenState());
 	LEAVE_SYNCED_CODE();
+}
+
+
+void CGame::QueueMidgameSnapshotFile(const std::string& fileName)
+{
+	pendingMidgameSnapshotFile = fileName;
+}
+
+void CGame::FlushPendingMidgameSnapshotFile()
+{
+	if (pendingMidgameSnapshotFile.empty())
+		return;
+
+	const std::string fileName = std::move(pendingMidgameSnapshotFile);
+	pendingMidgameSnapshotFile.clear();
+
+	try {
+		std::stringstream oss;
+		CCregLoadSaveHandler handler;
+		handler.SaveInfo(gameSetup->mapName, gameSetup->modName);
+		handler.SerializeMidgameSnapshot(oss);
+
+		const std::string data = oss.str();
+		std::ofstream ofs(fileName.c_str(), std::ios::out | std::ios::binary | std::ios::trunc);
+		if (!ofs.is_open())
+			throw std::runtime_error("could not open \"" + fileName + "\" for writing");
+
+		ofs.write(data.data(), data.size());
+		ofs.close();
+
+		LOG("[Game::%s] wrote midgame snapshot for frame %d to \"%s\" (%u bytes)",
+			__func__, gs->frameNum, fileName.c_str(), (unsigned int) data.size());
+	} catch (const std::exception& ex) {
+		LOG_L(L_ERROR, "[Game::%s] writing midgame snapshot to \"%s\" failed: %s", __func__, fileName.c_str(), ex.what());
+	}
 }
 
 

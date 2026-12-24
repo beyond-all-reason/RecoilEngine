@@ -12,6 +12,7 @@
 #include "PathDefines.h"
 #include "PathManager.h"
 #include "PathThreads.h"
+#include "PathSerialize.h"
 
 #include "Map/MapInfo.h"
 #include "Map/ReadMap.h"
@@ -1014,5 +1015,49 @@ bool QTPFS::QTNode::UpdateNeighborCache(NodeLayer& nodeLayer, UpdateThreadData& 
 	}
 
 	return true;
+}
+
+void QTPFS::INode::SerializeState(std::ostream& os) const {
+	ser::WriteVal(os, nodeNumber);
+	ser::WriteVal(os, index);
+	ser::WriteVal(os, _xmin);
+	ser::WriteVal(os, _xmax);
+	ser::WriteVal(os, _zmin);
+	ser::WriteVal(os, _zmax);
+	ser::WriteVal(os, moveCostAvg);
+	ser::WriteVal(os, childBaseIndex);
+
+	ser::WriteVal<std::uint64_t>(os, neighbours.size());
+	for (const auto& np : neighbours) {
+		ser::WriteVal(os, np.nodeId);
+		for (size_t i = 0; i < QTPFS_MAX_NETPOINTS_PER_NODE_EDGE; i++) {
+			ser::WriteVal(os, np.netpoints[i].x);
+			ser::WriteVal(os, np.netpoints[i].y);
+		}
+	}
+}
+
+void QTPFS::INode::DeserializeState(std::istream& is) {
+	nodeNumber = ser::ReadVal<unsigned int>(is);
+	index = ser::ReadVal<unsigned int>(is);
+	_xmin = ser::ReadVal<unsigned short>(is);
+	_xmax = ser::ReadVal<unsigned short>(is);
+	_zmin = ser::ReadVal<unsigned short>(is);
+	_zmax = ser::ReadVal<unsigned short>(is);
+	moveCostAvg = ser::ReadVal<float>(is);
+	childBaseIndex = ser::ReadVal<unsigned int>(is);
+
+	const std::uint64_t numNeighbours = ser::ReadVal<std::uint64_t>(is);
+	neighbours.clear();
+	neighbours.reserve((unsigned int) numNeighbours);
+	for (std::uint64_t i = 0; i < numNeighbours; i++) {
+		NeighbourPoints np;
+		np.nodeId = ser::ReadVal<int>(is);
+		for (size_t j = 0; j < QTPFS_MAX_NETPOINTS_PER_NODE_EDGE; j++) {
+			np.netpoints[j].x = ser::ReadVal<float>(is);
+			np.netpoints[j].y = ser::ReadVal<float>(is);
+		}
+		neighbours.emplace_back(std::move(np));
+	}
 }
 

@@ -4,12 +4,16 @@
 #define _GAME_H
 
 #include <atomic>
+#include <cstdint>
+#include <future>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "GameController.h"
 #include "GameJobDispatcher.h"
 #include "GameInputReceiver.h"
+#include "Net/Protocol/SnapshotHttpServer.h"
 #include "Rendering/WorldDrawer.h"
 #include "System/UnorderedMap.hpp"
 #include "System/creg/creg_cond.h"
@@ -99,6 +103,13 @@ public:
 	void ParseInputTextGeometry(const std::string& geo);
 
 	void Save(std::string&& fileName, std::string&& saveArgs);
+	/// queues a raw midgame-snapshot serialization to be written to
+	/// <fileName> at the end of the current simulation frame
+	void QueueMidgameSnapshotFile(const std::string& fileName);
+
+	/// updates the loading progress shown while a midgame snapshot is being
+	/// applied (called from the snapshot restore code; no-op otherwise)
+	void SetMidgameJoinProgress(float progress, const char* stage);
 
 	void ResizeEvent() override;
 
@@ -114,6 +125,7 @@ private:
 	bool Update() override;
 	bool UpdateUnsynced(const spring_time currentTime);
 
+	void DrawMidgameJoinOverlay();
 	void DrawSkip(bool blackscreen = true);
 	void DrawInputReceivers();
 	void DrawInputText();
@@ -138,7 +150,7 @@ private:
 	/// synced actions (received from server) go in here
 	void ActionReceived(const Action& action, int playerID);
 
-	uint32_t GetNumQueuedSimFrameMessages(uint32_t maxFrames) const;
+	uint32_t GetNumQueuedSimFrameMessages(uint32_t maxFrames);
 	float GetNetMessageProcessingTimeLimit() const;
 
 	void SendClientProcUsage();
@@ -147,6 +159,22 @@ private:
 	void UpdateNetMessageProcessingTimeLeft();
 	void SimFrame();
 	void StartPlaying();
+
+	/// midgame join: this client was asked by the server to snapshot the
+	/// running game for a new joiner (serialize at the next frame boundary,
+	/// compress + upload to the host in a worker thread)
+	void HandleMidgameSnapshotRequest();
+
+	/// midgame join: this client is receiving a snapshot, applied once the
+	/// HTTP download finished (returns false if the apply failed, in which
+	/// case the game has been ended)
+	bool ApplyMidgameSnapshot();
+
+	/// midgame join: polls the background download and applies the snapshot
+	/// when it is ready (called every frame from CGame::Update)
+	void PollMidgameSnapshot();
+
+	void FlushPendingMidgameSnapshotFile();
 
 public:
 	GameDrawMode gameDrawMode = gameNotDrawing;
@@ -227,6 +255,54 @@ private:
 
 	std::atomic<bool> loadDone = {false};
 	std::atomic<bool> gameOver = {false};
+
+	// the provider uploads the compressed snapshot to the host over HTTP, the
+	// joiner downloads it from there; the UDP game stream only carries the
+	// election request, the "snapshot ready" notification and the confirmation
+	struct MidgameSnapshotProvider {
+		bool requested = false;   ///< server asked for a snapshot
+		bool busy = false;        ///< serialize/compress/upload in flight
+		int joinerPlayerNum = -1; ///< player the snapshot is being provided for
+		int32_t frameNum = -1;    ///< frame the snapshot was taken at
+		std::shared_ptr<std::vector<uint8_t>> compressed;  ///< filled by the worker
+		// 0 = worker still compressing/uploading, 1 = upload finished ok,
+		// 2 = compression or upload failed
+		std::shared_ptr<std::atomic<int>> postedState;
+		uint32_t uncompressedSize = 0;
+	};
+	MidgameSnapshotProvider snapshotProvider;
+
+	// joiner side of a midgame join snapshot transfer
+	struct MidgameSnapshotJoiner {
+		bool requested = false;   ///< a download is in flight (or pending apply)
+		bool waiting = false;     ///< server announced a running game, snapshot not ready yet
+		bool applyPending = false; ///< download finished; show the loading screen before applying
+		bool applying = false;    ///< restore/loading phase in progress
+		int32_t frameNum = -1;
+		uint32_t compressedSize = 0;
+		uint32_t crc32 = 0;
+		std::vector<uint8_t> buffer;
+		/// download progress as of the last emitted log line, in bytes
+		uint32_t dlProgressLoggedBytes = 0;
+		/// smoothed download speed for the progress overlay
+		spring_time dlSampleTime;
+		uint32_t dlSampleBytes = 0;
+		float dlBytesPerSec = 0.0f;
+		/// apply progress for the loading overlay
+		float applyProgress = 0.0f;
+		std::string applyStage;
+		/// background download state, polled by PollMidgameSnapshot() and drawn
+		/// by the midgame-join overlay
+		std::shared_ptr<SnapshotHttpClient::SnapshotDownload> dl;
+		/// set once the restored synced state (incl. LuaRules/LuaGaia VMs) has
+		/// been applied; the joiner's own load then skips the fresh LuaRules/
+		/// LuaGaia rebuild, which would otherwise consume gsRNG draws the
+		/// provider only made once during its initial load
+		bool applied = false;
+	};
+	MidgameSnapshotJoiner snapshotJoiner;
+
+	std::string pendingMidgameSnapshotFile;
 };
 
 

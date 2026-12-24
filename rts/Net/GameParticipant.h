@@ -47,6 +47,7 @@ public:
 	bool isLocal = false;
 	bool isReconn = false;
 	bool isMidgameJoin = false;
+	bool midgameSnapshots = false; // client opted in to midgame snapshot joins
 
 	PlayerStatistics lastStats;
 

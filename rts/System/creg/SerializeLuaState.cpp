@@ -11,10 +11,19 @@
 #endif
 
 #include "lib/lua/src/ltable.h"
+#include "System/Exceptions.h"
+#include "System/Sync/SHA512.hpp"
 #include "System/UnorderedMap.hpp"
 #include "System/StringUtil.h"
 #include "System/Log/ILog.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <deque>
+#include <limits>
+#include <type_traits>
+#include <unordered_set>
+#include <vector>
 
 struct creg_lua_State;
 struct creg_Proto;
@@ -27,6 +36,8 @@ struct creg_TString;
 #define ASSERT_SIZE(structName) static_assert(sizeof(creg_ ## structName) == sizeof(structName), #structName " Size mismatch");
 
 static_assert(LUAI_EXTRASPACE == 0, "LUAI_EXTRASPACE isn't 0");
+
+static bool IsValidLuaValueTag(int tt);
 
 class LuaContext{
 public:
@@ -176,6 +187,7 @@ struct creg_Proto {
 	lu_byte is_vararg;
 	lu_byte maxstacksize;
 	void Serialize(creg::ISerializer* s);
+	void PostLoad();
 };
 
 
@@ -194,6 +206,7 @@ struct creg_UpVal {
 		} l;
 	} u;
 	void Serialize(creg::ISerializer* s);
+	void PostLoad();
 };
 
 ASSERT_SIZE(UpVal)
@@ -240,6 +253,7 @@ struct creg_LClosure {
 	creg_Proto *p;
 	creg_UpVal *upvals[1];
 	void Serialize(creg::ISerializer* s);
+	void PostLoad();
 	size_t GetSize();
 };
 
@@ -338,6 +352,7 @@ struct creg_global_State {
 	lua_Func_remove remove_func;
 	lua_Func_rename rename_func;
 	void Serialize(creg::ISerializer* s);
+	void PostLoad();
 };
 
 ASSERT_SIZE(global_State)
@@ -390,6 +405,355 @@ union creg_GCObject {
 };
 
 
+// Validation limits for untrusted (network) snapshots.
+static constexpr int MAX_LUA_VECTOR_COUNT = 1 << 24;
+static constexpr size_t MAX_LUA_VECTOR_BYTES = size_t(256) << 20;
+static constexpr size_t MAX_LUA_STRING_LEN = size_t(64) << 20;
+static constexpr int MAX_LUA_STACK_SIZE = 1 << 20;
+static constexpr int MAX_LUA_CI_SIZE = 1 << 20;
+static constexpr int MAX_LUA_PROTO_DEPTH = 64;
+static constexpr int MAX_LUA_PROTO_NODES = 1 << 20;
+
+static const creg::LuaCodeAllowlist* activeLuaLoadAllowlist = nullptr;
+static std::shared_ptr<creg::LuaCodeAllowlist> runtimeLuaCodeAllowlist;
+
+static void LuaCorrupt(const std::string& msg)
+{
+	throw content_error("[LuaState] corrupt snapshot: " + msg);
+}
+
+static bool IsValidLuaValueTag(int tt)
+{
+	return (tt >= LUA_TNIL && tt <= LUA_TTHREAD) || tt == LUA_TDEADKEY;
+}
+
+static void CheckLuaVectorCount(uint64_t count, size_t elemSize, const char* what)
+{
+	if (count > uint64_t(MAX_LUA_VECTOR_COUNT) || (elemSize > 0 && count > (MAX_LUA_VECTOR_BYTES / elemSize)))
+		LuaCorrupt(std::string(what) + " count out of range");
+}
+
+static constexpr size_t MAX_CANONICAL_PROTO_BYTES = size_t(64) << 20;
+
+static void AppendCanonicalBytes(std::vector<uint8_t>& out, const void* data, size_t size)
+{
+	if (size > MAX_CANONICAL_PROTO_BYTES || out.size() > MAX_CANONICAL_PROTO_BYTES - size)
+		LuaCorrupt("prototype canonical form too large");
+	const uint8_t* p = static_cast<const uint8_t*>(data);
+	out.insert(out.end(), p, p + size);
+}
+
+static void AppendCanonicalU8(std::vector<uint8_t>& out, uint8_t v)
+{
+	out.push_back(v);
+}
+
+static void AppendCanonicalU32(std::vector<uint8_t>& out, uint32_t v)
+{
+	out.push_back(uint8_t(v & 0xff));
+	out.push_back(uint8_t((v >> 8) & 0xff));
+	out.push_back(uint8_t((v >> 16) & 0xff));
+	out.push_back(uint8_t((v >> 24) & 0xff));
+}
+
+static void AppendCanonicalF32(std::vector<uint8_t>& out, float v)
+{
+	uint32_t bits = 0;
+	std::memcpy(&bits, &v, sizeof(bits));
+	AppendCanonicalU32(out, bits);
+}
+
+static void AppendCanonicalString(std::vector<uint8_t>& out, const TString* ts)
+{
+	if (ts == nullptr)
+		LuaCorrupt("null string in prototype");
+	if (ts->tsv.len > MAX_LUA_STRING_LEN)
+		LuaCorrupt("prototype string too long");
+	AppendCanonicalU32(out, uint32_t(ts->tsv.len));
+	AppendCanonicalBytes(out, getstr(ts), ts->tsv.len);
+}
+
+static void AppendCanonicalProto(const Proto* p, std::vector<uint8_t>& out, std::vector<const Proto*>& stack, int depth, int& nodeCount)
+{
+	if (p == nullptr)
+		LuaCorrupt("null prototype");
+	if (depth > MAX_LUA_PROTO_DEPTH)
+		LuaCorrupt("prototype nesting too deep");
+	if (++nodeCount > MAX_LUA_PROTO_NODES)
+		LuaCorrupt("too many prototypes");
+	if (std::find(stack.begin(), stack.end(), p) != stack.end())
+		LuaCorrupt("cyclic prototype graph");
+
+	if (p->sizecode < 0 || p->sizek < 0 || p->sizep < 0 || p->sizeupvalues < 0 || p->sizelineinfo < 0 || p->sizelocvars < 0)
+		LuaCorrupt("negative prototype count");
+	if ((p->sizecode > 0 && p->code == nullptr) || (p->sizek > 0 && p->k == nullptr) || (p->sizep > 0 && p->p == nullptr))
+		LuaCorrupt("null prototype array");
+
+	stack.push_back(p);
+
+	AppendCanonicalU32(out, uint32_t(p->sizecode));
+	for (int i = 0; i < p->sizecode; ++i)
+		AppendCanonicalU32(out, uint32_t(p->code[i]));
+
+	AppendCanonicalU32(out, uint32_t(p->sizek));
+	for (int i = 0; i < p->sizek; ++i) {
+		const TValue* v = &p->k[i];
+		AppendCanonicalU8(out, uint8_t(ttype(v)));
+		switch (ttype(v)) {
+			case LUA_TNIL: {
+			} break;
+			case LUA_TBOOLEAN: {
+				AppendCanonicalU8(out, bvalue(v) != 0 ? 1 : 0);
+			} break;
+			case LUA_TNUMBER: {
+				AppendCanonicalF32(out, float(nvalue(v)));
+			} break;
+			case LUA_TSTRING: {
+				AppendCanonicalString(out, rawtsvalue(v));
+			} break;
+			default: {
+				LuaCorrupt("invalid constant type in prototype");
+			} break;
+		}
+	}
+
+	AppendCanonicalU32(out, uint32_t(p->sizep));
+	for (int i = 0; i < p->sizep; ++i)
+		AppendCanonicalProto(p->p[i], out, stack, depth + 1, nodeCount);
+
+	AppendCanonicalU8(out, p->nups);
+	AppendCanonicalU8(out, p->numparams);
+	AppendCanonicalU8(out, p->is_vararg);
+	AppendCanonicalU8(out, p->maxstacksize);
+
+	stack.pop_back();
+}
+
+static std::string ComputeProtoDigest(const Proto* p)
+{
+	std::vector<uint8_t> canonical;
+	canonical.reserve(256);
+	std::vector<const Proto*> stack;
+	int nodeCount = 0;
+	AppendCanonicalProto(p, canonical, stack, 0, nodeCount);
+
+	sha512::raw_digest digest;
+	sha512::calc_digest(canonical.data(), canonical.size(), digest.data());
+	return std::string(reinterpret_cast<const char*>(digest.data()), digest.size());
+}
+
+static void CollectProtoDigests(const Proto* p, std::unordered_set<std::string>& digests, std::vector<const Proto*>& stack, int depth, int& nodeCount)
+{
+	if (p == nullptr)
+		LuaCorrupt("null prototype");
+	if (depth > MAX_LUA_PROTO_DEPTH)
+		LuaCorrupt("prototype nesting too deep");
+	if (++nodeCount > MAX_LUA_PROTO_NODES)
+		LuaCorrupt("too many prototypes");
+	if (std::find(stack.begin(), stack.end(), p) != stack.end())
+		LuaCorrupt("cyclic prototype graph");
+
+	digests.insert(ComputeProtoDigest(p));
+
+	stack.push_back(p);
+	for (int i = 0; i < p->sizep; ++i)
+		CollectProtoDigests(p->p[i], digests, stack, depth + 1, nodeCount);
+	stack.pop_back();
+}
+
+static void* AllowlistAlloc(void* /*ud*/, void* ptr, size_t /*osize*/, size_t nsize)
+{
+	if (nsize == 0) {
+		std::free(ptr);
+		return nullptr;
+	}
+	return std::realloc(ptr, nsize);
+}
+
+struct creg::LuaCodeAllowlist::Impl
+{
+	std::unordered_set<std::string> digests;
+	std::unordered_set<lua_CFunction> cFunctions;
+	lua_State* parseState = nullptr;
+
+	Impl()
+	{
+		parseState = lua_newstate(AllowlistAlloc, nullptr);
+	}
+	~Impl()
+	{
+		if (parseState != nullptr)
+			lua_close(parseState);
+	}
+};
+
+namespace {
+	int AbsIndex(lua_State* L, int idx)
+	{
+		return idx > 0 || idx <= LUA_REGISTRYINDEX ? idx : lua_gettop(L) + idx + 1;
+	}
+
+	void CollectReachableCFunctions(lua_State* L, int idx, std::unordered_set<const void*>& visited, std::unordered_set<lua_CFunction>& out, int depth)
+	{
+		if (depth > 32)
+			return;
+
+		idx = AbsIndex(L, idx);
+		const int type = lua_type(L, idx);
+		if (type == LUA_TFUNCTION) {
+			if (lua_iscfunction(L, idx)) {
+				lua_CFunction f = lua_tocfunction(L, idx);
+				if (f != nullptr)
+					out.insert(f);
+			}
+			for (int i = 1; ; ++i) {
+				if (lua_getupvalue(L, idx, i) == nullptr)
+					break;
+				CollectReachableCFunctions(L, -1, visited, out, depth + 1);
+				lua_pop(L, 1);
+			}
+			return;
+		}
+		if (type == LUA_TTABLE) {
+			const void* ptr = lua_topointer(L, idx);
+			if (ptr == nullptr || !visited.insert(ptr).second)
+				return;
+
+			lua_pushnil(L);
+			while (lua_next(L, idx) != 0) {
+				CollectReachableCFunctions(L, -2, visited, out, depth + 1);
+				CollectReachableCFunctions(L, -1, visited, out, depth + 1);
+				lua_pop(L, 1);
+			}
+			if (lua_getmetatable(L, idx) != 0) {
+				CollectReachableCFunctions(L, -1, visited, out, depth + 1);
+				lua_pop(L, 1);
+			}
+		}
+	}
+}
+
+creg::LuaCodeAllowlist::LuaCodeAllowlist()
+	: impl(std::make_unique<Impl>())
+{}
+
+creg::LuaCodeAllowlist::~LuaCodeAllowlist() = default;
+
+void creg::LuaCodeAllowlist::AddSource(const std::string& source, const std::string& chunkName)
+{
+	if (impl == nullptr || impl->parseState == nullptr)
+		LuaCorrupt("failed to create Lua code allowlist parser");
+
+	lua_State* L = impl->parseState;
+	lua_settop(L, 0);
+
+	const int error = luaL_loadbuffer(L, source.data(), source.size(), chunkName.c_str());
+	if (error != 0) {
+		LOG_L(L_WARNING, "[LuaCodeAllowlist] ignoring invalid source \"%s\": %s", chunkName.c_str(), lua_tostring(L, -1) ? lua_tostring(L, -1) : "?");
+		lua_settop(L, 0);
+		return;
+	}
+
+	if (L->top <= L->stack || !ttisfunction(L->top - 1) || clvalue(L->top - 1)->l.isC) {
+		LuaCorrupt("Lua parser did not return a Lua prototype");
+	}
+
+	const Proto* p = clvalue(L->top - 1)->l.p;
+	std::vector<const Proto*> stack;
+	int nodeCount = 0;
+	CollectProtoDigests(p, impl->digests, stack, 0, nodeCount);
+	lua_settop(L, 0);
+}
+
+size_t creg::LuaCodeAllowlist::Size() const
+{
+	return impl != nullptr ? impl->digests.size() : 0;
+}
+
+size_t creg::LuaCodeAllowlist::CFunctionCount() const
+{
+	return impl != nullptr ? impl->cFunctions.size() : 0;
+}
+
+void creg::LuaCodeAllowlist::AddCFunctionsFromState(lua_State* L)
+{
+	if (impl == nullptr || L == nullptr)
+		return;
+
+	const int top = lua_gettop(L);
+	std::unordered_set<const void*> visited;
+
+	lua_pushvalue(L, LUA_GLOBALSINDEX);
+	CollectReachableCFunctions(L, -1, visited, impl->cFunctions, 0);
+	lua_pop(L, 1);
+
+	lua_getregistry(L);
+	CollectReachableCFunctions(L, -1, visited, impl->cFunctions, 0);
+	lua_pop(L, 1);
+
+	lua_settop(L, top);
+}
+
+bool creg::ValidateLuaCFunctionForLoad(lua_CFunction f, const LuaCodeAllowlist* allowlist)
+{
+	if (allowlist == nullptr)
+		return true;
+	return allowlist->impl != nullptr && allowlist->impl->cFunctions.find(f) != allowlist->impl->cFunctions.end();
+}
+
+bool creg::ValidateLuaProtoForLoad(const void* proto, const LuaCodeAllowlist* allowlist)
+{
+	if (allowlist == nullptr)
+		return true;
+	const Proto* p = static_cast<const Proto*>(proto);
+	return allowlist->impl != nullptr && allowlist->impl->digests.find(ComputeProtoDigest(p)) != allowlist->impl->digests.end();
+}
+
+bool creg::ValidateLuaClosureOnStack(lua_State* L, int index, const LuaCodeAllowlist* allowlist)
+{
+	if (allowlist == nullptr)
+		return true;
+	if (!lua_isfunction(L, index) || lua_iscfunction(L, index))
+		return false;
+
+	const Closure* cl = static_cast<const Closure*>(lua_topointer(L, index));
+	if (cl == nullptr || cl->l.isC || cl->l.p == nullptr)
+		return false;
+	return ValidateLuaProtoForLoad(cl->l.p, allowlist);
+}
+
+void creg::SetActiveLuaCodeAllowlist(const LuaCodeAllowlist* allowlist)
+{
+	activeLuaLoadAllowlist = allowlist;
+}
+
+const creg::LuaCodeAllowlist* creg::GetActiveLuaCodeAllowlist()
+{
+	return activeLuaLoadAllowlist;
+}
+
+void creg::SetRuntimeLuaCodeAllowlist(std::shared_ptr<LuaCodeAllowlist> allowlist)
+{
+	runtimeLuaCodeAllowlist = std::move(allowlist);
+}
+
+const std::shared_ptr<creg::LuaCodeAllowlist>& creg::GetRuntimeLuaCodeAllowlist()
+{
+	return runtimeLuaCodeAllowlist;
+}
+
+void creg::ClearRuntimeLuaCodeAllowlist()
+{
+	runtimeLuaCodeAllowlist.reset();
+}
+
+bool creg::ValidateLuaClosureOnStack(lua_State* L, int index)
+{
+	if (runtimeLuaCodeAllowlist == nullptr)
+		return false;
+	return ValidateLuaClosureOnStack(L, index, runtimeLuaCodeAllowlist.get());
+}
+
 // Specialization because we have to figure the real class and not
 // serialize GCObject* pointers.
 namespace creg {
@@ -436,7 +800,12 @@ public:
 			case LUA_TPROTO: { c = creg_Proto::StaticClass(); break; }
 			case LUA_TUPVAL: { c = creg_UpVal::StaticClass(); break; }
 			case LUA_TTHREAD: { c = creg_lua_State::StaticClass(); break; }
-			default: { assert(false); break; }
+			default: {
+				if (!s->IsWriting())
+					LuaCorrupt("invalid GC object type " + IntToString(tt));
+				assert(false);
+				return;
+			}
 		}
 
 		s->SerializeObjectPtr(ptr, c);
@@ -518,7 +887,8 @@ CR_REG_METADATA(creg_Proto, (
 	CR_MEMBER(numparams),
 	CR_MEMBER(is_vararg),
 	CR_MEMBER(maxstacksize),
-	CR_SERIALIZER(Serialize)
+	CR_SERIALIZER(Serialize),
+	CR_POSTLOAD(PostLoad)
 ))
 
 
@@ -527,7 +897,8 @@ CR_REG_METADATA(creg_UpVal, (
 	CR_COMMON_HEADER(),
 	CR_MEMBER(v),
 	CR_IGNORED(u), //union
-	CR_SERIALIZER(Serialize)
+	CR_SERIALIZER(Serialize),
+	CR_POSTLOAD(PostLoad)
 ))
 
 
@@ -555,6 +926,7 @@ CR_REG_METADATA(creg_LClosure, (
 	CR_MEMBER(p),
 	CR_IGNORED(upvals),
 	CR_SERIALIZER(Serialize),
+	CR_POSTLOAD(PostLoad),
 	CR_GETSIZE(GetSize)
 ))
 
@@ -610,7 +982,8 @@ CR_REG_METADATA(creg_global_State, (
 	CR_IGNORED(system_func),
 	CR_IGNORED(remove_func),
 	CR_IGNORED(rename_func),
-	CR_SERIALIZER(Serialize)
+	CR_SERIALIZER(Serialize),
+	CR_POSTLOAD(PostLoad)
 ))
 
 
@@ -660,13 +1033,23 @@ inline void SerializeCVector(creg::ISerializer* s, T** vecPtr, C count)
 	std::unique_ptr<creg::IType> elemType = creg::DeduceType<T>::Get();
 	T* vec;
 	if (!(s->IsWriting())) {
-		vec = (T*) luaContext.alloc(count * sizeof(T));
+		if constexpr (std::is_signed_v<C>) {
+			if (count < 0)
+				LuaCorrupt("negative Lua vector size");
+		}
+		const uint64_t ucount = uint64_t(count);
+		CheckLuaVectorCount(ucount, sizeof(T), "Lua vector");
+		vec = ucount == 0 ? nullptr : (T*) luaContext.alloc(size_t(ucount) * sizeof(T));
+		if (ucount != 0 && vec == nullptr)
+			throw std::runtime_error("Lua vector allocation failed");
+		if (ucount != 0)
+			std::memset(vec, 0, size_t(ucount) * sizeof(T));
 		*vecPtr = vec;
 	} else {
 		vec = *vecPtr;
 	}
 
-	for (unsigned i = 0; i < unsigned(count); ++i) {
+	for (uint64_t i = 0; i < uint64_t(count); ++i) {
 		elemType->Serialize(s, &vec[i]);
 	}
 }
@@ -685,6 +1068,8 @@ void SerializeInstance(creg::ISerializer* s, T* t) {
 void SerializeLightUserData(creg::ISerializer* s, void **p)
 {
 	if (!inClosure) {
+		if (!s->IsWriting() && activeLuaLoadAllowlist != nullptr)
+			LuaCorrupt("raw lightuserdata pointer in snapshot");
 		s->SerializeInt(p, sizeof(*p));
 		return;
 	}
@@ -693,9 +1078,9 @@ void SerializeLightUserData(creg::ISerializer* s, void **p)
 		DT_Feature,
 		DT_Unit,
 		DT_Weapon
-	} defType;
+	} defType = DT_Feature;
 
-	int idx;
+	int idx = 0;
 	if (s->IsWriting()) {
 		auto& fdVec = featureDefHandler->GetFeatureDefsVec();
 		auto& udVec = unitDefHandler->GetUnitDefsVec();
@@ -717,29 +1102,63 @@ void SerializeLightUserData(creg::ISerializer* s, void **p)
 	s->SerializeInt(&defType, sizeof(defType));
 	if (!s->IsWriting()) {
 		switch(defType) {
-			case DT_Feature: { *p = (void *) featureDefHandler->GetFeatureDefByID(idx); break;}
-			case DT_Unit:    { *p = (void *) unitDefHandler->GetUnitDefByID(idx); break;}
-			case DT_Weapon:  { *p = (void *) weaponDefHandler->GetWeaponDefByID(idx); break;}
+			case DT_Feature: {
+				const auto& vec = featureDefHandler->GetFeatureDefsVec();
+				if (idx < 0 || size_t(idx) >= vec.size())
+					LuaCorrupt("featureDef lightuserdata index out of range");
+				*p = (void *) featureDefHandler->GetFeatureDefByID(idx);
+				break;
+			}
+			case DT_Unit: {
+				const auto& vec = unitDefHandler->GetUnitDefsVec();
+				if (idx < 0 || size_t(idx) >= vec.size())
+					LuaCorrupt("unitDef lightuserdata index out of range");
+				*p = (void *) unitDefHandler->GetUnitDefByID(idx);
+				break;
+			}
+			case DT_Weapon: {
+				const auto& vec = weaponDefHandler->GetWeaponDefsVec();
+				if (idx < 0 || size_t(idx) >= vec.size())
+					LuaCorrupt("weaponDef lightuserdata index out of range");
+				*p = (void *) weaponDefHandler->GetWeaponDefByID(idx);
+				break;
+			}
+			default: {
+				LuaCorrupt("invalid lightuserdata definition type");
+			} break;
 		}
 	}
+#else
+	if (!s->IsWriting())
+		LuaCorrupt("lightuserdata unsupported in unit test snapshot");
 #endif
 }
 
 
 void creg_TValue::Serialize(creg::ISerializer* s)
 {
+	if (!s->IsWriting()) {
+		if (!IsValidLuaValueTag(tt))
+			LuaCorrupt("invalid value type " + IntToString(tt));
+	}
+
 	switch(tt) {
 		case LUA_TNIL: { return; }
-		case LUA_TBOOLEAN: { s->SerializeInt(&value.b, sizeof(value.b)); return; }
+		case LUA_TBOOLEAN: { s->SerializeInt(&value.b, sizeof(value.b)); if (!s->IsWriting()) value.b = (value.b != 0); return; }
 		case LUA_TLIGHTUSERDATA: { SerializeLightUserData(s, &value.p); return; } // No support for light user data atm
 		case LUA_TNUMBER: { s->SerializeInt(&value.n, sizeof(value.n)); return; }
 		case LUA_TSTRING: { SerializePtr(s, &value.gc); return; }
 		case LUA_TTABLE: { SerializePtr(s, &value.gc); return; }
 		case LUA_TFUNCTION: { SerializePtr(s, &value.gc); return; }
-		case LUA_TUSERDATA: { SerializePtr(s, &value.gc); }
+		case LUA_TUSERDATA: { SerializePtr(s, &value.gc); return; }
 		case LUA_TTHREAD: { SerializePtr(s, &value.gc); return; }
 		case LUA_TDEADKEY: { return; }
-		default: { assert(false); return; }
+		default: {
+			if (!s->IsWriting())
+				LuaCorrupt("unknown value type " + IntToString(tt));
+			assert(false);
+			return;
+		}
 	}
 }
 
@@ -753,7 +1172,15 @@ void creg_Node::Serialize(creg::ISerializer* s)
 
 void creg_Table::Serialize(creg::ISerializer* s)
 {
+	if (!s->IsWriting()) {
+		if (lsizenode >= 31)
+			LuaCorrupt("table lsizenode out of range");
+		if (sizearray < 0)
+			LuaCorrupt("negative table array size");
+	}
 	int sizenode = twoto(lsizenode);
+	if (!s->IsWriting())
+		CheckLuaVectorCount(uint64_t(sizenode), sizeof(creg_Node), "table node");
 
 	SerializeCVector(s, &array, sizearray);
 	bool empty;
@@ -779,14 +1206,40 @@ void creg_Table::Serialize(creg::ISerializer* s)
 
 	s->SerializeInt(&lastfreeOffset, sizeof(lastfreeOffset));
 
-	if (!s->IsWriting())
+	if (!s->IsWriting()) {
+		if (lastfreeOffset < 0 || lastfreeOffset > sizenode)
+			LuaCorrupt("table lastfree offset out of range");
 		lastfree = node + lastfreeOffset;
+	}
 }
 
 void creg_Table::PostLoad()
 {
+	if (tt != LUA_TTABLE)
+		LuaCorrupt("table object has invalid type");
+
 	// table may contain pointers as keys so will require reordering
 	int sizenode = twoto(lsizenode);
+	creg_Node* dummy = GetDummyNode();
+
+	if (node != dummy) {
+		if (node == nullptr && sizenode != 0)
+			LuaCorrupt("null table node array");
+		for (int i = 0; i < sizenode; ++i) {
+			creg_Node* next = node[i].i_key.nk.next;
+			if (next != nullptr && (next < node || next >= node + sizenode))
+				LuaCorrupt("table node next pointer out of range");
+			int tt = node[i].i_key.nk.tt;
+			if (!IsValidLuaValueTag(tt))
+				LuaCorrupt("invalid table key type " + IntToString(tt));
+
+			int steps = 0;
+			for (creg_Node* n = next; n != nullptr; n = n->i_key.nk.next) {
+				if (++steps > sizenode || n < node || n >= node + sizenode)
+					LuaCorrupt("cyclic or out-of-range table node chain");
+			}
+		}
+	}
 
 	bool reorder = false;
 	for (int i = 0; i < sizenode; ++i) {
@@ -817,12 +1270,55 @@ void creg_Table::PostLoad()
 
 void creg_Proto::Serialize(creg::ISerializer* s)
 {
+	if (!s->IsWriting()) {
+		if (sizek < 0 || sizecode < 0 || sizep < 0 || sizelineinfo < 0 || sizelocvars < 0 || sizeupvalues < 0)
+			LuaCorrupt("negative prototype field count");
+		if (numparams > maxstacksize || maxstacksize > MAXSTACK || is_vararg > 7 || nups > LUAI_MAXUPVALUES || sizeupvalues > nups)
+			LuaCorrupt("invalid prototype header fields");
+		CheckLuaVectorCount(uint64_t(sizek), sizeof(TValue), "prototype constants");
+		CheckLuaVectorCount(uint64_t(sizecode), sizeof(Instruction), "prototype code");
+		CheckLuaVectorCount(uint64_t(sizep), sizeof(Proto*), "prototype children");
+		CheckLuaVectorCount(uint64_t(sizelineinfo), sizeof(int), "prototype lineinfo");
+		CheckLuaVectorCount(uint64_t(sizelocvars), sizeof(LocVar), "prototype locvars");
+		CheckLuaVectorCount(uint64_t(sizeupvalues), sizeof(TString*), "prototype upvalue names");
+	}
+
 	SerializeCVector(s, &k,        sizek);
 	SerializeCVector(s, &code,     sizecode);
 	SerializeCVector(s, &p,        sizep);
 	SerializeCVector(s, &lineinfo, sizelineinfo);
 	SerializeCVector(s, &locvars,  sizelocvars);
 	SerializeCVector(s, &upvalues, sizeupvalues);
+}
+
+void creg_Proto::PostLoad()
+{
+	if (tt != LUA_TPROTO)
+		LuaCorrupt("prototype object has invalid type");
+	if (sizecode < 0 || sizek < 0 || sizep < 0 || sizelineinfo < 0 || sizelocvars < 0 || sizeupvalues < 0)
+		LuaCorrupt("negative prototype field count");
+	if (numparams > maxstacksize || maxstacksize > MAXSTACK || is_vararg > 7 || nups > LUAI_MAXUPVALUES || sizeupvalues > nups)
+		LuaCorrupt("invalid prototype header fields");
+	if (sizecode > 0 && code == nullptr)
+		LuaCorrupt("null prototype code");
+	if (sizek > 0 && k == nullptr)
+		LuaCorrupt("null prototype constants");
+	if (sizep > 0 && p == nullptr)
+		LuaCorrupt("null prototype children");
+	if (sizelocvars > 0 && locvars == nullptr)
+		LuaCorrupt("null prototype local variables");
+	if (sizeupvalues > 0 && upvalues == nullptr)
+		LuaCorrupt("null prototype upvalue names");
+
+	for (int i = 0; i < sizek; ++i)
+		if (k[i].tt != LUA_TNIL && k[i].tt != LUA_TBOOLEAN && k[i].tt != LUA_TNUMBER && k[i].tt != LUA_TSTRING)
+			LuaCorrupt("invalid prototype constant type " + IntToString(k[i].tt));
+	for (int i = 0; i < sizep; ++i)
+		if (p[i] == nullptr)
+			LuaCorrupt("null nested prototype");
+
+	if (activeLuaLoadAllowlist != nullptr && !creg::ValidateLuaProtoForLoad(this, activeLuaLoadAllowlist))
+		LuaCorrupt("Lua code does not match local trusted sources");
 }
 
 
@@ -842,6 +1338,14 @@ void creg_UpVal::Serialize(creg::ISerializer* s)
 	}
 }
 
+void creg_UpVal::PostLoad()
+{
+	// note: global_State::uvhead is an embedded UpVal sentinel whose header
+	// is not a real GC object and whose v pointer is explicitly nulled on save.
+	if (tt == LUA_TUPVAL && v == nullptr)
+		LuaCorrupt("upvalue has null value pointer");
+}
+
 
 void creg_TString::Serialize(creg::ISerializer* s)
 {
@@ -850,7 +1354,17 @@ void creg_TString::Serialize(creg::ISerializer* s)
 	s->SerializeInt(&u.tsv.marked, sizeof(u.tsv.marked));
 	s->SerializeInt(&u.tsv.reserved, sizeof(u.tsv.reserved));
 	s->SerializeInt(&u.tsv.len, sizeof(u.tsv.len));
-	s->Serialize(this + 1, u.tsv.len);
+	if (!s->IsWriting()) {
+		if (u.tsv.tt != LUA_TSTRING)
+			LuaCorrupt("string object has invalid type");
+		if (u.tsv.len > MAX_LUA_STRING_LEN)
+			LuaCorrupt("Lua string too long");
+		const size_t allocSize = s->GetCurrentObjectSize();
+		const size_t needed = sizeof(creg_TString) + u.tsv.len + 1;
+		if (allocSize != 0 && allocSize < needed)
+			LuaCorrupt("Lua string length exceeds allocation");
+	}
+	s->Serialize(this + 1, int(u.tsv.len));
 	if (!s->IsWriting()) {
 		((char *)(this+1))[u.tsv.len] = '\0';
 		u.tsv.hash = lua_calchash(getstr(this), u.tsv.len);
@@ -866,28 +1380,47 @@ size_t creg_TString::GetSize()
 
 void creg_CClosure::Serialize(creg::ISerializer* s)
 {
+	if (!s->IsWriting()) {
+		if (tt != LUA_TFUNCTION)
+			LuaCorrupt("C closure has invalid type");
+		if (isC != 1)
+			LuaCorrupt("C closure has invalid C flag");
+		const size_t allocSize = s->GetCurrentObjectSize();
+		if (allocSize != 0 && allocSize < GetSize())
+			LuaCorrupt("C closure upvalue count exceeds allocation");
+		if (env == nullptr)
+			LuaCorrupt("C closure has null environment");
+	}
+
+	const bool prevInClosure = inClosure;
 	inClosure = true;
 	for (unsigned i = 0; i < nupvalues; ++i) {
 		SerializeInstance(s, &upvalue[i]);
 	}
-	inClosure = false;
+	inClosure = prevInClosure;
 
 	creg::StringType sType;
 	if (s->IsWriting()) {
-		if (funcToName.find(f) == funcToName.end()) {
+		auto it = funcToName.find(f);
+		if (it == funcToName.end()) {
 			LOG_L(L_ERROR, "Function with address 0x%p not found during serialization", f);
+			throw content_error("Function not registered for Lua serialization");
 		}
-		assert(funcToName.find(f) != funcToName.end());
-		std::string name = funcToName[f];
+		std::string name = it->second;
 		sType.Serialize(s, &name);
 	} else {
 		std::string name;
 		sType.Serialize(s, &name);
-		if (nameToFunc.find(name) == nameToFunc.end()) {
+		auto it = nameToFunc.find(name);
+		if (it == nameToFunc.end() || it->second == nullptr) {
 			LOG_L(L_ERROR, "Function with name %s was not found during deserialization", name.c_str());
+			throw content_error("Unknown C function \"" + name + "\" in Lua snapshot");
 		}
-		assert(nameToFunc.find(name) != nameToFunc.end());
-		f = nameToFunc[name];
+		if (!creg::ValidateLuaCFunctionForLoad(it->second, activeLuaLoadAllowlist)) {
+			LOG_L(L_ERROR, "C function with name %s is not reachable in the local synced Lua state", name.c_str());
+			throw content_error("Disallowed C function \"" + name + "\" in Lua snapshot");
+		}
+		f = it->second;
 	}
 }
 
@@ -900,8 +1433,38 @@ size_t creg_CClosure::GetSize()
 
 void creg_LClosure::Serialize(creg::ISerializer* s)
 {
+	if (!s->IsWriting()) {
+		if (isC != 0)
+			LuaCorrupt("Lua closure has invalid C flag");
+		if (nupvalues > LUAI_MAXUPVALUES)
+			LuaCorrupt("Lua closure upvalue count out of range");
+		const size_t allocSize = s->GetCurrentObjectSize();
+		if (allocSize != 0 && allocSize < GetSize())
+			LuaCorrupt("Lua closure upvalue count exceeds allocation");
+		if (env == nullptr)
+			LuaCorrupt("Lua closure has null environment");
+	}
+
 	for (unsigned i = 0; i < nupvalues; ++i) {
 		SerializePtr(s, &upvals[i]);
+	}
+}
+
+void creg_LClosure::PostLoad()
+{
+	if (tt != LUA_TFUNCTION)
+		LuaCorrupt("Lua closure has invalid type");
+	if (p == nullptr)
+		LuaCorrupt("Lua closure has null prototype");
+	if (p->tt != LUA_TPROTO)
+		LuaCorrupt("Lua closure prototype has wrong type");
+	if (nupvalues != p->nups)
+		LuaCorrupt("Lua closure upvalue count does not match prototype");
+	for (unsigned i = 0; i < nupvalues; ++i) {
+		if (upvals[i] == nullptr)
+			LuaCorrupt("Lua closure has null upvalue");
+		if (upvals[i]->tt != LUA_TUPVAL)
+			LuaCorrupt("Lua closure upvalue has wrong type");
 	}
 }
 
@@ -922,6 +1485,15 @@ void creg_Udata::Serialize(creg::ISerializer* s)
 	s->SerializeInt(&u.uv.len, sizeof(u.uv.len));
 
 	// currently we only support integer user data
+	if (!s->IsWriting()) {
+		if (u.uv.tt != LUA_TUSERDATA)
+			LuaCorrupt("userdata object has invalid type");
+		if (u.uv.len != sizeof(int))
+			LuaCorrupt("unsupported userdata payload length");
+		const size_t allocSize = s->GetCurrentObjectSize();
+		if (allocSize != 0 && allocSize < GetSize())
+			LuaCorrupt("userdata length exceeds allocation");
+	}
 	assert(u.uv.len == sizeof(int));
 	s->SerializeInt((int *) (this + 1), sizeof(int));
 }
@@ -935,12 +1507,23 @@ size_t creg_Udata::GetSize()
 
 void creg_stringtable::Serialize(creg::ISerializer* s)
 {
+	if (!s->IsWriting()) {
+		if (size <= 0 || size > MAX_LUA_VECTOR_COUNT)
+			LuaCorrupt("invalid string table size");
+		if (nuse < 0 || nuse > size)
+			LuaCorrupt("invalid string table occupancy");
+	}
 	SerializeCVector(s, &hash, size);
 }
 
 inline creg_Proto* GetProtoFromCallInfo(CallInfo* ci)
 {
-	return ((creg_TValue*) ci->func)->value.gc->cl.l.p;
+	if (ci == nullptr || ci->func == nullptr || !ttisfunction(ci->func))
+		return nullptr;
+	const LClosure* cl = &ci->func->value.gc->cl.l;
+	if (cl->isC || cl->p == nullptr || cl->p->tt != LUA_TPROTO)
+		return nullptr;
+	return const_cast<creg_Proto*>(reinterpret_cast<const creg_Proto*>(cl->p));
 }
 
 inline bool InstructionInCode(const Instruction* inst, CallInfo* ci)
@@ -954,7 +1537,15 @@ void creg_lua_State::Serialize(creg::ISerializer* s)
 	ptrdiff_t ci_offset;
 	ptrdiff_t base_offset;
 	ptrdiff_t top_offset;
-	ptrdiff_t savedpc_offset;
+	ptrdiff_t savedpc_offset = 0;
+	if (!s->IsWriting()) {
+		if (stacksize <= EXTRA_STACK + 1 || stacksize > MAX_LUA_STACK_SIZE)
+			LuaCorrupt("thread stack size out of range");
+		if (size_ci <= 0 || size_ci > MAX_LUA_CI_SIZE)
+			LuaCorrupt("thread callinfo size out of range");
+		if (l_G == nullptr)
+			LuaCorrupt("thread has null global state");
+	}
 	if (s->IsWriting()) {
 		ci_offset = ci - base_ci;
 		base_offset = base - stack;
@@ -979,11 +1570,24 @@ void creg_lua_State::Serialize(creg::ISerializer* s)
 	}
 
 	if (!s->IsWriting()) {
+		if (ci_offset < 0 || ci_offset >= size_ci)
+			LuaCorrupt("thread current callinfo offset out of range");
+		if (base_offset < 0 || base_offset > stacksize || top_offset < base_offset || top_offset > stacksize)
+			LuaCorrupt("thread stack offsets out of range");
+		if (savedpc_offset < 0)
+			LuaCorrupt("negative savedpc offset");
+
 		base_ci = (CallInfo *) luaContext.alloc(size_ci * sizeof(*base_ci));
+		if (base_ci == nullptr)
+			throw std::runtime_error("Lua callinfo allocation failed");
+		std::memset(base_ci, 0, size_ci * sizeof(*base_ci));
 		ci = base_ci + ci_offset;
 		end_ci = base_ci + size_ci - 1;
 
 		stack = (StkId) luaContext.alloc(stacksize * sizeof(*stack));
+		if (stack == nullptr)
+			throw std::runtime_error("Lua stack allocation failed");
+		std::memset(stack, 0, stacksize * sizeof(*stack));
 		base = stack + base_offset;
 		top = stack + top_offset;
 		stack_last = stack + stacksize - EXTRA_STACK - 1;
@@ -998,10 +1602,10 @@ void creg_lua_State::Serialize(creg::ISerializer* s)
 	}
 
 	for (CallInfo *c = base_ci; c <= ci; ++c) {
-		ptrdiff_t c_base_offset;
-		ptrdiff_t c_top_offset;
-		ptrdiff_t c_func_offset;
-		ptrdiff_t c_savedpc_offset;
+		ptrdiff_t c_base_offset = 0;
+		ptrdiff_t c_top_offset = 0;
+		ptrdiff_t c_func_offset = 0;
+		ptrdiff_t c_savedpc_offset = 0;
 		if (s->IsWriting()) {
 			c_base_offset = c->base - stack;
 			c_top_offset = c->top - stack;
@@ -1022,6 +1626,24 @@ void creg_lua_State::Serialize(creg::ISerializer* s)
 		s->SerializeInt(&c->nresults, sizeof(c->nresults));
 		s->SerializeInt(&c->tailcalls, sizeof(c->tailcalls));
 		if (!s->IsWriting()) {
+			if (c_base_offset < 0 || c_base_offset > stacksize ||
+			    c_top_offset < c_base_offset || c_top_offset > stacksize ||
+			    c_func_offset < 0 || c_func_offset > c_base_offset)
+				LuaCorrupt("thread callinfo stack offsets out of range");
+			if (c_savedpc_offset < 0)
+				LuaCorrupt("negative callinfo savedpc offset");
+			if (c == base_ci) {
+				// base_ci[0] is not initialized by Lua's stack_init; its
+				// nresults/tailcalls fields are never meaningful.
+				c->nresults = 0;
+				c->tailcalls = 0;
+			} else {
+				if (c->nresults < LUA_MULTRET || c->nresults > MAX_LUA_STACK_SIZE)
+					LuaCorrupt("thread callinfo result count out of range: " + IntToString(c->nresults));
+				if (c->tailcalls < 0 || c->tailcalls > MAX_LUA_CI_SIZE)
+					LuaCorrupt("thread callinfo tailcalls out of range");
+			}
+
 			c->base = stack + c_base_offset;
 			c->top = stack + c_top_offset;
 			c->func = stack + c_func_offset;
@@ -1033,16 +1655,50 @@ void creg_lua_State::Serialize(creg::ISerializer* s)
 
 void creg_lua_State::PostLoad()
 {
+	if (tt != LUA_TTHREAD)
+		LuaCorrupt("thread object has invalid type");
+	if (status > LUA_ERRERR)
+		LuaCorrupt("thread has invalid status");
+	if (allowhook > 1 || (hookmask & ~(LUA_MASKCALL | LUA_MASKRET | LUA_MASKLINE | LUA_MASKCOUNT)) != 0)
+		LuaCorrupt("thread has invalid hook state");
+	if (nCcalls > 100000 || baseCcalls > 100000)
+		LuaCorrupt("thread call depth out of range");
+	if (stack == nullptr || base_ci == nullptr)
+		LuaCorrupt("thread has null stack or callinfo array");
+	if (ci < base_ci || ci > end_ci)
+		LuaCorrupt("thread current callinfo out of range");
+	if (base < stack || top < base || top > stack + stacksize)
+		LuaCorrupt("thread stack pointers out of range");
+
+	for (CallInfo* c = base_ci; c <= ci; ++c) {
+		if (c->func < stack || c->func >= stack + stacksize ||
+		    c->base < stack || c->base > stack + stacksize ||
+		    c->top < c->base || c->top > stack + stacksize)
+			LuaCorrupt("callinfo stack pointers out of range");
+		if (c != base_ci && !ttisfunction(c->func))
+			LuaCorrupt("callinfo function slot is not a function");
+	}
+
 	if (base_ci == ci)
 		return;
 
 	for (CallInfo *c = base_ci + 1; c < ci; ++c) {
-		size_t c_savedpc_offset = * (size_t *) &c->savedpc;
-		c->savedpc = GetProtoFromCallInfo(c)->code + c_savedpc_offset;
+		creg_Proto* proto = GetProtoFromCallInfo(c);
+		if (proto == nullptr || proto->code == nullptr || proto->sizecode <= 0)
+			LuaCorrupt("callinfo has no valid Lua prototype");
+		const ptrdiff_t c_savedpc_offset = * (const ptrdiff_t *) &c->savedpc;
+		if (c_savedpc_offset < 0 || c_savedpc_offset >= proto->sizecode)
+			LuaCorrupt("callinfo savedpc offset out of range");
+		c->savedpc = proto->code + c_savedpc_offset;
 	}
 
-	size_t savedpc_offset = * (size_t *) &savedpc;
-	savedpc = GetProtoFromCallInfo(ci - 1)->code + savedpc_offset;
+	creg_Proto* proto = GetProtoFromCallInfo(ci - 1);
+	if (proto == nullptr || proto->code == nullptr || proto->sizecode <= 0)
+		LuaCorrupt("current frame has no valid Lua prototype");
+	const ptrdiff_t savedpc_offset = * (const ptrdiff_t *) &savedpc;
+	if (savedpc_offset < 0 || savedpc_offset >= proto->sizecode)
+		LuaCorrupt("current savedpc offset out of range");
+	savedpc = proto->code + savedpc_offset;
 }
 
 
@@ -1079,12 +1735,58 @@ void creg_global_State::Serialize(creg::ISerializer* s)
 		rename_func = nullptr;
 		char pointsToRoot;
 		s->SerializeInt(&pointsToRoot, sizeof(char));
+		if (pointsToRoot != 0 && pointsToRoot != 1)
+			LuaCorrupt("invalid sweepgc root flag");
 		if (pointsToRoot) {
 			sweepgc = &rootgc;
 		} else {
 			SerializePtr(s, (creg_GCObject**) &sweepgc);
+			if (sweepgc == nullptr)
+				LuaCorrupt("null sweepgc pointer");
 		}
 	}
+}
+
+void creg_global_State::PostLoad()
+{
+	if (strt.size <= 0 || strt.size > MAX_LUA_VECTOR_COUNT || strt.hash == nullptr)
+		LuaCorrupt("invalid string table");
+	if (strt.nuse < 0 || strt.nuse > strt.size)
+		LuaCorrupt("invalid string table occupancy");
+	if (sweepstrgc < 0 || sweepstrgc > strt.size)
+		LuaCorrupt("invalid string sweep index");
+	if (mainthread == nullptr)
+		LuaCorrupt("nullable mainthread in global state");
+
+	// validate string hash chains (cycles would hang lookups/GC)
+	std::unordered_set<const void*> visited;
+	visited.reserve(size_t(strt.nuse) + 1);
+	for (int i = 0; i < strt.size; ++i) {
+		creg_GCObject* o = strt.hash[i];
+		int chain = 0;
+		while (o != nullptr) {
+			if (++chain > strt.nuse + 1 || !visited.insert(o).second)
+				LuaCorrupt("cyclic or oversized string hash chain");
+			if (o->gch.tt != LUA_TSTRING)
+				LuaCorrupt("non-string in string hash table");
+			o = reinterpret_cast<creg_GCObject*>(o->gch.next);
+		}
+	}
+
+	// validate rootgc chain for cycles (GC would never terminate)
+	{
+		std::unordered_set<const void*> gcSeen;
+		creg_GCObject* o = rootgc;
+		size_t count = 0;
+		while (o != nullptr) {
+			if (++count > MAX_LUA_VECTOR_COUNT || !gcSeen.insert(o).second)
+				LuaCorrupt("cyclic or oversized GC object list");
+			o = reinterpret_cast<creg_GCObject*>(o->gch.next);
+		}
+	}
+
+	if (l_registry.tt != LUA_TTABLE)
+		LuaCorrupt("global registry is not a table");
 }
 
 

@@ -38,9 +38,25 @@ public:
 	void InitClient(std::shared_ptr<ClientSetup> clientSetup, const std::string& clientVersion, const std::string& clientPlatform);
 
 	/**
-	 * @brief Initialise in client mode (local server)
+	 * @brief Initialise in client mode (local server); records the advertised
+	 *        host address and this client's join credentials for the midgame
+	 *        snapshot HTTP transport
+	 */
+	void InitLocalClient(const std::string& hostIP, int hostPort, const std::string& userName_, const std::string& userPasswd_);
+
+	/**
+	 * @brief Re-initialise a dropped local connection; keeps the previously
+	 *        recorded HTTP transport address and credentials
 	 */
 	void InitLocalClient();
+
+	/// server address for the midgame snapshot HTTP transport
+	const std::string& GetHttpHost() const { return httpHost; }
+	int GetHttpPort() const { return httpPort; }
+
+	/// credentials used to authenticate against the game server
+	const std::string& GetUserName() const { return userName; }
+	const std::string& GetUserPassword() const { return userPasswd; }
 
 	/// Are we still connected (or did the connection time-out)?
 	bool CheckTimeout(int nsecs = 0, bool initial = false) const;
@@ -116,14 +132,16 @@ private:
 
 	spring::spinlock serverConnMutex;
 
+	std::string httpHost;
+	int         httpPort = 0;
+	std::string userName;
+	std::string userPasswd;
+
 	uint8_t serverConnMem[1024];
 	uint8_t demoRecordMem[ 512];
 
 	netcode::CConnection* serverConnPtr = nullptr;
 	CDemoRecorder* demoRecordPtr = nullptr;
-
-	std::string userName;
-	std::string userPasswd;
 };
 
 extern CNetProtocol* clientNet;

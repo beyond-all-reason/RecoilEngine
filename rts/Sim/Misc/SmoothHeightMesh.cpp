@@ -2,7 +2,10 @@
 
 #include <vector>
 #include <cassert>
+#include <cstdint>
+#include <istream>
 #include <limits>
+#include <ostream>
 
 #include "SmoothHeightMesh.h"
 
@@ -682,6 +685,114 @@ void SmoothHeightMesh::MakeSmoothMesh() {
 	std::copy(mesh.begin(), mesh.end(), tempMesh.begin());
 }
 
+
+// =============================================
+// Save/load support (midgame snapshots and creg savegames)
+// =============================================
+template<typename T>
+static void WriteSmoothMeshVal(std::ostream& os, const T& val) {
+	os.write(reinterpret_cast<const char*>(&val), sizeof(val));
+}
+
+template<typename T>
+static T ReadSmoothMeshVal(std::istream& is) {
+	T val{};
+	is.read(reinterpret_cast<char*>(&val), sizeof(val));
+	return val;
+}
+
+template<typename T>
+static void WriteSmoothMeshVector(std::ostream& os, const std::vector<T>& v) {
+	WriteSmoothMeshVal<std::uint64_t>(os, static_cast<std::uint64_t>(v.size()));
+	if (!v.empty())
+		os.write(reinterpret_cast<const char*>(v.data()), std::streamsize(v.size() * sizeof(T)));
+}
+
+template<typename T>
+static void ReadSmoothMeshVector(std::istream& is, std::vector<T>& v) {
+	const std::uint64_t size = ReadSmoothMeshVal<std::uint64_t>(is);
+	v.resize(size);
+	if (!v.empty())
+		is.read(reinterpret_cast<char*>(v.data()), std::streamsize(v.size() * sizeof(T)));
+}
+
+static void WriteSmoothMeshQueue(std::ostream& os, std::queue<int> q) {
+	WriteSmoothMeshVal<std::uint64_t>(os, static_cast<std::uint64_t>(q.size()));
+	while (!q.empty()) {
+		WriteSmoothMeshVal<std::int32_t>(os, static_cast<std::int32_t>(q.front()));
+		q.pop();
+	}
+}
+
+static void ReadSmoothMeshQueue(std::istream& is, std::queue<int>& q) {
+	while (!q.empty())
+		q.pop();
+
+	const std::uint64_t size = ReadSmoothMeshVal<std::uint64_t>(is);
+	for (std::uint64_t i = 0; i < size; ++i)
+		q.push(static_cast<int>(ReadSmoothMeshVal<std::int32_t>(is)));
+}
+
+void SmoothHeightMesh::SerializeState(std::ostream& os) const {
+	WriteSmoothMeshVal<std::uint8_t>(os, enabled ? 1 : 0);
+	WriteSmoothMeshVal(os, maxx);
+	WriteSmoothMeshVal(os, maxy);
+	WriteSmoothMeshVal(os, fmaxx);
+	WriteSmoothMeshVal(os, fmaxy);
+	WriteSmoothMeshVal(os, fresolution);
+	WriteSmoothMeshVal(os, resolution);
+	WriteSmoothMeshVal(os, smoothRadius);
+
+	WriteSmoothMeshVector(os, maximaMesh);
+	WriteSmoothMeshVector(os, mesh);
+	WriteSmoothMeshVector(os, tempMesh);
+	WriteSmoothMeshVector(os, origMesh);
+	WriteSmoothMeshVector(os, colsMaxima);
+	WriteSmoothMeshVector(os, maximaRows);
+
+	WriteSmoothMeshVal<std::uint64_t>(os, static_cast<std::uint64_t>(mapChangeTrack.damageMap.size()));
+	for (const bool damaged : mapChangeTrack.damageMap)
+		WriteSmoothMeshVal<std::uint8_t>(os, damaged ? 1 : 0);
+	WriteSmoothMeshQueue(os, mapChangeTrack.damageQueue[0]);
+	WriteSmoothMeshQueue(os, mapChangeTrack.damageQueue[1]);
+	WriteSmoothMeshQueue(os, mapChangeTrack.horizontalBlurQueue);
+	WriteSmoothMeshQueue(os, mapChangeTrack.verticalBlurQueue);
+	WriteSmoothMeshVal(os, mapChangeTrack.width);
+	WriteSmoothMeshVal(os, mapChangeTrack.height);
+	WriteSmoothMeshVal(os, mapChangeTrack.queueReleaseOnFrame);
+	WriteSmoothMeshVal<std::uint8_t>(os, mapChangeTrack.activeBuffer ? 1 : 0);
+}
+
+void SmoothHeightMesh::DeserializeState(std::istream& is) {
+	enabled = (ReadSmoothMeshVal<std::uint8_t>(is) != 0);
+	maxx = ReadSmoothMeshVal<int>(is);
+	maxy = ReadSmoothMeshVal<int>(is);
+	fmaxx = ReadSmoothMeshVal<float>(is);
+	fmaxy = ReadSmoothMeshVal<float>(is);
+	fresolution = ReadSmoothMeshVal<float>(is);
+	resolution = ReadSmoothMeshVal<int>(is);
+	smoothRadius = ReadSmoothMeshVal<int>(is);
+
+	ReadSmoothMeshVector(is, maximaMesh);
+	ReadSmoothMeshVector(is, mesh);
+	ReadSmoothMeshVector(is, tempMesh);
+	ReadSmoothMeshVector(is, origMesh);
+	ReadSmoothMeshVector(is, colsMaxima);
+	ReadSmoothMeshVector(is, maximaRows);
+
+	const std::uint64_t damageMapSize = ReadSmoothMeshVal<std::uint64_t>(is);
+	mapChangeTrack.damageMap.resize(damageMapSize);
+	for (std::uint64_t i = 0; i < damageMapSize; ++i)
+		mapChangeTrack.damageMap[i] = (ReadSmoothMeshVal<std::uint8_t>(is) != 0);
+	ReadSmoothMeshQueue(is, mapChangeTrack.damageQueue[0]);
+	ReadSmoothMeshQueue(is, mapChangeTrack.damageQueue[1]);
+	ReadSmoothMeshQueue(is, mapChangeTrack.horizontalBlurQueue);
+	ReadSmoothMeshQueue(is, mapChangeTrack.verticalBlurQueue);
+	mapChangeTrack.width = ReadSmoothMeshVal<int>(is);
+	mapChangeTrack.height = ReadSmoothMeshVal<int>(is);
+	mapChangeTrack.queueReleaseOnFrame = ReadSmoothMeshVal<int>(is);
+	mapChangeTrack.activeBuffer = (ReadSmoothMeshVal<std::uint8_t>(is) != 0);
+}
 
 // =============================================
 // Old gaussian kernel reference code kept here for future reference

@@ -623,6 +623,7 @@ endif()
 			"${ENGINE_SOURCE_DIR}/System/creg/VarTypes.cpp"
 			"${ENGINE_SOURCE_DIR}/System/creg/SerializeLuaState.cpp"
 			"${ENGINE_SOURCE_DIR}/System/creg/creg.cpp"
+			"${ENGINE_SOURCE_DIR}/System/Sync/SHA512.cpp"
 			${sources_engine_System_Threading}
 			${test_Common_sources}
 		)

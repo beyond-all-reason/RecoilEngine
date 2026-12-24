@@ -1,9 +1,12 @@
 
+include_directories(${Spring_SOURCE_DIR}/rts/lib/asio/include)
+
 make_global_var(sources_engine_NetServer
 		"${CMAKE_CURRENT_SOURCE_DIR}/AutohostInterface.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/GameServer.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/GameParticipant.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Protocol/BaseNetProtocol.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Protocol/SnapshotHttpServer.cpp"
 	)
 set(sources_engine_NetClient
 		"${CMAKE_CURRENT_SOURCE_DIR}/Protocol/NetProtocol.cpp"

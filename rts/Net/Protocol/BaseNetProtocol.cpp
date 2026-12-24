@@ -7,7 +7,9 @@
 #include "System/Net/RawPacket.h"
 #include "System/Net/PackPacket.h"
 #include "System/Net/ProtocolDef.h"
+#include <cassert>
 #include <cinttypes>
+#include <limits>
 
 using netcode::PackPacket;
 typedef std::shared_ptr<const netcode::RawPacket> PacketType;
@@ -240,12 +242,14 @@ PacketType CBaseNetProtocol::SendAttemptConnect(
 	const std::string& version,
 	const std::string& platform,
 	int32_t netloss,
-	bool reconnect
+	bool reconnect,
+	bool midgameSnapshots
 ) {
 	const uint32_t payloadSize =
 		sizeof(NETWORK_VERSION) +
 		sizeof(static_cast<uint8_t>(netloss)) +
 		sizeof(static_cast<uint8_t>(reconnect)) +
+		sizeof(static_cast<uint8_t>(midgameSnapshots)) +
 		(name.size() + 1) +
 		(passwd.size() + 1) +
 		(version.size() + 1) +
@@ -262,6 +266,7 @@ PacketType CBaseNetProtocol::SendAttemptConnect(
 	*packet << platform;
 	*packet << uint8_t(reconnect);
 	*packet << uint8_t(netloss);
+	*packet << uint8_t(midgameSnapshots);
 
 	return PacketType(packet);
 }
@@ -558,6 +563,32 @@ PacketType CBaseNetProtocol::SendClientData(uint8_t playerNum, const std::vector
 	return PacketType(packet);
 }
 
+PacketType CBaseNetProtocol::SendSavegameRequest(uint8_t joinerPlayerNum)
+{
+	PackPacket* packet = new PackPacket(sizeof(uint8_t) + sizeof(joinerPlayerNum), NETMSG_SAVEGAME_REQUEST);
+	*packet << joinerPlayerNum;
+	return PacketType(packet);
+}
+
+PacketType CBaseNetProtocol::SendSavegameReady(uint8_t joinerPlayerNum, int32_t frameNum, uint32_t compressedSize, uint32_t uncompressedSize, uint32_t crc32)
+{
+	// layout: id, u8 joiner, int32 frameNum, u32 compressedSize, u32 uncompressedSize, u32 crc32
+	const uint32_t payloadSize = sizeof(joinerPlayerNum) + sizeof(frameNum) + sizeof(compressedSize) + sizeof(uncompressedSize) + sizeof(crc32);
+	PackPacket* packet = new PackPacket(sizeof(uint8_t) + payloadSize, NETMSG_SAVEGAME_READY);
+	*packet << joinerPlayerNum;
+	*packet << frameNum;
+	*packet << compressedSize;
+	*packet << uncompressedSize;
+	*packet << crc32;
+	return PacketType(packet);
+}
+
+PacketType CBaseNetProtocol::SendSavegameApplied(uint8_t joinerPlayerNum)
+{
+	PackPacket* packet = new PackPacket(sizeof(uint8_t) + sizeof(joinerPlayerNum), NETMSG_SAVEGAME_APPLIED);
+	*packet << joinerPlayerNum;
+	return PacketType(packet);
+}
 
 
 #ifdef SYNCDEBUG
@@ -682,5 +713,9 @@ CBaseNetProtocol::CBaseNetProtocol()
 #endif // SYNCDEBUG
 
 	proto->AddType(NETMSG_GAMESTATE_DUMP, 1 + sizeof(uint32_t));
+
+	proto->AddType(NETMSG_SAVEGAME_REQUEST, 1 + sizeof(uint8_t));
+	proto->AddType(NETMSG_SAVEGAME_READY, 1 + sizeof(uint8_t) + sizeof(int32_t) + 3 * sizeof(uint32_t));
+	proto->AddType(NETMSG_SAVEGAME_APPLIED, 1 + sizeof(uint8_t));
 }
 
