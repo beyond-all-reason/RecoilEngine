@@ -3060,7 +3060,12 @@ void CLuaHandle::DrawBuildSquare(int unitDefID, int x, int z, int facing, const 
 
 /*** Draws the preview while a circular area command is being dragged.
  * A true return value suppresses the engine preview for the current pass.
- * Uses the same drawing coordinates as DrawWorld or DrawInMiniMap.
+ * Otherwise the engine draws its usual preview using the supplied RGB and
+ * its original opacity. Uses the same drawing coordinates as DrawWorld or DrawInMiniMap.
+ * The configured command RGBA is sampled before the call-in, using the same
+ * rules for both passes. Built-in command colors take precedence; for other
+ * commands, registered draw data is used if showArea is true, otherwise customArea.
+ * Alpha is the configured command queue alpha, not the native preview opacity.
  *
  * @function Callins:DrawAreaCommandDrag
  * @param cmdID integer
@@ -3069,13 +3074,17 @@ void CLuaHandle::DrawBuildSquare(int unitDefID, int x, int z, int facing, const 
  * @param z number World Z of the center
  * @param radius number World-space radius
  * @param onMiniMap boolean
+ * @param r number Red
+ * @param g number Green
+ * @param b number Blue
+ * @param a number Configured alpha (may be zero)
  * @return boolean? suppressEngineDraw
  */
-bool CLuaHandle::DrawAreaCommandDrag(int cmdID, const float3& center, float radius, bool onMiniMap)
+bool CLuaHandle::DrawAreaCommandDrag(int cmdID, const float3& center, float radius, bool onMiniMap, const float color[4])
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	LUA_CALL_IN_CHECK(L, false);
-	luaL_checkstack(L, 8, __func__);
+	luaL_checkstack(L, 12, __func__);
 
 	static const LuaHashString cmdStr(__func__);
 	if (!cmdStr.GetGlobalFunc(L))
@@ -3087,10 +3096,14 @@ bool CLuaHandle::DrawAreaCommandDrag(int cmdID, const float3& center, float radi
 	lua_pushnumber(L, center.z);
 	lua_pushnumber(L, radius);
 	lua_pushboolean(L, onMiniMap);
+	lua_pushnumber(L, color[0]);
+	lua_pushnumber(L, color[1]);
+	lua_pushnumber(L, color[2]);
+	lua_pushnumber(L, color[3]);
 
 	const bool wasDrawing = LuaOpenGL::IsDrawingEnabled(L);
 	LuaOpenGL::SetDrawingEnabled(L, true);
-	const bool success = RunCallIn(L, cmdStr, 6, 1);
+	const bool success = RunCallIn(L, cmdStr, 10, 1);
 	LuaOpenGL::SetDrawingEnabled(L, wasDrawing);
 
 	if (!success)

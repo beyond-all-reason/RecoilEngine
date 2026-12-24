@@ -295,7 +295,7 @@ class CLuaHandle : public CEventClient
 		void DrawShadowFeaturesLua() override;
 
 		void DrawBuildSquare(int unitDefID, int x, int z, int facing, const std::vector<uint8_t>& statuses) override;
-		bool DrawAreaCommandDrag(int cmdID, const float3& center, float radius, bool onMiniMap) override;
+		bool DrawAreaCommandDrag(int cmdID, const float3& center, float radius, bool onMiniMap, const float color[4]) override;
 
 		void GameProgress(int frameNum) override;
 		void Pong(uint8_t pingTag, const spring_time pktSendTime, const spring_time pktRecvTime) override;
