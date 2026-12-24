@@ -567,7 +567,7 @@ void CBuilder::SlowUpdate()
   RECOIL_DETAILED_TRACY_ZONE;
 	if (terraforming) {
 		constexpr int tsr = TERRA_SMOOTHING_RADIUS;
-		mapDamage->RecalcArea(tx1 - tsr, tx2 + tsr, tz1 - tsr, tz2 + tsr);
+		mapDamage->PushRecalcArea(tx1 - tsr, tx2 + tsr, tz1 - tsr, tz2 + tsr);
 	}
 
 	CUnit::SlowUpdate();
@@ -733,7 +733,7 @@ void CBuilder::StopBuild(bool callScript)
 
 	if (terraforming) {
 		constexpr int tsr = TERRA_SMOOTHING_RADIUS;
-		mapDamage->RecalcArea(tx1 - tsr, tx2 + tsr, tz1 - tsr, tz2 + tsr);
+		mapDamage->PushRecalcArea(tx1 - tsr, tx2 + tsr, tz1 - tsr, tz2 + tsr);
 	}
 
 	terraforming = false;
