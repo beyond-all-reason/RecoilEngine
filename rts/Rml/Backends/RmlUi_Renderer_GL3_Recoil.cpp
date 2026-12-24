@@ -526,6 +526,34 @@ private:
 	const char* opn = nullptr;
 };
 
+// What this file last bound during the current frame, so that equal binds can be skipped.
+// The texture is the GL_TEXTURE_2D binding of texture unit 0. Code that binds either of them
+// in another way has to call the matching Forget function afterwards.
+static constexpr GLuint UNKNOWN_BINDING = GLuint(-1);
+static GLuint bound_texture = UNKNOWN_BINDING;
+static GLuint bound_vertex_array = UNKNOWN_BINDING;
+
+static void ForgetTexture() { bound_texture = UNKNOWN_BINDING; }
+static void ForgetVertexArray() { bound_vertex_array = UNKNOWN_BINDING; }
+
+static void BindTexture(GLuint texture)
+{
+	if (bound_texture == texture)
+		return;
+
+	glBindTexture(GL_TEXTURE_2D, texture);
+	bound_texture = texture;
+}
+
+static void BindVertexArray(GLuint vertex_array)
+{
+	if (bound_vertex_array == vertex_array)
+		return;
+
+	glBindVertexArray(vertex_array);
+	bound_vertex_array = vertex_array;
+}
+
 [[nodiscard]] static CheckGLToken CheckGLError(const char* operation_name)
 {
 	return CheckGLToken(operation_name);
@@ -603,12 +631,14 @@ static bool CreateFramebuffer(
 	if (framebuffer_status != GL_FRAMEBUFFER_COMPLETE) {
 		Rml::Log::Message(Rml::Log::LT_ERROR, "OpenGL framebuffer could not be generated. Error code %x.",
 						  framebuffer_status);
+		ForgetTexture();
 		return false;
 	}
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glBindTexture(GL_TEXTURE_2D, 0);
 	glBindRenderbuffer(GL_RENDERBUFFER, 0);
+	ForgetTexture();
 
 	out_fb = {};
 	out_fb.width = width;
@@ -643,7 +673,7 @@ static void BindTexture(const FramebufferData& fb)
 			"blit step first.")
 	}
 
-	glBindTexture(GL_TEXTURE_2D, fb.color_tex_buffer);
+	BindTexture(fb.color_tex_buffer);
 }
 
 static bool CreateShaders(ProgramData& data)
@@ -792,6 +822,8 @@ void RenderInterface_GL3_Recoil::BeginFrame()
 	glClear(GL_COLOR_BUFFER_BIT);
 
 	UseProgram(ProgramId::None);
+	Gfx::ForgetTexture();
+	Gfx::ForgetVertexArray();
 	program_transform_dirty.set();
 	scissor_state = Rml::Rectanglei::MakeInvalid();
 }
@@ -824,6 +856,7 @@ void RenderInterface_GL3_Recoil::EndFrame()
 	render_layers.EndFrame();
 
 	UseProgram(ProgramId::None);
+	Gfx::BindVertexArray(0);
 
 	// Restore GL state.
 	if (glstate_backup.enable_cull_face)
@@ -914,6 +947,7 @@ RenderInterface_GL3_Recoil::CompileGeometry(Rml::Span<const Rml::Vertex> vertice
 
 	glBindVertexArray(0);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	Gfx::ForgetVertexArray();
 
 	return (Rml::CompiledGeometryHandle) new Gfx::CompiledGeometryData{
 		std::move(vao), std::move(vbo), std::move(ibo), (GLsizei) indices.size()
@@ -933,21 +967,16 @@ void RenderInterface_GL3_Recoil::RenderGeometry(Rml::CompiledGeometryHandle hand
 		UseProgram(ProgramId::Texture);
 		SubmitTransformUniform(translation);
 		if (texture != TextureEnableWithoutBinding)
-			glBindTexture(GL_TEXTURE_2D, (GLuint) texture);
+			Gfx::BindTexture((GLuint) texture);
+		else
+			Gfx::ForgetTexture();
 	} else {
 		UseProgram(ProgramId::Color);
-		glBindTexture(GL_TEXTURE_2D, 0);
 		SubmitTransformUniform(translation);
 	}
 
-	geometry->vao->Bind();
+	Gfx::BindVertexArray(geometry->vao->GetId());
 	glDrawElements(GL_TRIANGLES, geometry->num_indices, GL_UNSIGNED_INT, nullptr);
-	geometry->vao->Unbind();
-
-	if (texture != TexturePostprocess) {
-		UseProgram(ProgramId::None);
-		glBindTexture(GL_TEXTURE_2D, 0);
-	}
 }
 
 void RenderInterface_GL3_Recoil::ReleaseGeometry(Rml::CompiledGeometryHandle handle)
@@ -957,6 +986,7 @@ void RenderInterface_GL3_Recoil::ReleaseGeometry(Rml::CompiledGeometryHandle han
 	geometry->vao->Delete();
 	geometry->vbo->Release();
 	geometry->ibo->Release();
+	Gfx::ForgetVertexArray();
 
 	delete geometry;
 }
@@ -1071,7 +1101,9 @@ Rml::TextureHandle RenderInterface_GL3_Recoil::LoadTexture(Rml::Vector2i& textur
 	}
 	texture_dimensions.x = bmp.xsize;
 	texture_dimensions.y = bmp.ysize;
-	return bmp.CreateTexture();
+	const GLuint texture_id = bmp.CreateTexture();
+	Gfx::ForgetTexture();
+	return texture_id;
 }
 
 Rml::TextureHandle
@@ -1095,6 +1127,7 @@ RenderInterface_GL3_Recoil::GenerateTexture(Rml::Span<const Rml::byte> source_da
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 
 	glBindTexture(GL_TEXTURE_2D, 0);
+	Gfx::ForgetTexture();
 
 	return (Rml::TextureHandle) texture_id;
 }
@@ -1286,6 +1319,7 @@ void RenderInterface_GL3_Recoil::RenderBlur(float sigma, const Gfx::FramebufferD
 void RenderInterface_GL3_Recoil::ReleaseTexture(Rml::TextureHandle texture_handle)
 {
 	glDeleteTextures(1, (GLuint*) &texture_handle);
+	Gfx::ForgetTexture();
 }
 
 void RenderInterface_GL3_Recoil::SetTransform(const Rml::Matrix4f* new_transform)
@@ -1521,9 +1555,8 @@ void RenderInterface_GL3_Recoil::RenderShader(Rml::CompiledShaderHandle shader_h
 			gradient_prog->SetUniform4v(Uniform::StopColors, num_stops, (float*) &shader.stop_colors[0]);
 
 			SubmitTransformUniform(translation);
-			geometry->vao->Bind();
+			Gfx::BindVertexArray(geometry->vao->GetId());
 			glDrawElements(GL_TRIANGLES, geometry->num_indices, GL_UNSIGNED_INT, nullptr);
-			geometry->vao->Unbind();
 		}
 			break;
 		case CompiledShaderType::Creation: {
@@ -1534,9 +1567,8 @@ void RenderInterface_GL3_Recoil::RenderShader(Rml::CompiledShaderHandle shader_h
 			creation_prog->SetUniform(Uniform::Dimensions, shader.dimensions.x, shader.dimensions.y);
 
 			SubmitTransformUniform(translation);
-			geometry->vao->Bind();
+			Gfx::BindVertexArray(geometry->vao->GetId());
 			glDrawElements(GL_TRIANGLES, geometry->num_indices, GL_UNSIGNED_INT, nullptr);
-			geometry->vao->Unbind();
 		}
 			break;
 		case CompiledShaderType::Invalid: {
@@ -1660,7 +1692,7 @@ void RenderInterface_GL3_Recoil::RenderFilters(Rml::Span<const Rml::CompiledFilt
 
 				Gfx::BindTexture(source);
 				glActiveTexture(GL_TEXTURE1);
-				Gfx::BindTexture(blend_mask);
+				glBindTexture(GL_TEXTURE_2D, blend_mask.color_tex_buffer);
 				glActiveTexture(GL_TEXTURE0);
 
 				glBindFramebuffer(GL_FRAMEBUFFER, destination.framebuffer);
@@ -1758,7 +1790,7 @@ Rml::TextureHandle RenderInterface_GL3_Recoil::SaveLayerAsTexture()
 		GL_COLOR_BUFFER_BIT, GL_NEAREST                 //
 	);
 
-	glBindTexture(GL_TEXTURE_2D, (GLuint) render_texture);
+	Gfx::BindTexture((GLuint) render_texture);
 
 	const Gfx::FramebufferData& texture_source = destination;
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, texture_source.framebuffer);
