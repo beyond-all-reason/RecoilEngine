@@ -240,7 +240,9 @@ MoveDef::MoveDef(const LuaTable& moveDefTable): MoveDef() {
 
 		case MoveDef::Ship: {
 			depth    = minWaterDepth;
-			// maxSlope = "n/a";
+			// only needed to set skidding behavior on steep slopes
+			if (moveDefTable.KeyExists("maxSlope"))
+				maxSlope = DegreesToMaxSlope(moveDefTable.GetFloat("maxSlope", 60.0f));
 
 			isSubmarine = moveDefTable.GetBool("subMarine", false);
 		} break;
