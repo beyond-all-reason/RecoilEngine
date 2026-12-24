@@ -5,6 +5,7 @@
 
 #include "System/creg/creg_cond.h"
 #include "Rendering/GL/myGL.h"
+#include "Rendering/Textures/TextureContentID.h"
 
 struct UnitDefImage
 {
@@ -25,6 +26,7 @@ struct UnitDefImage
 	int imageSizeX;
 	int imageSizeY;
 	GLuint textureID;
+	uint64_t contentID = TextureContentID::UNKNOWN;
 };
 
 #endif // UNIT_DEF_IMAGE

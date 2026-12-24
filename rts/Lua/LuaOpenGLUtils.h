@@ -3,6 +3,7 @@
 #ifndef LUA_OPENGLUTILS_H
 #define LUA_OPENGLUTILS_H
 
+#include <cstdint>
 #include <string>
 #include <tuple>
 
@@ -125,6 +126,9 @@ class LuaMatTexture {
 
 		std::tuple<int, int, int> GetSize() const;
 		GLuint GetTextureID() const;
+		// see TextureContentID.h, only files, Lua textures, unit pictures and missing textures have one
+		uint64_t GetContentID() const;
+		void ContentUntracked() const;
 		GLuint GetTextureTarget() const;
 };
 

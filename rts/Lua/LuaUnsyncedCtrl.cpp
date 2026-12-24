@@ -2717,6 +2717,8 @@ int LuaUnsyncedCtrl::SetUnitDefImage(lua_State* L)
 		return 0;
 
 	CUnitDrawer::SetUnitDefImage(ud, tex->id, tex->xsize, tex->ysize);
+	// the unitdef now owns the texture as well
+	tex->ContentUntracked();
 	return 0;
 }
 

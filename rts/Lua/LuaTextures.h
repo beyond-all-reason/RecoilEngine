@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Rendering/GL/myGL.h"
+#include "Rendering/Textures/TextureContentID.h"
 
 
 class LuaTextures {
@@ -55,7 +56,22 @@ public:
 		GLfloat lodBias = 0.0f;
 
 		GLfloat aniso = 0.0f;
+
+		// once something can write into the texture without calling ContentChanged, it stays unknown
+		mutable uint64_t contentID = TextureContentID::UNKNOWN;
+
+		void ContentChanged() const {
+			// a display list repeats the change unnoticed, perhaps on another texture that got the same OpenGL name
+			if (compilingList)
+				TextureContentID::allUnknown = true;
+			if (contentID != TextureContentID::UNKNOWN)
+				contentID = TextureContentID::New();
+		}
+		void ContentUntracked() const { contentID = TextureContentID::UNKNOWN; }
 	};
+
+	// set while gl.CreateList runs, whose commands can write into a texture again at any time
+	static inline thread_local bool compilingList = false;
 
 	std::string Create(const Texture& tex);
 	bool Bind(const std::string& name) const;

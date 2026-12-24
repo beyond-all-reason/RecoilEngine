@@ -39,7 +39,6 @@
 #include "Rendering/GL/TexBind.h"
 #include "Rendering/GL/myGL.h"
 #include "Rml/Backends/RmlUi_Backend.h"
-#include "Rml/Backends/RmlUi_Renderer_GL3_Recoil.h"
 
 #include "RmlUi/Core/ComputedValues.h"
 #include "RmlUi/Core/ElementUtilities.h"
@@ -115,11 +114,11 @@ void ElementLuaTexture::OnRender()
 	const GLuint textureID = luaTexture.GetTextureID();
 	const bool is2D = luaTexture.GetTextureTarget() == GL_TEXTURE_2D;
 
-	glBindTexture(GL_TEXTURE_2D, is2D ? textureID : 0);
-	GetRenderInterface()->RenderGeometry(
+	RmlGui::RenderTexture(
 		geometry_handle,
 		GetAbsoluteOffset(Rml::BoxArea::Content).Round(),
-		RenderInterface_GL3_Recoil::TextureEnableWithoutBinding
+		is2D ? textureID : 0,
+		luaTexture.GetContentID()
 	);
 }
 

@@ -544,6 +544,7 @@ void CUnitDrawerData::SetUnitDefImage(const UnitDef* unitDef, const std::string&
 		.linearMipMapFilter = false,
 		.linearTextureFilter = true
 	});
+	unitImage->contentID = TextureContentID::New();
 
 	unitImage->imageSizeX = bitmap.xsize;
 	unitImage->imageSizeY = bitmap.ysize;
@@ -562,6 +563,7 @@ void CUnitDrawerData::SetUnitDefImage(const UnitDef* unitDef, unsigned int texID
 	}
 
 	unitImage->textureID = texID;
+	unitImage->contentID = TextureContentID::UNKNOWN;
 	unitImage->imageSizeX = xsize;
 	unitImage->imageSizeY = ysize;
 }

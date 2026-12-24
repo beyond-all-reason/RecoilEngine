@@ -4577,6 +4577,7 @@ int LuaOpenGL::CopyToTexture(lua_State* L)
 
 	ScopedSceneReadResolve resolve;
 	glCopyTexSubImage2D(target, level, xoff, yoff, x, y, w, h);
+	tex->ContentChanged();
 
 	if (tex->target != GL_TEXTURE_2D) {glDisable(tex->target);}
 
@@ -4704,6 +4705,7 @@ int LuaOpenGL::CopyImageSubData(lua_State* L)
 		dstTex->id, dstTex->target, dstLevel, dstX, dstY, dstZ,
 		width, height, depth
 	);
+	dstTex->ContentChanged();
 
 	return 0;
 }
@@ -4740,6 +4742,8 @@ int LuaOpenGL::RenderToTexture(lua_State* L)
 	}
 
 	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, tex->fbo);
+	// before the call, which can reallocate the list of textures
+	tex->ContentChanged();
 
 	glPushAttrib(GL_VIEWPORT_BIT);
 	glViewport(0, 0, tex->xsize, tex->ysize);
@@ -4784,6 +4788,7 @@ int LuaOpenGL::GenerateMipmap(lua_State* L)
 
 	auto texBind = GL::TexBind(tex->target, tex->id);
 	glGenerateMipmapEXT(tex->target);
+	tex->ContentChanged();
 
 	return 0;
 }
@@ -4852,6 +4857,7 @@ int LuaOpenGL::RenderEnvironmentFace(lua_State* L)
 			environmentFaceDepthSize = tex->xsize;
 		}
 		glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, tex->id, 0);
+		tex->ContentChanged();
 		// core form: the headless GL stubs have no EXT glCheckFramebufferStatus
 		if (glCheckFramebufferStatus(GL_FRAMEBUFFER_EXT) != GL_FRAMEBUFFER_COMPLETE_EXT)
 			error = "gl.RenderEnvironmentFace: capture framebuffer is incomplete";
@@ -5308,12 +5314,12 @@ int LuaOpenGL::BindImageTexture(lua_State* L)
 	//texID
 	GLuint texID;
 	int maxMipLevel;
+	LuaMatTexture luaTex;
 	if (lua_isnil(L, argNum)) {
 		texID = 0u;
 		maxMipLevel = 0;
 	}
 	else {
-		LuaMatTexture luaTex;
 		const std::string luaTexStr = lua_tostring(L, argNum);
 		if (!LuaOpenGLUtils::ParseTextureImage(L, luaTex, luaTexStr))
 			luaL_error(L, "%s Failed to find a Lua texture %s", __func__, luaTexStr.c_str());
@@ -5399,6 +5405,8 @@ int LuaOpenGL::BindImageTexture(lua_State* L)
 	}
 
 	glBindImageTexture(unit, texID, level, layered, layer, access, format);
+	if (access != GL_READ_ONLY)
+		luaTex.ContentUntracked();
 
 	return 0;
 }
@@ -6685,10 +6693,12 @@ int LuaOpenGL::CreateList(lua_State* L)
 
 	// build the list with the specified lua call/args
 	glNewList(list, GL_COMPILE);
+	LuaTextures::compilingList = true;
 	SMatrixStateData prevMSD = GetLuaContextData(L)->glMatrixTracker.PushMatrixState(true);
 	const int error = lua_pcall(L, (args - 1), 0, 0);
 	SMatrixStateData matData = GetLuaContextData(L)->glMatrixTracker.GetMatrixState();
 	GetLuaContextData(L)->glMatrixTracker.PopMatrixState(prevMSD, false);
+	LuaTextures::compilingList = false;
 	glEndList();
 
 	if (error != 0) {
