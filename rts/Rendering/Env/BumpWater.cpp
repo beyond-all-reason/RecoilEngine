@@ -451,6 +451,7 @@ void CBumpWater::InitResources(bool loadShader)
 	GLSLDefineConstf1(definitions, "WaveFoamIntensity",  waterRendering->waveFoamIntensity);
 	GLSLDefineConstf1(definitions, "CausticsResolution", waterRendering->causticsResolution);
 	GLSLDefineConstf1(definitions, "CausticsStrength",   waterRendering->causticsStrength);
+	GLSLDefineConstf1(definitions, "SwellAmplitude",     waterRendering->swellAmplitude);
 	GLSLDefineConstf1(definitions, "shadowDensity",  sunLighting->groundShadowDensity);
 
 	{

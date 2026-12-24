@@ -41,6 +41,7 @@
 // #define WaveFoamIntensity  float
 // #define CausticsResolution float
 // #define CausticsStrength   float
+// #define SwellAmplitude     float
 
 // #define TexGenPlane      vec4
 // #define ShadingPlane     vec4
@@ -96,7 +97,7 @@ void main()
 	//   decrease cycling speed of caustics when zoomed out?
 	vec4 waveVertex;
 	waveVertex.xzw = pos4.xzw;
-	waveVertex.y = 3.0 * (cos(frame * 500.0 + pos4.z) * sin(frame * 500.0 + pos4.x / 1000.0));
+	waveVertex.y = SwellAmplitude * (cos(frame * 500.0 + pos4.z) * sin(frame * 500.0 + pos4.x / 1000.0));
 
 	// COMPUTE LIGHT VECTORS
 	eyeVec = eyePos - waveVertex.xyz;
