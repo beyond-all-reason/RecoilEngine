@@ -3280,6 +3280,7 @@ int LuaSyncedCtrl::SetUnitBuildParams(lua_State* L)
  * @param buildSpeed number
  * @param repairSpeed number?
  * @param reclaimSpeed number?
+ * @param resurrectSpeed number?
  * @param captureSpeed number?
  * @param terraformSpeed number?
  * @return nil
