@@ -110,11 +110,11 @@ void CCameraController::GetState(StateMap& sm) const
 
 float CCameraController::DistanceToGround(float3 from, float3 dir, float fallbackPlaneHeight) {
 	RECOIL_DETAILED_TRACY_ZONE;
-	float newGroundDist = CGround::LineGroundCol(from, from + dir * 150000.0f, false);
+	float newGroundDist = CGround::LineGroundCol(from, from + dir * CCamera::maxGroundDistance, false);
 
 	// if the direction is not pointing towards the map we use provided xz plane as heuristic
 	if (newGroundDist <= 0.0f) {
-		newGroundDist = CGround::LinePlaneCol(from, dir, 150000.0f, fallbackPlaneHeight);
+		newGroundDist = CGround::LinePlaneCol(from, dir, CCamera::maxGroundDistance, fallbackPlaneHeight);
 	}
 
 	return newGroundDist;
