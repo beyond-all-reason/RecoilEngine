@@ -137,6 +137,9 @@ static int WeaponDefIndex(lua_State* L)
 		case FUNCTION_TYPE: {
 			return elem.func(L, p);
 		}
+		case CACHED_FUNCTION_TYPE: {
+			return LuaUtils::PushCachedObjectDefTable(L, elem, p);
+		}
 		case ERROR_TYPE: {
 			LOG_L(L_ERROR, "[%s] ERROR_TYPE for key \"%s\" in WeaponDefs __index", __func__, name);
 			lua_pushnil(L);
@@ -180,6 +183,7 @@ static int WeaponDefNewIndex(lua_State* L)
 
 	switch (elem.type) {
 		case FUNCTION_TYPE:
+		case CACHED_FUNCTION_TYPE:
 		case READONLY_TYPE: {
 			luaL_error(L, "Can not write to %s", name);
 			return 0;
@@ -444,7 +448,7 @@ static bool InitParamMap()
 	ADD_FUNCTION("hitSound",     wd.hitSound,  GuiSoundSetTable);
 	ADD_FUNCTION("fireSound",    wd.fireSound, GuiSoundSetTable);
 
-	ADD_FUNCTION("customParams",         wd.customParams,   CustomParamsTable);
+	ADD_CACHED_FUNCTION("customParams", wd.customParams, CustomParamsTable);
 	ADD_FUNCTION("noEnemyCollide",       wd.collisionFlags, NoEnemyCollide);
 	ADD_FUNCTION("noFriendlyCollide",    wd.collisionFlags, NoFriendlyCollide);
 	ADD_FUNCTION("noFeatureCollide",     wd.collisionFlags, NoFeatureCollide);
