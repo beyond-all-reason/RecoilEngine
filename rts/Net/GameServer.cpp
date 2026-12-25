@@ -1290,7 +1290,10 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const 
 
 				if (noHelperAIs)
 					Message(spring::format(NoHelperAI, players[a].name.c_str(), a));
-				else if (demoReader == nullptr)
+				else
+				#ifndef ALLOW_DEMO_GODMODE
+				if (demoReader == nullptr)
+				#endif
 					Broadcast(packet); //forward data
 			} catch (const netcode::UnpackPacketException& ex) {
 				Message(spring::format("Player %s sent invalid AICommand: %s", players[a].name.c_str(), ex.what()));
@@ -1311,7 +1314,10 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const 
 
 				if (noHelperAIs)
 					Message(spring::format(NoHelperAI, players[a].name.c_str(), a));
-				else if (demoReader == nullptr)
+				else
+				#ifndef ALLOW_DEMO_GODMODE
+				if (demoReader == nullptr)
+				#endif
 					Broadcast(packet); //forward data
 			} catch (const netcode::UnpackPacketException& ex) {
 				Message(spring::format("Player %s sent invalid AICommands: %s", players[a].name.c_str(), ex.what()));
