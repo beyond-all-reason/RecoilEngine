@@ -544,8 +544,14 @@ void CMouseHandler::MouseRelease(int x, int y, int button)
 	buttons[button].pressed = false;
 	pressedBitMask &= ~(1 << button);
 
-	if (IsGameLoading())
+	if (IsGameLoading()) {
+		// the receiver of a press from before loading gets no release;
+		// give up its ownership so the first click after loading is not sent to it
+		if (!buttons[SDL_BUTTON_LEFT].pressed && !buttons[SDL_BUTTON_MIDDLE].pressed && !buttons[SDL_BUTTON_RIGHT].pressed)
+			activeReceiver = nullptr;
+
 		return;
+	}
 
 	if (inMapDrawer != nullptr && inMapDrawer->IsDrawMode()) {
 		inMapDrawer->MouseRelease(x, y, button);
