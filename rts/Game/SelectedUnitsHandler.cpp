@@ -828,8 +828,10 @@ static inline bool IsBetterLeader(const CUnit* newUnit, const CUnit* oldUnit)
 				return false;
 		}
 	}
-	else if (targetFeature != nullptr) {
-		if (targetFeature->udef != nullptr) {
+	else if (targetFeature != nullptr || targetFeatureGhost != nullptr) {
+		const UnitDef* targetFeatureUnitDef = (targetFeature != nullptr)? targetFeature->udef: targetFeatureGhost->udef;
+
+		if (targetFeatureUnitDef != nullptr) {
 			if ( newUnit->canResurrect && !oldUnit->canResurrect)
 				return true;
 			if (!newUnit->canResurrect &&  oldUnit->canResurrect)
