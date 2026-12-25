@@ -76,6 +76,7 @@ CR_REG_METADATA(CCommandAI, (
 	CR_MEMBER(orderTarget),
 	CR_MEMBER(targetDied),
 	CR_MEMBER(repeatOrders),
+	CR_IGNORED(removingFront),
 	CR_MEMBER(lastSelectedCommandPage),
 	CR_MEMBER(inCommand),
 	CR_MEMBER(commandDeathDependences),
@@ -1302,9 +1303,14 @@ void CCommandAI::ExecuteRemove(const Command& c)
 	if (removeFront) {
 		if (queue->front().GetID() == CMD_WAIT)
 			waitCommandsAI.RemoveWaitCommand(owner, queue->front());
+
+		// only the removed order must not repeat, the next ones can finish in here too
+		removingFront = true;
+		repeatOrders = prevRepeat;
 		FinishCommand();
+	} else {
+		repeatOrders = prevRepeat;
 	}
-	repeatOrders = prevRepeat;
 }
 
 
@@ -1665,12 +1671,13 @@ void CCommandAI::FinishCommand()
 
 	const Command cmd = commandQue.front(); // copy is needed here
 
-	const bool dontRepeat = (cmd.IsInternalOrder());
+	const bool dontRepeat = (cmd.IsInternalOrder() || removingFront);
 	const bool pushCommand = (cmd.GetID() != CMD_STOP && cmd.GetID() != CMD_PATROL);
 
 	if (repeatOrders && !dontRepeat && pushCommand)
 		commandQue.push_back(cmd);
 
+	removingFront = false;
 	commandQue.pop_front();
 
 	inCommand = CMD_STOP;

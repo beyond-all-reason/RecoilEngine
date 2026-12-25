@@ -129,6 +129,8 @@ public:
 
 	bool targetDied;
 	bool repeatOrders;
+	// set while the front command is being removed, so that finishing it does not repeat it
+	bool removingFront = false;
 	int lastSelectedCommandPage;
 	int inCommand;
 protected:
