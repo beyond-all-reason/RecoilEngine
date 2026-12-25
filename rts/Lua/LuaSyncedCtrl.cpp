@@ -6802,6 +6802,9 @@ int LuaSyncedCtrl::RevertOriginalHeightMap(lua_State* L)
 	int x1, x2, z1, z2;
 	ParseMapParams(L, __func__, origFactor, x1, z1, x2, z2);
 
+	// before taking the pointers: the first SetOriginalHeight below would do it otherwise
+	readMap->KeepMapFileHeightMap();
+
 	const float* origMap = readMap->GetMapFileHeightMapSynced();
 	const float* currMap = readMap->GetOriginalHeightMapSynced();
 
