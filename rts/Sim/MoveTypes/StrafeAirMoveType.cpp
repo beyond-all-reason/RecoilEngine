@@ -967,6 +967,8 @@ void CStrafeAirMoveType::UpdateLanding()
 			// unblock in another
 			// owner->UnBlock();
 		} else {
+			// might still block the previous spot
+			owner->UnBlock();
 			goalPos.ClampInBounds();
 			UpdateFlying(wantedHeight, 1.0f);
 			return;
@@ -1216,6 +1218,10 @@ void CStrafeAirMoveType::SetState(AAirMoveType::AircraftState newState)
 	owner->UpdatePhysicalStateBit(CSolidObject::PSTATE_BIT_MOVING, (aircraftState != AIRCRAFT_LANDED));
 	owner->useAirLos = (aircraftState != AIRCRAFT_LANDED);
 
+	// only a landing or landed aircraft keeps its footprint on the ground
+	if (aircraftState != AIRCRAFT_LANDING && aircraftState != AIRCRAFT_LANDED)
+		owner->UnBlock();
+
 	switch (aircraftState) {
 		case AIRCRAFT_CRASHING:
 			owner->SetPhysicalStateBit(CSolidObject::PSTATE_BIT_CRASHING);
@@ -1225,7 +1231,6 @@ void CStrafeAirMoveType::SetState(AAirMoveType::AircraftState newState)
 			// should be in the STATE_FLYING case, but these aircraft
 			// take forever to reach it reducing factory cycle-times
 			owner->Activate();
-			owner->UnBlock();
 			owner->SetPhysicalStateBit(CSolidObject::PSTATE_BIT_FLYING);
 			break;
 
@@ -1233,8 +1238,8 @@ void CStrafeAirMoveType::SetState(AAirMoveType::AircraftState newState)
 			// FIXME already inform commandAI in AIRCRAFT_LANDING!
 			owner->commandAI->StopMove();
 			owner->Deactivate();
-			// missing? not really
-			// owner->Block();
+			// move the footprint from the reserved spot to where we really are
+			owner->Block();
 			owner->ClearPhysicalStateBit(CSolidObject::PSTATE_BIT_FLYING);
 			break;
 
