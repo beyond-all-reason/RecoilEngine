@@ -19,6 +19,8 @@ private:
 
 private:
 	float3 color;
+	// range as last requested, before rounding to the projectile speed
+	float wantedRange = 0.0f;
 };
 
 #endif /* LASERCANNON_H */
