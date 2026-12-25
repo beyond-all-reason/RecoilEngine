@@ -923,7 +923,10 @@ void UDPConnection::SendIfNecessary(bool flushed)
 	}
 
 
-	const bool flushSend = (flushed || !newChunks.empty());
+	// new chunks that the unacked-data cap holds back are no reason to send:
+	// with nothing to resend either, the packet would be empty
+	const bool newSend = (!newChunks.empty() && (!BacklogWindowFull() || !resendRequested.empty()));
+	const bool flushSend = (flushed || newSend);
 	const bool otherSend = (UseMinLossFactor() && !resendRequested.empty());
 	const bool unackSend = (nak > 0) || (difTime > (unackTime * 0.5f));
 
