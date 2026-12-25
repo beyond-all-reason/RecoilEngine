@@ -81,7 +81,16 @@ void CTriNodePool::Resize(size_t poolSize)
 	assert(poolSize > 0);
 	LOG_L(L_INFO, "[TriNodePool::%s] to " _STPF_,__func__, poolSize);
 
-	tris.resize(poolSize);
+	if (poolSize == numTris)
+		return;
+
+	// every node is dead here (the callers Reset() first and relink the patches
+	// afterwards), so release the old block before asking for the new one; if
+	// the allocation throws the pool is left empty, which reads as OutOfNodes()
+	tris.reset();
+	numTris = 0;
+	tris.reset(static_cast<TriTreeNode*>(::operator new(poolSize * sizeof(TriTreeNode))));
+	numTris = poolSize;
 }
 
 bool CTriNodePool::Allocate(TriTreeNode*& left, TriTreeNode*& right)
@@ -89,15 +98,15 @@ bool CTriNodePool::Allocate(TriTreeNode*& left, TriTreeNode*& right)
 	RECOIL_DETAILED_TRACY_ZONE;
 	// pool exhausted, make sure both child nodes are dummies
 	if (OutOfNodes()) {
-		LOG_L(L_WARNING, "[TriNodePool::%s] #nodes=" _STPF_ " #pool=" _STPF_ , __func__, nextTriNodeIdx, tris.size());
+		LOG_L(L_WARNING, "[TriNodePool::%s] #nodes=" _STPF_ " #pool=" _STPF_ , __func__, nextTriNodeIdx, numTris);
 
 		left  = &TriTreeNode::dummyNode;
 		right = &TriTreeNode::dummyNode;
 		return false;
 	}
 
-	left  = &tris[nextTriNodeIdx++];
-	right = &tris[nextTriNodeIdx++];
+	left  = &tris.get()[nextTriNodeIdx++];
+	right = &tris.get()[nextTriNodeIdx++];
 
 	left->Reset();
 	right->Reset();

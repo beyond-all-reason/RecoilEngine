@@ -13,6 +13,7 @@
 
 
 #include <array>
+#include <memory>
 #include <vector>
 
 
@@ -72,20 +73,26 @@ public:
 	void Reset() { nextTriNodeIdx = 0; }
 	bool Allocate(TriTreeNode*& left, TriTreeNode*& right);
 
-	bool ValidNode(const TriTreeNode* n) const { return (n >= &tris.front() && n <= &tris.back()); }
-	bool OutOfNodes() const { return (nextTriNodeIdx >= tris.size()); }
+	bool ValidNode(const TriTreeNode* n) const { return (n >= tris.get() && n < (tris.get() + numTris)); }
+	bool OutOfNodes() const { return (nextTriNodeIdx >= numTris); }
 
-	size_t GetPoolSize() const { return tris.size(); }
+	size_t GetPoolSize() const { return numTris; }
 	size_t GetNextTriNodeIdx() const { return nextTriNodeIdx; }
 private:
-	std::vector<TriTreeNode> tris;
+	// raw storage, not initialised on purpose: Allocate() resets every node
+	// it hands out, so memory the tessellation never reaches stays untouched
+	struct RawDelete { void operator()(TriTreeNode* p) const { ::operator delete(p); } };
+
+	std::unique_ptr<TriTreeNode, RawDelete> tris;
+	size_t numTris = 0;
 
 	// index of next free TriTreeNode
 	size_t nextTriNodeIdx = 0;
 
 	// how many TriTreeNodes should be reserved per pool
 	// (2M is a reasonable baseline for most large maps)
-	// if a 32bit TriTreeNode struct is 28 bytes, the total ram usage of LOAM is 2M*28*2 = 104 MB
+	// a TriTreeNode is 6 pointers (48 bytes), so the two pools reserve 2M*48*2 = 192 MB of
+	// address space; only the nodes that were handed out at some point use physical memory
 	static constexpr size_t NEW_POOL_SIZE = 1 << 21;
 
 	static inline size_t CUR_POOL_SIZE = 0;                 // split over all threads
