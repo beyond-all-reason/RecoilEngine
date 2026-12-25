@@ -31,13 +31,6 @@ CInMapDrawModel::CInMapDrawModel()
 	, numLines(0)
 {
 	drawQuads.resize(drawQuadsX * drawQuadsY);
-
-	for (int y = 0; y < drawQuadsY; y++) {
-		for (int x = 0; x < drawQuadsX; x++) {
-			drawQuads[y * drawQuadsX + x].points.reserve(16);
-			drawQuads[y * drawQuadsX + x].lines.reserve(16);
-		}
-	}
 }
 
 
