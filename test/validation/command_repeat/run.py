@@ -57,7 +57,7 @@ assert "RunCallInTraceback" not in (output / "console.log").read_text(errors="re
 with (output / "command-repeat.csv").open() as source:
     rows = {row[0]: list(map(int, row[1:])) for row in csv.reader(source)}
 assert rows.pop("finished") == [300]
-assert len(rows) == 14, rows
+assert len(rows) == 16, rows
 for name, (done, queued, target) in sorted(rows.items()):
     if name.startswith("self_") or name == "crashing":
         assert (done > 1 and queued == 1) if args.expect_baseline else (done == 1 and queued == 0), (name, done, queued)
@@ -67,6 +67,9 @@ for name, (done, queued, target) in sorted(rows.items()):
         assert done == 0 and queued == 1, (name, done, queued)
     elif name == "successor":
         assert done == 1 and queued == (2 if args.expect_baseline else 1), (name, done, queued)
+    elif name in ("remove_on", "remove_off"):
+        expected = 3 if name == "remove_on" and not args.expect_baseline else 1
+        assert done == 2 and queued == expected, (name, done, queued)
     elif name == "repeat_off":
         assert done == 1 and queued == 0, (name, done, queued)
     print(f"PASS {name}: completions={done}, queued={queued}")

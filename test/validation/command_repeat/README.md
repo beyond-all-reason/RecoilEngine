@@ -34,6 +34,9 @@ Assertions cover:
 - Empty-area repair remains repeatable, while persistent Alt-area repair remains
   queued without completion callbacks.
 - A self-attack before a valid attack is removed without removing the successor.
+- Remove the first wait by tag from a queue of wait, two empty area repairs
+  and another wait. Both repairs finish immediately. With Repeat on they follow
+  the remaining wait in order. With Repeat off only the second wait remains.
 - Repeat off still finishes a self-attack exactly once.
 
 Subjects cannot fire during the observation, but their command AIs and movement

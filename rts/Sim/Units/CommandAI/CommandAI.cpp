@@ -1299,12 +1299,13 @@ void CCommandAI::ExecuteRemove(const Command& c)
 		} while (ci != queue->end());
 	}
 
+	repeatOrders = prevRepeat;
 	if (removeFront) {
 		if (queue->front().GetID() == CMD_WAIT)
 			waitCommandsAI.RemoveWaitCommand(owner, queue->front());
-		FinishCommand();
+		// Suppress repeat only for the removed order. Subsequent orders follow the unit's repeat setting.
+		FinishCommand(true);
 	}
-	repeatOrders = prevRepeat;
 }
 
 

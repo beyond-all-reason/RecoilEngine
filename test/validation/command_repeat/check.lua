@@ -40,6 +40,9 @@ if gadgetHandler:IsSyncedCode() then
 			subject("transported", "armstump", 2000, 4400)
 			transport = spawn("armatlas", 4000, 4400, 1)
 			transportTarget = spawn("armstump", 4000, 4600, 1)
+			subject("remove_on", "armcom", 2800, 5000)
+			local off = subject("remove_off", "armcom", 3200, 5000)
+			Spring.GiveOrderToUnit(off, CMD.REPEAT, { 0 }, 0)
 			subject("area_repeat", "armcom", 2000, 5000)
 			subject("area_persistent", "armcom", 2400, 5000)
 			subject("successor", "armstump", 2000, 5500)
@@ -64,7 +67,21 @@ if gadgetHandler:IsSyncedCode() then
 		end
 		if frame == 60 then
 			for label, id in pairs(subjects) do
-				if label:sub(1, 5) == "self_" or label == "repeat_off" then
+				if label == "remove_on" or label == "remove_off" then
+					-- Both empty repairs finish inside CMD.REMOVE. The second wait stops the chain.
+					Spring.GiveOrderToUnit(id, CMD.WAIT, {}, 0)
+					Spring.GiveOrderToUnit(id, CMD.REPAIR, { 1600, 0, 5000, 50 }, { "shift" })
+					Spring.GiveOrderToUnit(id, CMD.REPAIR, { 2000, 0, 5000, 50 }, { "shift" })
+					Spring.GiveOrderToUnit(id, CMD.WAIT, {}, { "shift" })
+					local before = Spring.GetUnitCommands(id, -1)
+					assert(#before == 4)
+					Spring.GiveOrderToUnit(id, CMD.REMOVE, { before[1].tag }, 0)
+					local after = Spring.GetUnitCommands(id, -1)
+					assert(counts[id] == 2 and after[1].tag == before[4].tag)
+					if #after == 3 then
+						assert(after[2].params[1] == 1600 and after[3].params[1] == 2000)
+					end
+				elseif label:sub(1, 5) == "self_" or label == "repeat_off" then
 					Spring.GiveOrderToUnit(id, CMD.ATTACK, { id }, 0)
 				elseif label:sub(1, 5) == "lost_" then
 					Spring.GiveOrderToUnit(id, CMD.ATTACK, { targets[label] }, 0)
