@@ -30,8 +30,8 @@ protected:
 	GLint currProgID = 0;
 	bool userDefinedBlending = false;
 
-	// should be enough to hold all data for a given frame
-	static constexpr size_t NUM_BUFFER_ELEMS = (1 << 14);
+	// initial number of glyphs per buffer; the buffers grow when a font draws more in one frame
+	static constexpr size_t NUM_BUFFER_ELEMS = (1 << 8);
 	static constexpr size_t NUM_TRI_BUFFER_VERTS = (4 * NUM_BUFFER_ELEMS);
 	static constexpr size_t NUM_TRI_BUFFER_ELEMS = (6 * NUM_BUFFER_ELEMS);
 };
