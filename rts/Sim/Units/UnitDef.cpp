@@ -576,6 +576,7 @@ UnitDef::UnitDef(const LuaTable& udTable, const std::string& unitName, int id)
 	noChaseCategory = CCategoryHandler::Instance()->GetCategories(udTable.GetString("noChaseCategory", ""));
 
 	iconName = udTable.GetString("iconType", "default");
+	currentIconName = iconName;
 
 	shieldWeaponDef    = nullptr;
 	stockpileWeaponDef = nullptr;
