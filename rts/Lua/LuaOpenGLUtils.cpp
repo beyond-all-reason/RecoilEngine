@@ -500,6 +500,65 @@ bool LuaOpenGLUtils::ParseTextureImage(lua_State* L, LuaMatTexture& texUnit, con
 }
 
 
+uint64_t LuaMatTexture::GetContentID() const
+{
+	if (TextureContentID::allUnknown)
+		return TextureContentID::UNKNOWN;
+
+	switch (type) {
+		case LUATEX_NONE: {
+			return TextureContentID::NO_TEXTURE;
+		} break;
+		case LUATEX_NAMED: {
+			return CNamedTextures::GetInfo(*reinterpret_cast<const size_t*>(&data))->contentID;
+		} break;
+		case LUATEX_LUATEXTURE: {
+			assert(state != nullptr);
+
+			const LuaTextures& luaTextures = CLuaHandle::GetActiveTextures(reinterpret_cast<lua_State*>(state));
+			const LuaTextures::Texture* luaTexture = luaTextures.GetInfo(*reinterpret_cast<const size_t*>(&data));
+
+			return (luaTexture != nullptr) ? luaTexture->contentID : TextureContentID::UNKNOWN;
+		} break;
+		case LUATEX_UNITBUILDPIC: {
+			if (unitDefHandler == nullptr)
+				break;
+
+			const UnitDef* unitDef = reinterpret_cast<const UnitDef*>(data);
+			CUnitDrawer::GetUnitDefImage(unitDef); // loads it if necessary
+			return unitDef->buildPic->contentID;
+		} break;
+		default: {
+		} break;
+	}
+
+	return TextureContentID::UNKNOWN;
+}
+
+void LuaMatTexture::ContentUntracked() const
+{
+	switch (type) {
+		case LUATEX_NAMED: {
+			CNamedTextures::ContentUntracked(*reinterpret_cast<const size_t*>(&data));
+		} break;
+		case LUATEX_LUATEXTURE: {
+			assert(state != nullptr);
+
+			const LuaTextures& luaTextures = CLuaHandle::GetActiveTextures(reinterpret_cast<lua_State*>(state));
+			const LuaTextures::Texture* luaTexture = luaTextures.GetInfo(*reinterpret_cast<const size_t*>(&data));
+
+			if (luaTexture != nullptr)
+				luaTexture->ContentUntracked();
+		} break;
+		case LUATEX_NONE: {
+		} break;
+		default: {
+			// the others can be a Lua texture or a file under another name
+			TextureContentID::allUnknown = true;
+		} break;
+	}
+}
+
 GLuint LuaMatTexture::GetTextureID() const
 {
 	GLuint texID = 0;

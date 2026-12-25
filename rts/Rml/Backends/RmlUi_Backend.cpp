@@ -427,6 +427,13 @@ void RmlGui::PresentFrame()
 	RMLUI_FrameMark;
 }
 
+void RmlGui::RenderTexture(Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation, unsigned int texture, uint64_t contentID)
+{
+#ifndef HEADLESS
+	state->render_interface.RenderGeometry(geometry, translation, texture, contentID);
+#endif
+}
+
 /*
   Return true if the event was handled by rmlui
 */

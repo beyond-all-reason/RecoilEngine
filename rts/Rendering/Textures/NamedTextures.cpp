@@ -55,6 +55,7 @@ namespace CNamedTextures {
 
 			if (shutdown || !texInfoVec[texIdx].persist) {
 				glDeleteTextures(1, &texID);
+				texInfoVec[texIdx].contentID = TextureContentID::UNKNOWN;
 				// always recycle non-persistent textures
 				freeIndices.push_back(texIdx);
 			} else {
@@ -77,6 +78,9 @@ namespace CNamedTextures {
 				continue;
 
 			Load(texName, texID, false);
+
+			if (texInfoVec[texIdx].contentID != TextureContentID::UNKNOWN)
+				texInfoVec[texIdx].contentID = TextureContentID::New();
 		}
 	}
 
@@ -141,6 +145,7 @@ namespace CNamedTextures {
 			const GLuint texID = texInfoVec[texIdx].id;
 
 			glDeleteTextures(1, &texID);
+			texInfoVec[texIdx].contentID = TextureContentID::UNKNOWN;
 
 			freeIndices.push_back(texIdx);
 			texInfoMap.erase(it);
@@ -231,6 +236,7 @@ namespace CNamedTextures {
 
 		if (!bitmap.Load(filename, 1.0f, 4u, 0u)) {
 			LOG_L(L_WARNING, "Couldn't find texture \"%s\"!", filename.c_str());
+			texInfo.contentID = TextureContentID::NO_TEXTURE;
 			GenInsertTex(texName, texInfo, false, false, true, false);
 			return false;
 		}
@@ -279,6 +285,7 @@ namespace CNamedTextures {
 		texInfo.id    = texID;
 		texInfo.xsize = bitmap.xsize;
 		texInfo.ysize = bitmap.ysize;	
+		texInfo.contentID = TextureContentID::New();
 
 		#ifndef HEADLESS
 			switch (bitmap.textype) {
@@ -348,7 +355,10 @@ namespace CNamedTextures {
 			if (mit == texInfoMap.end())
 				continue;
 
-			Load(texString, texInfoVec[mit->second].id);
+			// adds a new entry
+			const size_t texIdx = mit->second;
+			Load(texString, texInfoVec[texIdx].id);
+			ContentUntracked(texIdx);
 		}
 
 		glPopAttrib();
@@ -378,6 +388,9 @@ namespace CNamedTextures {
 	}
 
 	const TexInfo* GetInfo(size_t texIdx) { return &texInfoVec[texIdx]; }
+
+	void ContentUntracked(size_t texIdx) { texInfoVec[texIdx].contentID = TextureContentID::UNKNOWN; }
+
 	const TexInfo* GetInfo(const std::string& texName, bool forceLoad, bool persist, bool secondaryGLContext)
 	{
 	RECOIL_DETAILED_TRACY_ZONE;

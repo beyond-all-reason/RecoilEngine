@@ -5,6 +5,8 @@
 
 #include <string>
 
+#include "TextureContentID.h"
+
 namespace CNamedTextures {
 	void Init();
 	void Kill(bool shutdown = false);
@@ -32,12 +34,16 @@ namespace CNamedTextures {
 		unsigned int texType;
 		bool alpha;
 		bool persist;
+		uint64_t contentID = TextureContentID::UNKNOWN;
 	};
 
 	size_t GetInfoIndex(const std::string& texName);
 
 	const TexInfo* GetInfo(const std::string& texName, bool forceLoad = false, bool persist = false, bool secondaryGLContext = false);
 	const TexInfo* GetInfo(size_t texIdx);
+
+	// something else can write into the texture from now on
+	void ContentUntracked(size_t texIdx);
 }
 
 #endif /* NAMED_TEXTURES_H */
