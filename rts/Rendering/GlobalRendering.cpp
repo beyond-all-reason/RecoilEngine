@@ -1520,12 +1520,17 @@ void CGlobalRendering::UpdateWindow()
 	if (gmeChgFrame == drawFrame)
 		game->ResizeEvent();
 
-	if (winChgFrame != drawFrame)
+	// single-threaded loading draws many frames between two calls
+	if (drawFrame >= winChgFrame)
+		ApplyWindowChange();
+}
+
+void CGlobalRendering::ApplyWindowChange()
+{
+	if (winChgFrame == 0 || sdlWindow == nullptr)
 		return;
 
-	if (sdlWindow == nullptr)
-		return;
-
+	winChgFrame = 0;
 	SetWindowAttributes(sdlWindow);
 	MakeCurrentContext(false);
 }
