@@ -454,10 +454,10 @@ void QTPFSPathDrawer::UpdateExtraTexture(int extraTex, int starty, int endy, int
 
 void QTPFSPathDrawer::DrawInMiniMap()
 {
-	auto mdt = pm->GetMapDamageTrack();
-
 	if (!IsEnabled() || (!gs->cheatEnabled && !gu->spectatingFullView))
 		return;
+
+	const auto& mdt = pm->GetMapDamageTrack();
 
 	glMatrixMode(GL_PROJECTION);
 		glPushMatrix();
