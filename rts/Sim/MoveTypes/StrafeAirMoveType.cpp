@@ -1366,14 +1366,12 @@ void CStrafeAirMoveType::StopMoving(bool callScript, bool hardStop, bool)
 void CStrafeAirMoveType::Takeoff()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (aircraftState != AAirMoveType::AIRCRAFT_FLYING) {
-		if (aircraftState == AAirMoveType::AIRCRAFT_LANDED) {
-			SetState(AAirMoveType::AIRCRAFT_TAKEOFF);
-		}
-		if (aircraftState == AAirMoveType::AIRCRAFT_LANDING) {
-			SetState(AAirMoveType::AIRCRAFT_FLYING);
-		}
-	}
+	if (aircraftState != AIRCRAFT_LANDED && aircraftState != AIRCRAFT_LANDING)
+		return;
+
+	// landing set this to 0
+	SetWantedMaxSpeed(maxSpeed);
+	SetState(AIRCRAFT_TAKEOFF);
 }
 
 
