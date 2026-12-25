@@ -111,7 +111,7 @@ namespace Rml::SolLua
 			const auto& attributes = self.GetAttributes();
 			for (auto& [key, value] : attributes)
 			{
-				auto object = makeObjectFromVariant(&value, s);
+				auto object = makeObjectFromVariant(&value, getMainThread(s));
 				result.insert(std::make_pair(key, object));
 			}
 

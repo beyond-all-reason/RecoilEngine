@@ -82,9 +82,10 @@ namespace datamodel
 /// Bind a sol::table into the data model.
 /// </summary>
 /// <param name="data">The data model container.</param>
-/// <param name="table">The table to bind.</param>
-void bindTable(SolLuaDataModel* data, sol::table& table)
+/// <param name="table">The table to bind, on the thread of the caller.</param>
+void bindTable(SolLuaDataModel* data, const sol::table& table)
 {
+	lua_State* mainThread = data->Table.lua_state();
 	for (auto& [key, value] : table) {
 		std::string skey;
 		if (key.is<int>()) {
@@ -95,7 +96,7 @@ void bindTable(SolLuaDataModel* data, sol::table& table)
 
 		if (value.get_type() == sol::type::function) {
 			data->Constructor.BindEventCallback(skey,
-				[skey, cb = sol::protected_function{value}, state = sol::state_view{table.lua_state()}]
+				[skey, cb = sol::protected_function(mainThread, value), state = sol::state_view{mainThread}]
 				(Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList& varlist)
 			{
 				if (cb.valid()) {
@@ -111,7 +112,7 @@ void bindTable(SolLuaDataModel* data, sol::table& table)
 			});
 			data->BindingMap[skey] = SolLuaDataModel::BindingType::Function;
 		} else {
-			auto it = data->ObjectMap.insert_or_assign(skey, DataVariableReference(table, skey, ""));
+			auto it = data->ObjectMap.insert_or_assign(skey, DataVariableReference(data->Table, skey, ""));
 			data->Constructor.BindCustomDataVariable(skey, Rml::DataVariable(data->ObjectDef.get(), &(it.first->second)));
 			data->BindingMap[skey] = SolLuaDataModel::BindingType::Variable;
 		}
@@ -126,18 +127,18 @@ struct lua_iterator_state
 	sol::table valuetable;
 
 	lua_iterator_state(sol::table keytable, sol::table valuetable, sol::this_state s, bool ipairs = false)
-		: valuetable(valuetable)
+		: valuetable(getMainThread(s), valuetable)
 	{
+		lua_State* mainThread = getMainThread(s);
 		if (ipairs) {
-			sol::state_view l{s};
 			int index = 0;
 			int count = keytable.size();
 			while (keytable.get<sol::object>(++index).get_type() != sol::type::lua_nil && index <= count) {
-				this->keys.emplace_back(sol::object(l, sol::in_place, index));
+				this->keys.emplace_back(sol::object(mainThread, sol::in_place, index));
 			}
 		} else {
-			keytable.for_each([this](sol::object key, sol::object value) {
-				this->keys.emplace_back(key);
+			keytable.for_each([this, mainThread](sol::object key, sol::object value) {
+				this->keys.emplace_back(sol::object(mainThread, key));
 			});
 		}
 		it = keys.begin();
@@ -153,7 +154,7 @@ auto nextPair(sol::user<lua_iterator_state&> user_it_state, sol::this_state l)
 		return std::make_tuple(sol::object(sol::lua_nil), sol::object(sol::lua_nil));
 	}
 	auto& key = *it;
-	auto r = std::make_tuple(key, it_state.valuetable.get<sol::object>(key));
+	auto r = std::make_tuple(key, sol::table(l, it_state.valuetable).get<sol::object>(key));
 	std::advance(it, 1);
 	return r;
 }
@@ -190,7 +191,7 @@ std::function<void(sol::object, const sol::object&, sol::object, sol::this_state
 createNewIndexFunction(std::shared_ptr<Rml::SolLua::SolLuaDataModel> data, const std::vector<std::variant<int, std::string>>& keychain, int depth)
 {
 	return ([data, keychain, depth] (sol::table t, const sol::object& solkey, sol::object value, sol::this_state s) {
-		auto prop = getFromTable(data->Table, keychain, depth-1);
+		auto prop = getFromTable(sol::table(s, data->Table), keychain, depth-1);
 		if (!prop.is<sol::table>()) {
 			return;
 		}
@@ -270,12 +271,13 @@ sol::table openDataModel(Rml::Context& self, const Rml::String& name, sol::objec
 			return sol::lua_nil;
 	}
 
-	auto data = std::make_shared<SolLuaDataModel>(bindings);
+	lua_State* mainThread = getMainThread(s);
+	auto data = std::make_shared<SolLuaDataModel>(mainThread);
 	data->Constructor = constructor;
 	data->Handle = constructor.GetModelHandle();
 	data->ObjectDef = std::make_unique<SolLuaObjectDef>(data.get());
-	data->Table = model.as<sol::table>();
-	datamodel::bindTable(data.get(), data->Table);
+	data->Table = sol::table(mainThread, model);
+	datamodel::bindTable(data.get(), model.as<sol::table>());
 
 	auto new_index_func =
 		([data](sol::object t, const std::string& key, sol::object value, sol::this_state s) {
@@ -285,7 +287,8 @@ sol::table openDataModel(Rml::Context& self, const Rml::String& name, sol::objec
 			if (iter->second == SolLuaDataModel::BindingType::Function)
 				luaL_error(s, "Changing the value of a key ('%s') bound to a Function in a DataModel is not allowed.", key.c_str());
 
-			auto old = data->Table.raw_get<sol::object>(key);
+			sol::table table(s, data->Table);
+			auto old = table.raw_get<sol::object>(key);
 			if (old == value && !value.is<sol::table>()) {
 				return;
 			}
@@ -293,12 +296,12 @@ sol::table openDataModel(Rml::Context& self, const Rml::String& name, sol::objec
 				auto value_raw = value.as<sol::table>().raw_get<sol::object>("__raw");
 				if (value_raw != sol::lua_nil && value_raw.is<sol::function>()) {
 					// new value is a datamodel proxy, so get the underlying table to assign
-					data->Table.raw_set(key, value_raw.as<sol::function>().call<sol::object>(value));
+					table.raw_set(key, value_raw.as<sol::function>().call<sol::object>(value));
 				} else {
-					data->Table.raw_set(key, value);
+					table.raw_set(key, value);
 				}
 			} else {
-				data->Table.raw_set(key, value);
+				table.raw_set(key, value);
 			}
 			data->Handle.DirtyVariable(key);
 		});
