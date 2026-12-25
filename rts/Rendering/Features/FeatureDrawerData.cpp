@@ -1,6 +1,8 @@
 #include "FeatureDrawerData.h"
 
 #include <algorithm>
+#include <array>
+#include <iterator>
 
 
 #include "System/Config/ConfigHandler.h"
@@ -54,6 +56,28 @@ void CFeatureDrawerData::RenderFeatureCreated(const CFeature* feature)
 void CFeatureDrawerData::RenderFeatureDestroyed(const CFeature* feature)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	// featureGhosts: a dead ghost takes this feature's place and ID for the local allyteam (the
+	// store marks it dead before this event). Its draw object is made here if need be, and gets
+	// the uniforms Lua set for the feature, which has no event to set them again.
+	if (feature->def->drawType == DRAWTYPE_MODEL && !gu->spectatingFullView) {
+		const FeatureGhostRecord* r = featureHandler.GetGhosts().GetRecord(feature->id, gu->myAllyTeam);
+
+		if (r != nullptr && r->IsDeadGhost()) {
+			const CFeatureGhostObject* g = GetGhost(feature->id);
+
+			// not an older ghost object of a reused ID, which the next update drops
+			if (g != nullptr && g->def == r->snap.def && g->pos == r->snap.pos && g->transformAlloc.Valid()) {
+				std::array<float, ModelUniformData::MAX_MODEL_UD_UNIFORMS> userDefined;
+
+				const ModelUniformData& src = modelUniformsStorage.GetObjUniformsArray(static_cast<const CWorldObject*>(feature));
+				std::copy(std::begin(src.userDefined), std::end(src.userDefined), userDefined.begin());
+
+				ModelUniformData& dst = modelUniformsStorage.GetObjUniformsArray(static_cast<const CWorldObject*>(g));
+				std::copy(userDefined.begin(), userDefined.end(), std::begin(dst.userDefined));
+			}
+		}
+	}
+
 	DelObject(feature, feature->def->drawType == DRAWTYPE_MODEL);
 	LuaObjectDrawer::SetObjectLOD(const_cast<CFeature*>(feature), LUAOBJ_FEATURE, 0);
 }
