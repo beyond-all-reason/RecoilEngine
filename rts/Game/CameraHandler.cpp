@@ -348,6 +348,12 @@ void CameraTransitionExpDecay(const CCameraController* currCam, CCameraHandler::
 {
 	nsecs = std::max(nsecs, 0.0f) * camTransState.timeFactor;
 
+	if (nsecs == 0.0f) {
+		camera->SetPos(currCam->GetPos());
+		camera->SetRot(currCam->GetRot());
+		camera->SetVFOV(currCam->GetFOV());
+	}
+
 	// calculate when transition should end based on duration in seconds
 	if (camera->useInterpolate == 0) { // old
 		camTransState.timeStart = globalRendering->lastFrameStart.toMilliSecsf();
@@ -596,13 +602,16 @@ void CCameraHandler::SetCameraMode(unsigned int newMode)
 		return;
 	}
 
-	CCameraController* oldCamCtrl = camControllers[                 oldMode];
-	CCameraController* newCamCtrl = camControllers[currCamCtrlNum = newMode];
+	CCameraController* oldCamCtrl = camControllers[oldMode];
+	CCameraController* newCamCtrl = camControllers[newMode];
 
 	// clamp rotations so that the camera doesnt spin excessively to get to the new rotation
 	camera->SetRot(ClampRadPrincipal(camera->GetRot()));
 	oldCamCtrl->SetRot(ClampRadPrincipal(oldCamCtrl->GetRot()));
 	oldCamCtrl->Update();
+
+	// only now, the dolly camera's Update starts a transition to the current controller
+	currCamCtrlNum = newMode;
 
 	newCamCtrl->SwitchTo(oldCamCtrl);
 	newCamCtrl->Update();
