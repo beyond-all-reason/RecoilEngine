@@ -66,8 +66,15 @@ CRowAtlasAlloc::Row* CRowAtlasAlloc::AddRow(int glyphWidth, int glyphHeight)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	const int wantedRowHeight = glyphHeight;
+	// at the width limit only the texture has to fit: the padding
+	// behind the last texture of a row may lie beyond the atlas edge
+	const int neededWidth = glyphWidth - GetPadding();
 
 	while (atlasSize.x < glyphWidth || atlasSize.y < (nextRowPos + wantedRowHeight)) {
+		const bool fitsAtWidthLimit = (atlasSize.x >= maxsize.x && static_cast<int>(atlasSize.x) >= neededWidth);
+
+		if (fitsAtWidthLimit && atlasSize.y >= (nextRowPos + wantedRowHeight))
+			break;
 		if (!IncreaseSize())
 			return nullptr;
 	}
@@ -156,7 +163,7 @@ CRowAtlasAlloc::Row* CRowAtlasAlloc::FindRow(int glyphWidth, int glyphHeight)
 	// first try to find a row with similar height
 	for(auto& row: imageRows) {
 		// Check if there is enough space in this row
-		if (glyphWidth > (atlasSize.x - row.width))
+		if (glyphWidth > (static_cast<int>(atlasSize.x) - row.width))
 			continue;
 		if (glyphHeight > row.height)
 			continue;
