@@ -2687,7 +2687,7 @@ EXPORT(bool) skirmishAiCallback_UnitDef_isAbleToSelfD(int skirmishAIId, int unit
 }
 
 EXPORT(int) skirmishAiCallback_UnitDef_getSelfDCountdown(int skirmishAIId, int unitDefId) {
-	return getUnitDefById(skirmishAIId, unitDefId)->selfDCountdown;
+	return static_cast<int>(getUnitDefById(skirmishAIId, unitDefId)->selfDCountdown);
 }
 
 EXPORT(bool) skirmishAiCallback_UnitDef_isAbleToSubmerge(int skirmishAIId, int unitDefId) {
@@ -3743,6 +3743,13 @@ EXPORT(bool) skirmishAiCallback_Unit_isParalyzed(int skirmishAIId, int unitId) {
 	return GetCallBack(skirmishAIId)->IsUnitParalyzed(unitId);
 }
 
+EXPORT(bool) skirmishAiCallback_Unit_isReclaimable(int skirmishAIId, int unitId) {
+	if (skirmishAiCallback_Cheats_isEnabled(skirmishAIId))
+		return GetCheatCallBack(skirmishAIId)->IsUnitReclaimable(unitId);
+
+	return GetCallBack(skirmishAIId)->IsUnitReclaimable(unitId);
+}
+
 EXPORT(bool) skirmishAiCallback_Unit_isNeutral(int skirmishAIId, int unitId) {
 	if (skirmishAiCallback_Cheats_isEnabled(skirmishAIId))
 		return GetCheatCallBack(skirmishAIId)->IsUnitNeutral(unitId);
@@ -4151,6 +4158,13 @@ EXPORT(float) skirmishAiCallback_Feature_getReclaimLeft(int skirmishAIId, int fe
 	}
 
 	return GetCallBack(skirmishAIId)->GetFeatureReclaimLeft(featureId);
+}
+
+EXPORT(bool) skirmishAiCallback_Feature_isReclaimable(int skirmishAIId, int featureId) {
+	if (skirmishAiCallback_Cheats_isEnabled(skirmishAIId))
+		return GetCheatCallBack(skirmishAIId)->IsFeatureReclaimable(featureId);
+
+	return GetCallBack(skirmishAIId)->IsFeatureReclaimable(featureId);
 }
 
 EXPORT(void) skirmishAiCallback_Feature_getPosition(int skirmishAIId, int featureId, float* return_posF3_out) {
@@ -5524,6 +5538,8 @@ static void skirmishAiCallback_init(SSkirmishAICallback* callback) {
 	callback->Unit_Weapon_isShieldEnabled = &skirmishAiCallback_Unit_Weapon_isShieldEnabled;
 	callback->Unit_Weapon_getShieldPower = &skirmishAiCallback_Unit_Weapon_getShieldPower;
 	callback->Debug_GraphDrawer_isEnabled = &skirmishAiCallback_Debug_GraphDrawer_isEnabled;
+	callback->Unit_isReclaimable = &skirmishAiCallback_Unit_isReclaimable;
+	callback->Feature_isReclaimable = &skirmishAiCallback_Feature_isReclaimable;
 }
 
 SSkirmishAICallback* skirmishAiCallback_GetInstance(CSkirmishAIWrapper* ai)

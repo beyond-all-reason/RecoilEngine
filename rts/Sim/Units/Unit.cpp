@@ -8,7 +8,6 @@
 #include "UnitLoader.h"
 #include "UnitMemPool.h"
 #include "UnitToolTipMap.hpp"
-#include "UnitTypes/Building.h"
 #include "UnitTypes/ExtractorBuilding.h"
 #include "Scripts/NullUnitScript.h"
 #include "Scripts/UnitScriptFactory.h"
@@ -108,6 +107,11 @@ CUnit::~CUnit()
 	// clean up if we are still under MoveCtrl here
 	DisableScriptMoveType();
 
+	// structures drop their blocking claim before the wreck is placed, mobiles after it;
+	// gadgets watching AllowFeatureCreation can tell the difference
+	if (unitDef != nullptr && unitDef->IsBuildingUnit())
+		UnBlock();
+
 	// NOTE:
 	//   could also do this in Update() or even in CUnitKilledCB(), but not
 	//   in KillUnit() since we have to wait for deathScriptFinished there
@@ -204,6 +208,8 @@ void CUnit::PreInit(const UnitLoadParams& params)
 	featureDefID = -1;
 
 	unitDef = params.unitDef;
+	immobile = unitDef->IsImmobileUnit();
+	blockHeightChanges = unitDef->IsBuildingUnit() && unitDef->levelGround;
 
 	{
 		const FeatureDef* wreckFeatureDef = featureDefHandler->GetFeatureDef(unitDef->wreckName);
@@ -279,6 +285,14 @@ void CUnit::PreInit(const UnitLoadParams& params)
 	armorType = unitDef->armorType;
 	category = unitDef->category;
 	leaveTracks = unitDef->decalDef.leaveTrackDecals;
+	isReclaimable = unitDef->reclaimable;
+
+	canAssist = unitDef->canAssist;
+	canRepair = unitDef->canRepair;
+	canReclaim = unitDef->canReclaim;
+	canResurrect = unitDef->canResurrect;
+	canCapture = unitDef->canCapture;
+	canRestore = unitDef->canRestore;
 
 	unitToolTipMap.Set(id, unitDef->humanName + " - " + unitDef->tooltip);
 
@@ -334,7 +348,8 @@ void CUnit::PostInit(const CUnit* builder)
 	// does nothing for LUS, calls Create+SetMaxReloadTime for COB
 	script->Create();
 
-	immobile = unitDef->IsImmobileUnit();
+	if (unitDef->IsBuildingUnit() && unitDef->cantBeTransported)
+		mass = CSolidObject::DEFAULT_MASS;
 
 	UpdateCollidableStateBit(CSolidObject::CSTATE_BIT_SOLIDOBJECTS, unitDef->collidable);
 	Block();
@@ -379,6 +394,13 @@ void CUnit::PostInit(const CUnit* builder)
 		}
 
 		commandAI->GiveCommand(Command(CMD_FIRE_STATE, 0, fireState));
+	} else if (unitDef->fireState > FIRESTATE_NONE) {
+		fireState = unitDef->fireState;
+
+		/* In theory giving the unit a command (like above) could be nice
+		 * for consistency, but that would introduce a special case since
+		 * this command doesn't otherwise do anything, and Lua knows what
+		 * the firestate of this unit is anyway via the unit def. */
 	}
 
 	UpdateRenderParams();
@@ -533,15 +555,35 @@ void CUnit::ForcedKillUnit(CUnit* attacker, bool selfDestruct, bool reclaimed, i
 }
 
 
+const YardMapStatus* CUnit::GetBlockMap() const
+{
+	return unitDef->GetYardMapPtr();
+}
+
+
 void CUnit::ForcedMove(const float3& newPos)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	const bool structure = unitDef->IsBuildingUnit();
+	float3 movePos = newPos;
+
+	if (structure) {
+		// yardmaps are not rotated, so a structure dropped by a transport snaps back to a cardinal heading
+		heading = GetHeadingFromFacing(buildFacing);
+		UpdateDirVectors(false, false, 0.0f);
+		SetVelocity(ZeroVector);
+		movePos = CGameHelper::Pos2BuildPos(BuildInfo(unitDef, newPos, buildFacing), true);
+	}
+
 	UnBlock();
-	Move(newPos - pos, true);
+	Move(movePos - pos, true);
 	Block();
 
 	eventHandler.UnitMoved(this);
 	quadField.MovedUnit(this);
+
+	if (structure)
+		unitLoader->FlattenGround(this);
 }
 
 
@@ -671,13 +713,66 @@ void CUnit::Update()
 	RECOIL_DETAILED_TRACY_ZONE;
 	ASSERT_SYNCED(pos);
 
-	UpdatePhysicalState(0.1f);
+	if unlikely(selfDTargetFrame > 0 && !isDead) {
+		// a stunned unit's countdown waits
+		if (IsStunned()) {
+			++selfDTargetFrame;
+		} else if (gs->frameNum >= selfDTargetFrame) {
+			FinishSelfD();
+		}
+	}
+}
+
+void CUnit::FinishSelfD()
+{
+	// avoid unfinished buildings making an explosion
+	KillUnit(nullptr, !beingBuilt, beingBuilt, -CSolidObject::DAMAGE_SELFD_EXPIRED);
+}
+
+void CUnit::StartSelfD(float seconds)
+{
+	assert(seconds >= 0.0f);
+	const int frames = static_cast<int>(math::ceil(seconds * GAME_SPEED));
+
+	// 0 means inactive, which only frame 0 could produce
+	selfDTargetFrame = std::max(1, gs->frameNum + frames);
+	eventHandler.UnitSelfDestructStarted(this, frames * INV_GAME_SPEED);
+}
+
+void CUnit::CancelSelfD()
+{
+	if (selfDTargetFrame <= 0)
+		return;
+
+	const float secondsLeft = *GetSelfDSecondsLeft();
+
+	selfDTargetFrame = 0;
+	eventHandler.UnitSelfDestructCancelled(this, secondsLeft);
+}
+
+std::optional<float> CUnit::GetSelfDSecondsLeft() const
+{
+	if (selfDTargetFrame <= 0)
+		return std::nullopt;
+
+	return std::max(0, selfDTargetFrame - gs->frameNum) * INV_GAME_SPEED;
+}
+
+unsigned int CUnit::UpdateState()
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	const unsigned int prevState = physicalState;
+
+	// no events here, CUnitHandler::UpdateUnits sends them in unit order
+	CSolidObject::UpdatePhysicalState(0.1f);
 	UpdatePosErrorParams(true, false);
 
+	const unsigned int eventBits = (prevState ^ physicalState) & (PSTATE_BIT_INAIR | PSTATE_BIT_INWATER | PSTATE_BIT_UNDERWATER);
+
 	if (beingBuilt)
-		return;
+		return eventBits;
 	if (isDead)
-		return;
+		return eventBits;
 
 	recentDamage *= 0.9f;
 	flankingBonusMobility += flankingBonusMobilityAdd;
@@ -688,15 +783,16 @@ void CUnit::Update()
 			++(w->reloadStatus);
 		}
 
-		return;
+		return eventBits;
 	}
 
 	restTime += 1;
+	return eventBits;
 }
 
 void CUnit::UpdateWeaponVectors()
 {
-	ZoneScoped;
+	RECOIL_DETAILED_TRACY_ZONE;
 
 	if (!CanUpdateWeapons())
 		return;
@@ -709,7 +805,7 @@ void CUnit::UpdateWeaponVectors()
 
 void CUnit::UpdateWeapons()
 {
-	ZoneScoped;
+	RECOIL_DETAILED_TRACY_ZONE;
 
 	if (!CanUpdateWeapons())
 			return;
@@ -1019,17 +1115,6 @@ void CUnit::SlowUpdate()
 
 		SlowUpdateCloak(true);
 		return;
-	}
-
-	if (selfDCountdown > 0) {
-		if ((selfDCountdown -= 1) == 0) {
-			// avoid unfinished buildings making an explosion
-			KillUnit(nullptr, !beingBuilt, beingBuilt, -CSolidObject::DAMAGE_SELFD_EXPIRED);
-			return;
-		}
-
-		if ((selfDCountdown & 1) && (team == gu->myTeam) && !gu->spectating)
-			LOG("%s: self-destruct in %is", unitDef->humanName.c_str(), (selfDCountdown >> 1) + 1);
 	}
 
 	if (beingBuilt) {
@@ -1844,11 +1929,18 @@ void CUnit::DependentDied(CObject* o)
 void CUnit::UpdatePhysicalState(float eps)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	const bool inAir      = IsInAir();
-	const bool inWater    = IsInWater();
-	const bool underWater = IsUnderWater();
+	const unsigned int prevState = physicalState;
 
 	CSolidObject::UpdatePhysicalState(eps);
+	SendPhysicalStateEvents(prevState);
+}
+
+void CUnit::SendPhysicalStateEvents(unsigned int prevState)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	const bool inAir      = ((prevState & PSTATE_BIT_INAIR     ) != 0);
+	const bool inWater    = ((prevState & PSTATE_BIT_INWATER   ) != 0);
+	const bool underWater = ((prevState & PSTATE_BIT_UNDERWATER) != 0);
 
 	if (IsInAir() != inAir) {
 		if (IsInAir()) {
@@ -1926,13 +2018,9 @@ void CUnit::CalculateTerrainType()
 }
 
 
-bool CUnit::SetGroup(CGroup* newGroup, bool fromFactory, bool autoSelect)
+bool CUnit::SetGroup(CGroup* newGroup, bool autoSelect)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	// factory is not necessarily selected
-	if (fromFactory && !selectedUnitsHandler.AutoAddBuiltUnitsToFactoryGroup())
-		return false;
-
 	CGroup* group = GetGroup();
 
 	if (group != nullptr)
@@ -1953,8 +2041,7 @@ bool CUnit::SetGroup(CGroup* newGroup, bool fromFactory, bool autoSelect)
 		return true;
 
 	// add unit to the set of selected units iff its new group is already selected
-	// and (user wants the unit to be auto-selected or the unit is not newly built)
-	if (selectedUnitsHandler.IsGroupSelected(newGroup->id) && (selectedUnitsHandler.AutoAddBuiltUnitsToSelectedGroup() || !fromFactory))
+	if (selectedUnitsHandler.IsGroupSelected(newGroup->id))
 		selectedUnitsHandler.AddUnit(this);
 
 	return true;
@@ -2137,6 +2224,9 @@ bool CUnit::AddBuildPower(CUnit* builder, float amount)
 bool CUnit::AllowedReclaim(CUnit* builder) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (!isReclaimable)
+		return false;
+
 	// Don't allow the reclaim if the unit is finished and we arent allowed to reclaim it
 	if (!beingBuilt) {
 		if (allyteam == builder->allyteam) {
@@ -2147,6 +2237,17 @@ bool CUnit::AllowedReclaim(CUnit* builder) const
 	}
 
 	return true;
+}
+
+void CUnit::SetWorkerCapabilities(bool assist, bool repair, bool reclaim, bool resurrect, bool capture, bool restore)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	canAssist = assist;
+	canRepair = repair;
+	canReclaim = reclaim;
+	canResurrect = resurrect;
+	canCapture = capture;
+	canRestore = restore;
 }
 
 void CUnit::SetStorage(const SResourcePack& newStorage)
@@ -2605,7 +2706,7 @@ bool CUnit::AttachUnit(CUnit* unit, int piece, bool force)
 	//
 	// quadField.RemoveUnit(unit);
 
-	if (dynamic_cast<CBuilding*>(unit) != nullptr)
+	if (unit->unitDef->IsBuildingUnit())
 		unitLoader->RestoreGround(unit);
 
 	if (dynamic_cast<CHoverAirMoveType*>(moveType) != nullptr)
@@ -2658,8 +2759,8 @@ bool CUnit::DetachUnitCore(CUnit* unit)
 		unit->moveType->SlowUpdate();
 		unit->moveType->LeaveTransport();
 
-		if (CBuilding* building = dynamic_cast<CBuilding*>(unit))
-			building->ForcedMove(building->pos);
+		if (unit->unitDef->IsBuildingUnit())
+			unit->ForcedMove(unit->pos);
 
 		transportCapacityUsed -= unit->xsize / SPRING_FOOTPRINT_SCALE;
 		transportMassUsed -= unit->mass;
@@ -2765,7 +2866,7 @@ float CUnit::GetTransporteeWantedHeight(const float3& wantedPos, const CUnit* un
 			}
 		}
 
-		if (dynamic_cast<const CBuilding*>(unit) != nullptr) {
+		if (transporteeUnitDef->IsBuildingUnit()) {
 			// for transported structures, <wantedPos> must be free/buildable
 			// (note: TestUnitBuildSquare calls CheckTerrainConstraints again)
 			BuildInfo bi(transporteeUnitDef, wantedPos, unit->buildFacing);
@@ -2800,7 +2901,7 @@ short CUnit::GetTransporteeWantedHeading(const CUnit* unit) const {
 		return unit->heading;
 	if (dynamic_cast<CHoverAirMoveType*>(moveType) == nullptr)
 		return unit->heading;
-	if (dynamic_cast<const CBuilding*>(unit) == nullptr)
+	if (!unit->unitDef->IsBuildingUnit())
 		return unit->heading;
 
 	// transported structures want to face a cardinal direction
@@ -2830,6 +2931,12 @@ CR_REG_METADATA(CUnit, (
 	CR_MEMBER(neutral),
 	CR_MEMBER(beingBuilt),
 	CR_MEMBER(upright),
+	CR_MEMBER(canAssist),
+	CR_MEMBER(canRepair),
+	CR_MEMBER(canReclaim),
+	CR_MEMBER(canResurrect),
+	CR_MEMBER(canCapture),
+	CR_MEMBER(canRestore),
 
 	CR_MEMBER(lastAttackFrame),
 	CR_MEMBER(lastFireWeapon),
@@ -2969,7 +3076,7 @@ CR_REG_METADATA(CUnit, (
 	CR_MEMBER(lastTerrainType),
 	CR_MEMBER(curTerrainType),
 
-	CR_MEMBER(selfDCountdown),
+	CR_MEMBER(selfDTargetFrame),
 
 	CR_MEMBER(definedIconName),
 	CR_MEMBER_UN(currentIconIndex),

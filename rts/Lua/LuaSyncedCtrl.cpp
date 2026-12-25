@@ -207,11 +207,13 @@ bool LuaSyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(SetUnitSonarStealth);
 	REGISTER_LUA_CFUNC(SetUnitSeismicSignature);
 	REGISTER_LUA_CFUNC(SetUnitLeavesGhost);
+	REGISTER_LUA_CFUNC(SetUnitSelfDTime);
 	REGISTER_LUA_CFUNC(SetUnitAlwaysVisible);
 	REGISTER_LUA_CFUNC(SetUnitUseAirLos);
 	REGISTER_LUA_CFUNC(SetUnitMetalExtraction);
 	REGISTER_LUA_CFUNC(SetUnitHarvestStorage);
 	REGISTER_LUA_CFUNC(SetUnitBuildSpeed);
+	REGISTER_LUA_CFUNC(SetUnitWorkerCapabilities);
 	REGISTER_LUA_CFUNC(SetUnitBuildParams);
 	REGISTER_LUA_CFUNC(SetUnitNanoPieces);
 
@@ -228,6 +230,7 @@ bool LuaSyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(SetUnitLandGoal);
 	REGISTER_LUA_CFUNC(ClearUnitGoal);
 	REGISTER_LUA_CFUNC(SetUnitNeutral);
+	REGISTER_LUA_CFUNC(SetUnitReclaimable);
 	REGISTER_LUA_CFUNC(SetUnitTarget);
 	REGISTER_LUA_CFUNC(SetUnitMidAndAimPos);
 	REGISTER_LUA_CFUNC(SetUnitRadiusAndHeight);
@@ -269,6 +272,7 @@ bool LuaSyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(SetFeatureHealth);
 	REGISTER_LUA_CFUNC(SetFeatureMaxHealth);
 	REGISTER_LUA_CFUNC(SetFeatureReclaim);
+	REGISTER_LUA_CFUNC(SetFeatureReclaimable);
 	REGISTER_LUA_CFUNC(SetFeatureResources);
 	REGISTER_LUA_CFUNC(SetFeatureResurrect);
 
@@ -1115,12 +1119,11 @@ int LuaSyncedCtrl::KillTeam(lua_State* L)
 
 /*** Declare game over.
  * 
+ * Pass multiple winners to declare a draw. Pass no arguments if undecided (e.g.
+ * when dropped from the host).
+ *
  * @function Spring.GameOver
- * @param winningAllyTeamIDs AllyTeamID[] A list of winning ally team IDs.
- *
- * Pass multiple winners to declare a draw.
- * Pass no arguments if undecided (e.g. when dropped from the host).
- *
+ * @param winningAllyTeamIDs AllyTeamID[] List of winning ally team IDs.
  * @return integer teams Number of accepted (valid) ally teams.
  */
 int LuaSyncedCtrl::GameOver(lua_State* L)
@@ -1230,8 +1233,7 @@ int LuaSyncedCtrl::AddTeamResource(lua_State* L)
  * @param teamID TeamID
  * @param type ResourceName Resource type.
  * @param amount number Amount of resource to use.
- * @return boolean hadEnough
- * True if enough of the resource type was available and was consumed, otherwise false.
+ * @return boolean hadEnough True if enough of the resource type was available and was consumed, otherwise false.
  */
 /***
  * Consumes metal and/or energy resources of the specified team.
@@ -1240,8 +1242,7 @@ int LuaSyncedCtrl::AddTeamResource(lua_State* L)
  * @function Spring.UseTeamResource
  * @param teamID TeamID
  * @param amount ResourceUsage
- * @return boolean hadEnough
- * True if enough of the resource type(s) were available and was consumed, otherwise false.
+ * @return boolean hadEnough True if enough of the resource type(s) were available and was consumed, otherwise false.
  */
 int LuaSyncedCtrl::UseTeamResource(lua_State* L)
 {
@@ -2350,9 +2351,7 @@ int LuaSyncedCtrl::SetUnitTooltip(lua_State* L)
  * then reverting into nanoframes via the "build" tag will fail to render properly.
  *
  * @param unitID UnitID
- * @param health number|SetUnitHealthAmounts If a number, sets the units health
- * to that value. Pass a table to update health, capture progress, paralyze
- * damage, and build progress.
+ * @param health number|SetUnitHealthAmounts If a number, sets the units health to that value. Pass a table to update health, capture progress, paralyze damage, and build progress.
  * @return nil
  * 
  * @see SetUnitHealthAmounts
@@ -2468,16 +2467,14 @@ int LuaSyncedCtrl::SetUnitStockpile(lua_State* L)
  * @field reaimTime integer?
  * @field accuracy number?
  * @field sprayAngle number?
- * @field range number?
- * If you change the range of a weapon with dynamic damage make sure you use `SetUnitWeaponDamages` to change dynDamageRange as well.
+ * @field range number? If you change the range of a weapon with dynamic damage make sure you use `SetUnitWeaponDamages` to change dynDamageRange as well.
  * @field projectileSpeed number?
  * @field burst integer?
  * @field burstRate number?
  * @field projectiles integer?
  * @field salvoLeft integer?
  * @field nextSalvo integer?
- * @field aimReady number?
- * Set to `true` if a non-zero value is passed, `false` is zero is passed.
+ * @field aimReady number? Set to `true` if a non-zero value is passed, `false` is zero is passed.
  * @field forceAim integer?
  * @field avoidFlags integer?
  * @field collisionFlags integer?
@@ -2525,7 +2522,7 @@ static bool SetSingleUnitWeaponState(lua_State* L, CWeapon* weapon, int index)
 			weapon->salvoDelay = (int) (lua_tofloat(L, index + 1) * GAME_SPEED);
 		} break;
 		case hashString("windup"): {
-			weapon->salvoWindup = (int) (lua_tofloat(L, index + 1) * GAME_SPEED);
+			weapon->salvoWindup = std::max(0, (int) (lua_tofloat(L, index + 1) * GAME_SPEED));
 		} break;
 
 		case hashString("projectiles"): {
@@ -2647,8 +2644,7 @@ int LuaSyncedCtrl::SetUnitWeaponState(lua_State* L)
  * @field dynDamageExp number
  * @field dynDamageMin number
  * @field dynDamageRange number
- * @field dynDamageInverted number
- * Set to `true` if a non-zero value is passed, `false` is zero is passed.
+ * @field dynDamageInverted number Set to `true` if a non-zero value is passed, `false` is zero is passed.
  * @field craterAreaOfEffect number
  * @field damageAreaOfEffect number
  * @field edgeEffectiveness number
@@ -2938,8 +2934,7 @@ static unsigned char ParseLosBits(lua_State* L, int index, unsigned char bits)
  *
  * @param unitID UnitID
  * @param allyTeam AllyTeamID
- * @param losTypes LosTable|LosMask|integer A bitmask of `LosMask` bits or a
- * table. True bits disable engine updates to visibility.
+ * @param losTypes LosTable|LosMask|integer A bitmask of `LosMask` bits or a table. True bits disable engine updates to visibility.
  */
 int LuaSyncedCtrl::SetUnitLosMask(lua_State* L)
 {
@@ -2985,8 +2980,7 @@ int LuaSyncedCtrl::SetUnitLosMask(lua_State* L)
  * @function Spring.SetUnitLosState
  * @param unitID UnitID
  * @param allyTeam AllyTeamID
- * @param losTypes LosTable|LosMask|integer A bitmask of `LosMask` bits or a
- * table
+ * @param losTypes LosTable|LosMask|integer A bitmask of `LosMask` bits or a table.
  */
 int LuaSyncedCtrl::SetUnitLosState(lua_State* L)
 {
@@ -3128,6 +3122,48 @@ int LuaSyncedCtrl::SetUnitLeavesGhost(lua_State* L)
 		return 0;
 
 	unit->SetLeavesGhost(luaL_checkboolean(L, 2), luaL_optboolean(L, 3, false));
+	return 0;
+}
+
+/*** Start, restart or cancel a unit's self-destruct countdown, whether or not its unit def has `canSelfD`.
+ *
+ * Restarting a running countdown sends `UnitSelfDestructStarted` again.
+ *
+ * @function Spring.SetUnitSelfDTime
+ * @param unitID UnitID
+ * @param seconds number? Seconds until the unit self-destructs, `nil` cancels the countdown. `0` self-destructs it during this call unless it is stunned.
+ * @return nil
+ */
+int LuaSyncedCtrl::SetUnitSelfDTime(lua_State* L)
+{
+	CUnit* unit = ParseUnit(L, __func__, 1);
+
+	if (unit == nullptr)
+		return 0;
+
+	if (lua_isnoneornil(L, 2)) {
+		unit->CancelSelfD();
+		return 0;
+	}
+
+	const float seconds = luaL_checkfloat(L, 2);
+
+	if (!(seconds >= 0.0f))
+		luaL_error(L, "[%s] seconds must not be negative", __func__);
+
+	unit->StartSelfD(seconds);
+
+	if (seconds > 0.0f || unit->IsStunned())
+		return 0;
+
+	if (inDestroyUnit >= MAX_CMD_RECURSION_DEPTH)
+		luaL_error(L, "[%s] recursion is not permitted, max depth: %d", __func__, MAX_CMD_RECURSION_DEPTH);
+
+	inDestroyUnit++;
+	ASSERT_SYNCED(unit->id);
+	unit->FinishSelfD();
+	inDestroyUnit--;
+
 	return 0;
 }
 
@@ -3285,6 +3321,46 @@ int LuaSyncedCtrl::SetUnitBuildSpeed(lua_State* L)
 	if (lua_isnumber(L, 7)) {
 		builder->terraformSpeed = INV_GAME_SPEED * max(0.0f, lua_tofloat(L, 7));
 	}
+	return 0;
+}
+
+/*** Sets what orders a builder or a factory can accept.
+ *
+ * @function Spring.SetUnitWorkerCapabilities
+ *
+ * Each capability starts as the UnitDef flag of the same name when the unit is initialized.
+ * A nil argument keeps the current value.
+ *
+ * A change applies only to new orders and generated tasks. Queued commands remain enqueued,
+ * including ones being executed. Work speeds do not change; see `Spring.SetUnitBuildSpeed`.
+ *
+ * @param unitID UnitID
+ * @param canAssist boolean?
+ * @param canRepair boolean?
+ * @param canReclaim boolean?
+ * @param canResurrect boolean?
+ * @param canCapture boolean?
+ * @param canRestore boolean?
+ * @return nil
+ */
+int LuaSyncedCtrl::SetUnitWorkerCapabilities(lua_State* L)
+{
+	CUnit* unit = ParseUnit(L, __func__, 1);
+
+	if (unit == nullptr)
+		return 0;
+
+	if (!unit->unitDef->IsBuilderUnit())
+		return 0;
+
+	unit->SetWorkerCapabilities(
+		luaL_optboolean(L, 2, unit->canAssist),
+		luaL_optboolean(L, 3, unit->canRepair),
+		luaL_optboolean(L, 4, unit->canReclaim),
+		luaL_optboolean(L, 5, unit->canResurrect),
+		luaL_optboolean(L, 6, unit->canCapture),
+		luaL_optboolean(L, 7, unit->canRestore)
+	);
 	return 0;
 }
 
@@ -3585,6 +3661,23 @@ int LuaSyncedCtrl::SetUnitNeutral(lua_State* L)
 	return 0;
 }
 
+/***
+ * @function Spring.SetUnitReclaimable
+ * @param unitID UnitID
+ * @param reclaimable boolean
+ * @return nil
+ */
+int LuaSyncedCtrl::SetUnitReclaimable(lua_State* L)
+{
+	CUnit* unit = ParseUnit(L, __func__, 1);
+
+	if (unit == nullptr)
+		return 0;
+
+	unit->isReclaimable = luaL_checkboolean(L, 2);
+	return 0;
+}
+
 
 /*** Defines a unit's target.
  *
@@ -3832,19 +3925,7 @@ int LuaSyncedCtrl::SetUnitPieceMatrix(lua_State* L)
 
 
 /***
- * @function Spring.SetUnitCollisionVolumeData
- * @param unitID UnitID
- * @param scaleX number
- * @param scaleY number
- * @param scaleZ number
- * @param offsetX number
- * @param offsetY number
- * @param offsetZ number
- * @param vType integer
- * @param tType integer
- * @param Axis integer
- * @return nil
- *
+ * ```cpp
  *  enum COLVOL_TYPES {
  *      COLVOL_TYPE_DISABLED = -1,
  *      COLVOL_TYPE_ELLIPSOID = 0,
@@ -3864,6 +3945,20 @@ int LuaSyncedCtrl::SetUnitPieceMatrix(lua_State* L)
  *      COLVOL_AXIS_Z   = 2,
  *      COLVOL_NUM_AXES = 3    // number of collision volume axes
  *    };
+ * ```
+ *
+ * @function Spring.SetUnitCollisionVolumeData
+ * @param unitID UnitID
+ * @param scaleX number
+ * @param scaleY number
+ * @param scaleZ number
+ * @param offsetX number
+ * @param offsetY number
+ * @param offsetZ number
+ * @param vType integer
+ * @param tType integer
+ * @param Axis integer
+ * @return nil
  */
 int LuaSyncedCtrl::SetUnitCollisionVolumeData(lua_State* L)
 {
@@ -4262,9 +4357,9 @@ int LuaSyncedCtrl::SetUnitHeadingAndUpDir(lua_State* L)
  * @see Spring.SetUnitMoveCtrl for disabling/enabling this control
  * @function Spring.SetUnitVelocity
  * @param unitID UnitID
- * @param velX number in elmos/frame
- * @param velY number in elmos/frame
- * @param velZ number in elmos/frame
+ * @param velX number Velocity x component in elmos/frame.
+ * @param velY number Velocity y component in elmos/frame.
+ * @param velZ number Velocity z component in elmos/frame.
  */
 int LuaSyncedCtrl::SetUnitVelocity(lua_State* L)
 {
@@ -4908,6 +5003,23 @@ int LuaSyncedCtrl::SetFeatureReclaim(lua_State* L)
 }
 
 /***
+ * @function Spring.SetFeatureReclaimable
+ * @param featureID FeatureID
+ * @param reclaimable boolean
+ * @return nil
+ */
+int LuaSyncedCtrl::SetFeatureReclaimable(lua_State* L)
+{
+	CFeature* feature = ParseFeature(L, __func__, 1);
+
+	if (feature == nullptr)
+		return 0;
+
+	feature->isReclaimable = luaL_checkboolean(L, 2);
+	return 0;
+}
+
+/***
  * @function Spring.SetFeatureResources
  * @param featureID FeatureID
  * @param metal number
@@ -5181,9 +5293,9 @@ int LuaSyncedCtrl::SetFeatureHeadingAndUpDir(lua_State* L)
  * @see Spring.SetFeatureMoveCtrl for disabling/enabling this control
  * @function Spring.SetFeatureVelocity
  * @param featureID FeatureID
- * @param velX number in elmos/frame
- * @param velY number in elmos/frame
- * @param velZ number in elmos/frame
+ * @param velX number Velocity x component in elmos/frame.
+ * @param velY number Velocity y component in elmos/frame.
+ * @param velZ number Velocity z component in elmos/frame.
  */
 int LuaSyncedCtrl::SetFeatureVelocity(lua_State* L)
 {
@@ -5394,7 +5506,7 @@ int LuaSyncedCtrl::SetFeaturePieceMatrix(lua_State* L)
  * feature will be destroyed.
  *
  * @param featureID FeatureID
- * @param fireTime number in seconds
+ * @param fireTime number Fire timer duration in seconds.
  */
 int LuaSyncedCtrl::SetFeatureFireTime(lua_State* L)
 {
@@ -5429,7 +5541,7 @@ int LuaSyncedCtrl::SetFeatureFireTime(lua_State* L)
  * The smoke timer affects both the duration and size of the smoke particles.
  *
  * @param featureID FeatureID
- * @param smokeTime number in seconds
+ * @param smokeTime number Smoke timer duration in seconds.
  */
 int LuaSyncedCtrl::SetFeatureSmokeTime(lua_State* L)
 {
@@ -5606,9 +5718,9 @@ int LuaSyncedCtrl::SetProjectilePosition(lua_State* L)
  * @see Spring.SetProjectileMoveControl
  * @function Spring.SetProjectileVelocity
  * @param projectileID ProjectileID
- * @param velX number in elmos/frame
- * @param velY number in elmos/frame
- * @param velZ number in elmos/frame
+ * @param velX number Velocity x component in elmos/frame.
+ * @param velY number Velocity y component in elmos/frame.
+ * @param velZ number Velocity z component in elmos/frame.
  */
 int LuaSyncedCtrl::SetProjectileVelocity(lua_State* L)
 {
@@ -6153,15 +6265,17 @@ int LuaSyncedCtrl::GiveOrderArrayToUnitMap(lua_State* L)
 
 
 /***
- * @function Spring.GiveOrderArrayToUnitArray
- * @param unitIDs UnitID[] Array of unit IDs.
- * @param commands CreateCommand[]
- * @param pairwise boolean? (Default: `false`) When `false`, assign all commands to each unit.
+ * When `pairwise` is `false`, assign all commands to each unit.
  *
  * When `true`, assign commands according to index between units and cmds arrays.
  *
  * If `len(unitArray) < len(cmdArray)` only the first `len(unitArray)` commands
  * will be assigned, and vice-versa.
+ *
+ * @function Spring.GiveOrderArrayToUnitArray
+ * @param unitIDs UnitID[] Array of unit IDs.
+ * @param commands CreateCommand[]
+ * @param pairwise boolean? (Default: `false`) When `true`, assign commands to units by index.
  *
  * @return integer unitsOrdered The number of units ordered.
  */
@@ -7024,7 +7138,7 @@ int LuaSyncedCtrl::AddSmoothMesh(lua_State* L)
 	return 1;
 }
 
-/***Can only be called in `Spring.SetSmoothMeshFunc`.
+/*** Can only be called in `Spring.SetSmoothMeshFunc`.
  *
  * @function Spring.SetSmoothMesh
  * @param x number
@@ -7191,13 +7305,13 @@ int LuaSyncedCtrl::SetTerrainTypeData(lua_State* L)
 
 
 /***
+ * See also buildingMask unitdef tag.
+ *
  * @function Spring.SetSquareBuildingMask
  * @param x integer
  * @param z integer
  * @param mask integer
  * @return nil
- *
- * See also buildingMask unitdef tag.
  */
 int LuaSyncedCtrl::SetSquareBuildingMask(lua_State* L)
 {
@@ -7289,7 +7403,7 @@ int LuaSyncedCtrl::ForceUnitCollisionUpdate(lua_State* L)
 	if (!unit->moveType)
 		return 0;
 
-	unit->moveType->UpdateCollisionMap(true);
+	unit->moveType->UpdateCollisionMap();
 	return 0;
 }
 

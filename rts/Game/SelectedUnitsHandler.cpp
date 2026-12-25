@@ -48,8 +48,8 @@
 
 
 CONFIG(bool, BuildIconsFirst).defaultValue(false);
-CONFIG(bool, AutoAddBuiltUnitsToFactoryGroup).defaultValue(false).description("Controls whether or not units built by factories will inherit that factory's unit group.");
-CONFIG(bool, AutoAddBuiltUnitsToSelectedGroup).defaultValue(false);
+CONFIG(bool, AutoAddBuiltUnitsToFactoryGroup).deprecated(true);
+CONFIG(bool, AutoAddBuiltUnitsToSelectedGroup).deprecated(true);
 
 CSelectedUnitsHandler selectedUnitsHandler;
 
@@ -60,10 +60,23 @@ void CSelectedUnitsHandler::Init(unsigned numPlayers)
 	RECOIL_DETAILED_TRACY_ZONE;
 	soundMultiselID = sound->GetDefSoundId("MultiSelect");
 	buildIconsFirst = configHandler->GetBool("BuildIconsFirst");
-	autoAddBuiltUnitsToFactoryGroup = configHandler->GetBool("AutoAddBuiltUnitsToFactoryGroup");
-	autoAddBuiltUnitsToSelectedGroup = configHandler->GetBool("AutoAddBuiltUnitsToSelectedGroup");
+
+	configHandler->NotifyOnChange(this, {"BuildIconsFirst"});
 
 	netSelected.resize(numPlayers);
+}
+
+void CSelectedUnitsHandler::Kill()
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	configHandler->RemoveObserver(this);
+}
+
+void CSelectedUnitsHandler::ConfigNotify(const std::string& key, const std::string& value)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	buildIconsFirst = configHandler->GetBool("BuildIconsFirst");
+	possibleCommandsChanged = true;
 }
 
 
@@ -227,7 +240,7 @@ void CSelectedUnitsHandler::GiveCommand(const Command& c, bool fromUser)
 
 				// change group, but do not call SUH::AddUnit while iterating
 				// (the unit's id is already present in selectedUnits anyway)
-				u->SetGroup(const_cast<CGroup*>(group), false, false);
+				u->SetGroup(const_cast<CGroup*>(group), false);
 			}
 
 			SelectGroup(group->id);
@@ -459,7 +472,7 @@ void CSelectedUnitsHandler::ClearSelected()
 }
 
 
-void CSelectedUnitsHandler::SetGroup(CGroup* group, bool fromFactory, bool autoSelect)
+void CSelectedUnitsHandler::SetGroup(CGroup* group, bool autoSelect)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	for (const int unitID: selectedUnits) {
@@ -468,7 +481,7 @@ void CSelectedUnitsHandler::SetGroup(CGroup* group, bool fromFactory, bool autoS
 		if (u == nullptr)
 			continue;
 
-		u->SetGroup(group, fromFactory, autoSelect);
+		u->SetGroup(group, autoSelect);
 	}
 }
 
@@ -622,9 +635,8 @@ void CSelectedUnitsHandler::Draw()
 	if (color1.a > 0) {
 		const auto* unitSet = &selectedUnits;
 
-		// note: units in this set are not necessarily all selected themselves, eg.
-		// if autoAddBuiltUnitsToSelectedGroup is true, so we check IsUnitSelected
-		// for each
+		// note: units in this set are not necessarily all selected themselves,
+		// so we check IsUnitSelected for each
 		if (selectedGroup != -1) {
 			const CGroupHandler* gh = &uiGroupHandlers[gu->myTeam];
 			const CGroup* g = gh->GetGroup(selectedGroup);
@@ -680,40 +692,6 @@ void CSelectedUnitsHandler::Draw()
 		//glMatrixMode(GL_MODELVIEW);      glPopMatrix();
 
 		shader.Disable();
-	}
-
-	// highlight queued build sites if we are about to build something
-	// (or old-style, whenever the shift key is being held down)
-	if (cmdColors.buildBox[3] > 0.0f) {
-		if (!selectedUnits.empty() &&
-				((cmdColors.BuildBoxesOnShift() && KeyInput::GetKeyModState(KMOD_SHIFT)) ||
-				 ((guihandler->inCommand >= 0) &&
-					(guihandler->inCommand < int(guihandler->commands.size())) &&
-					(guihandler->commands[guihandler->inCommand].id < 0)))) {
-
-			bool myColor = true;
-			glColor4fv(cmdColors.buildBox);
-
-			for (const auto& [bid, builderCAI] : unitHandler.GetBuilderCAIs()) {
-				const CUnit* builder = builderCAI->owner;
-
-				if (builder->team == gu->myTeam) {
-					if (!myColor) {
-						glColor4fv(cmdColors.buildBox);
-						myColor = true;
-					}
-					commandDrawer->DrawQuedBuildingSquares(builderCAI);
-				}
-
-				else if (teamHandler.AlliedTeams(builder->team, gu->myTeam)) {
-					if (myColor) {
-						glColor4fv(cmdColors.allyBuildBox);
-						myColor = false;
-					}
-					commandDrawer->DrawQuedBuildingSquares(builderCAI);
-				}
-			}
-		}
 	}
 
 	glLineWidth(1.0f);
@@ -802,11 +780,14 @@ static const CUnit* targetUnit = nullptr;
 static const CFeature* targetFeature = nullptr;
 
 
-static inline bool IsBetterLeader(const UnitDef* newDef, const UnitDef* oldDef)
+static inline bool IsBetterLeader(const CUnit* newUnit, const CUnit* oldUnit)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	// There is a lot more that could be done here to make better
 	// selections, but the users may prefer simplicity over smarts.
+
+	const UnitDef* newDef = newUnit->unitDef;
+	const UnitDef* oldDef = oldUnit->unitDef;
 
 	if (targetUnit != nullptr) {
 		if (targetIsEnemy) {
@@ -818,16 +799,16 @@ static inline bool IsBetterLeader(const UnitDef* newDef, const UnitDef* oldDef)
 			if (!newCanDamage &&  oldCanDamage)
 				return false;
 			if (!targetUnit->unitDef->CanDamage()) {
-				if ( newDef->canReclaim && !oldDef->canReclaim)
+				if ( newUnit->canReclaim && !oldUnit->canReclaim)
 					return true;
-				if (!newDef->canReclaim &&  oldDef->canReclaim)
+				if (!newUnit->canReclaim &&  oldUnit->canReclaim)
 					return false;
 			}
 		} else { // targetIsAlly
 			if (targetUnit->health < targetUnit->maxHealth) {
-				if ( newDef->canRepair && !oldDef->canRepair)
+				if ( newUnit->canRepair && !oldUnit->canRepair)
 					return true;
-				if (!newDef->canRepair &&  oldDef->canRepair)
+				if (!newUnit->canRepair &&  oldUnit->canRepair)
 					return false;
 			}
 
@@ -846,14 +827,14 @@ static inline bool IsBetterLeader(const UnitDef* newDef, const UnitDef* oldDef)
 	}
 	else if (targetFeature != nullptr) {
 		if (targetFeature->udef != nullptr) {
-			if ( newDef->canResurrect && !oldDef->canResurrect)
+			if ( newUnit->canResurrect && !oldUnit->canResurrect)
 				return true;
-			if (!newDef->canResurrect &&  oldDef->canResurrect)
+			if (!newUnit->canResurrect &&  oldUnit->canResurrect)
 				return false;
 		}
-		if ( newDef->canReclaim && !oldDef->canReclaim)
+		if ( newUnit->canReclaim && !oldUnit->canReclaim)
 			return true;
-		if (!newDef->canReclaim &&  oldDef->canReclaim)
+		if (!newUnit->canReclaim &&  oldUnit->canReclaim)
 			return false;
 	}
 
@@ -881,19 +862,13 @@ int CSelectedUnitsHandler::GetDefaultCmd(const CUnit* unit, const CFeature* feat
 
 	// find the best leader to pick the command
 	const CUnit* leaderUnit = unitHandler.GetUnit(*selectedUnits.begin());
-	const UnitDef* leaderDef = leaderUnit->unitDef;
 
 	for (const int unitID: selectedUnits) {
 		const CUnit* testUnit = unitHandler.GetUnit(unitID);
-		const UnitDef* testDef = testUnit->unitDef;
 
-		if (testDef == leaderDef)
+		if (!IsBetterLeader(testUnit, leaderUnit))
 			continue;
 
-		if (!IsBetterLeader(testDef, leaderDef))
-			continue;
-
-		leaderDef = testDef;
 		leaderUnit = testUnit;
 	}
 
@@ -1053,20 +1028,20 @@ void CSelectedUnitsHandler::SendSelect()
 
 
 // despite the NETMSG_AICOMMANDS packet-id, this only services LuaUnsyncedCtrl
-void CSelectedUnitsHandler::SendCommandsToUnits(const std::vector<int>& unitIDs, const std::vector<Command>& commands, bool pairwise)
+bool CSelectedUnitsHandler::SendCommandsToUnits(const std::vector<int>& unitIDs, const std::vector<Command>& commands, bool pairwise)
 {
 	// do not waste bandwidth (units can be selected
 	// by any spectator, but not given orders without
 	// god-mode)
 	// note: clients verify this every NETMSG_SELECT
 	if (gu->spectating && gs->godMode == 0)
-		return;
+		return false;
 
 	const unsigned unitIDCount  = unitIDs.size();
 	const unsigned commandCount = commands.size();
 
 	if ((unitIDCount == 0) || (commandCount == 0))
-		return;
+		return false;
 
 	uint32_t totalParams = 0;
 
@@ -1114,7 +1089,7 @@ void CSelectedUnitsHandler::SendCommandsToUnits(const std::vector<int>& unitIDs,
 
 	if (totalPacketLen > 8192) {
 		LOG_L(L_WARNING, "[%s] discarded oversized (len=%i) NETMSG_AICOMMANDS packet", __func__, totalPacketLen);
-		return; // do not send oversized packets
+		return false; // TODO: consider splitting into smaller packets rather than rejecting for oversize, as long as within throughput limits
 	}
 
 	netcode::PackPacket* packet = new netcode::PackPacket(totalPacketLen);
@@ -1154,5 +1129,5 @@ void CSelectedUnitsHandler::SendCommandsToUnits(const std::vector<int>& unitIDs,
 	}
 
 	clientNet->Send(std::shared_ptr<netcode::RawPacket>(packet));
+	return true;
 }
-

@@ -32,7 +32,7 @@
 #include "Rendering/Env/NanoParticles/NanoParticleSystem.h"
 #include "System/Misc/TracyDefs.h"
 
-CR_BIND_DERIVED(CFactory, CBuilding, )
+CR_BIND_DERIVED(CFactory, CUnit, )
 CR_REG_METADATA(CFactory, (
 	CR_MEMBER(buildSpeed),
 
@@ -55,7 +55,7 @@ CR_REG_METADATA(CFactory, (
 //////////////////////////////////////////////////////////////////////
 
 CFactory::CFactory()
-	: CBuilding()
+	: CUnit()
 	, buildSpeed(100.0f)
 	, boOffset(0.0f) //can't set here
 	, boRadius(0.0f) //can't set here
@@ -85,7 +85,7 @@ void CFactory::PreInit(const UnitLoadParams& params)
 	unitDef = params.unitDef;
 	buildSpeed = unitDef->buildSpeed / GAME_SPEED;
 
-	CBuilding::PreInit(params);
+	CUnit::PreInit(params);
 
 	//radius is defined after CUnit::PreInit()
 	boOffset = radius * 0.5f;
@@ -154,8 +154,12 @@ void CFactory::Update()
 	}
 
 	if (curBuild != nullptr) {
-		UpdateBuild(curBuild);
-		FinishBuild(curBuild);
+		CUnit* buildee = curBuild;
+		UpdateBuild(buildee);
+
+		// Build callbacks can kill either unit or cancel the current build.
+		if (!isDead && curBuild == buildee && !buildee->isDead)
+			FinishBuild(buildee);
 	}
 
 	const bool wantClose = (!IsStunned() && yardOpen && (gs->frameNum >= (lastBuildUpdateFrame + GAME_SPEED * (UNIT_SLOWUPDATE_RATE >> 1))));
@@ -167,7 +171,7 @@ void CFactory::Update()
 		script->Deactivate();
 	}
 
-	CBuilding::Update();
+	CUnit::Update();
 }
 
 
@@ -189,6 +193,26 @@ void CFactory::StartBuild(const UnitDef* buildeeDef) {
 
 	UnitLoadParams buildeeParams = {buildeeDef, this, buildPos, ZeroVector, -1, team, buildFacing, true, false};
 	CUnit* buildee = unitLoader->LoadUnit(buildeeParams);
+	if (buildee == nullptr)
+		return;
+
+	// UnitCreated can kill the factory or change its build order before the
+	// new unit has been assigned to curBuild. Do not leave an orphan nanoframe.
+	if (buildee->isDead)
+		return;
+
+	if (isDead) {
+		/* Technically Lua can first cancel and then kill,
+		 * in which case the reason won't be correct, but
+		 * that is an edge case. Perhaps ideally Lua would
+		 * be the one responsible for removing buildees on
+		 * factory death in the first place. */
+		buildee->KillUnit(nullptr, false, true, -CSolidObject::DAMAGE_FACTORY_KILLED);
+		return;
+	} else if (curBuildDef != buildeeDef) {
+		buildee->KillUnit(nullptr, false, true, -CSolidObject::DAMAGE_FACTORY_CANCEL);
+		return;
+	}
 
 	if (!unitDef->canBeAssisted) {
 		buildee->soloBuilder = this;
@@ -251,6 +275,11 @@ void CFactory::UpdateBuild(CUnit* buildee) {
 	if (!buildee->AddBuildPower(this, buildSpeed))
 		return;
 
+	// AddBuildPower invokes Lua (including UnitFinished). Do not emit for a
+	// build that was destroyed or cancelled while that callback was running.
+	if (isDead || curBuild != buildee || buildee->isDead)
+		return;
+
 	CreateNanoParticle();
 }
 
@@ -260,10 +289,6 @@ void CFactory::FinishBuild(CUnit* buildee) {
 		return;
 	if (unitDef->fullHealthFactory && buildee->health < buildee->maxHealth)
 		return;
-
-	// assign buildee to same group as us
-	if (GetGroup() != nullptr && buildee->GetGroup() != nullptr)
-		buildee->SetGroup(GetGroup(), true);
 
 	const CCommandAI* bcai = buildee->commandAI;
 	// if not idle, the buildee already has user orders
@@ -520,7 +545,7 @@ void CFactory::AssignBuildeeOrders(CUnit* unit) {
 bool CFactory::ChangeTeam(int newTeam, ChangeType type)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (!CBuilding::ChangeTeam(newTeam, type))
+	if (!CUnit::ChangeTeam(newTeam, type))
 		return false;
 
 	if (curBuild)

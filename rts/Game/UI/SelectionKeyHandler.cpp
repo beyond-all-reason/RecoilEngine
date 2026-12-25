@@ -119,7 +119,7 @@ namespace {
 
 	DECLARE_FILTER(Builder, unit->unitDef->IsBuilderUnit())
 	DECLARE_FILTER(Buildoptions, !unit->unitDef->buildOptions.empty())
-	DECLARE_FILTER(Resurrect, unit->unitDef->canResurrect)
+	DECLARE_FILTER(Resurrect, unit->canResurrect)
 	DECLARE_FILTER(Stealth, unit->unitDef->stealth)
 	DECLARE_FILTER(Cloak, unit->unitDef->canCloak)
 	DECLARE_FILTER(Cloaked, unit->isCloaked)
@@ -266,7 +266,10 @@ namespace {
 					const char* cstr = value.c_str();
 					char* endNumPos = nullptr;
 					wantedValueNum = strtof(cstr, &endNumPos);
-					if (endNumPos == cstr) wantedValueStr = value;
+					if (endNumPos == cstr)
+						wantedValueStr = value;
+					else
+						wantedValueStr.clear();
 				} break;
 			}
 		}

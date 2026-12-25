@@ -65,6 +65,8 @@ public:
 	int GetBuildingFacing(int unitId) const;
 	bool IsUnitCloaked(int unitId) const;
 	bool IsUnitParalyzed(int unitId) const;
+	bool IsUnitReclaimable(int unitId) const;
+	bool IsFeatureReclaimable(int featureId) const;
 
 	static bool OnlyPassiveCheats();
 	void EnableCheatEvents(bool enable);
