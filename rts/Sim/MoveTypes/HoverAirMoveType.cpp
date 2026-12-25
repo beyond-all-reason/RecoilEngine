@@ -159,7 +159,6 @@ void CHoverAirMoveType::SetGoal(const float3& pos, float distance)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	goalPos = pos;
-	oldGoalPos = pos;
 
 	// aircraft need some marginals to avoid uber stacking
 	// when lots of them are ordered to one place

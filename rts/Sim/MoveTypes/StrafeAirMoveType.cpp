@@ -760,10 +760,11 @@ void CStrafeAirMoveType::UpdateAttack()
 		CheckForCollision();
 
 	      float3 rightDir2D = rightdir;
-	const float3 difGoalPos = (goalPos - oldGoalPos) * SQUARE_SIZE;
+	const CUnit* attackee = owner->curTarget.unit;
 
-	oldGoalPos = goalPos;
-	goalPos += difGoalPos;
+	// aim ahead of a moving target
+	if (attackee != nullptr)
+		goalPos += attackee->speed * SQUARE_SIZE;
 
 	const float gHeightAW = CGround::GetHeightAboveWater(pos.x, pos.z);
 	const float goalDist = pos.distance(goalPos);
@@ -791,8 +792,6 @@ void CStrafeAirMoveType::UpdateAttack()
 		const float3  maxCtrlAngles    = {maxRudder, maxElevator, maxAileron};
 		const float3  prvCtrlAngles[2] = {{lastRudderPos[0], lastElevatorPos[0], lastAileronPos[0]}, {lastRudderPos[1], lastElevatorPos[1], lastAileronPos[1]}};
 		const float3& curCtrlAngles    = GetControlSurfaceAngles(owner, lastCollidee,  pos, spd,  rightdir, updir, frontdir, goalDir,  OnesVector, maxBodyAngles, maxCtrlAngles, prvCtrlAngles,  gHeightAW, wantedHeight,  goalDotRight, goalDotFront,  false && collisionState == COLLISION_DIRECT, true);
-
-		const CUnit* attackee = owner->curTarget.unit;
 
 		// limit thrust when in range of (air) target and directly behind it
 		const float  rangeLim = goalDist / owner->maxRange;
