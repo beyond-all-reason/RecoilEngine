@@ -320,6 +320,10 @@ void UDPConnection::Init()
 
 	netLossFactor = globalConfig.networkLossFactor;
 	lastMidChunk = -1;
+
+	backlog = {};
+	lastAckedChunkNum = -1;
+	lastAckTime = spring_gettime();
 #if	NETWORK_TEST
 	lossCounter = 0;
 #endif
@@ -563,6 +567,7 @@ void UDPConnection::ProcessRawPacket(Packet& incoming)
 					if (unAckPos >= 0 && unAckPos < unackedChunks.size()) {
 						assert(unackedChunks[unAckPos]->chunkNumber == nextCont + i);
 						RequestResend(unackedChunks[unAckPos], true);
+						CutBacklogRate(lastPacketRecvTime, unackedChunks[unAckPos]->chunkNumber);
 					}
 				}
 			} else if (incoming.nakType > 0) {
@@ -583,6 +588,7 @@ void UDPConnection::ProcessRawPacket(Packet& incoming)
 					if (unAckPos < unackedChunks.size()) {
 						assert(unackedChunks[unAckPos]->chunkNumber == (nextCont + incoming.naks[i]));
 						RequestResend(unackedChunks[unAckPos], true);
+						CutBacklogRate(lastPacketRecvTime, unackedChunks[unAckPos]->chunkNumber);
 					}
 
 					++unAckPos;
@@ -724,7 +730,13 @@ void UDPConnection::Flush(const bool forced)
 		bool sendMore = true;
 
 		do {
-			sendMore  = (outgoing.GetAverage(true) <= globalConfig.linkOutgoingBandwidth);
+			if (backlog.active) {
+				// keep about two chunk-creation intervals of data ready for the paced sender
+				sendMore = ((newChunks.size() * maxChunkSize) < (backlog.rate * 2.0f / chunksPerSec));
+			} else {
+				sendMore = (outgoing.GetAverage(true) <= globalConfig.linkOutgoingBandwidth);
+			}
+
 			sendMore |= ((globalConfig.linkOutgoingBandwidth <= 0) || partialPacket || forced);
 
 			if (!outgoingData.empty() && sendMore) {
@@ -761,9 +773,16 @@ void UDPConnection::Flush(const bool forced)
 				pos = 0;
 			}
 		} while (!outgoingData.empty() && sendMore);
+
+		// data left here waits behind the bandwidth limit
+		if (!backlog.active && !outgoingData.empty())
+			StartBacklogRate(curTime);
+
+		backlog.dataWaiting = !outgoingData.empty();
 	}
 
 	SendIfNecessary(forced);
+	UpdateBacklogRate(curTime);
 }
 
 bool UDPConnection::CheckTimeout(int seconds, bool initial) const {
@@ -895,15 +914,19 @@ void UDPConnection::SendIfNecessary(bool flushed)
 		(curTime - lastUnackResentTime) > unackTime) {
 
 		// resend last packet if we didn't get an ack within reasonable time
-		// and don't plan sending out a new chunk either
-		if (newChunks.empty())
+		// and don't plan sending out a new chunk either (or may not, see
+		// BacklogWindowFull): the receiver then reports any gap before it
+		if (newChunks.empty() || BacklogWindowFull())
 			RequestResend(*unackedChunks.rbegin(), false);
 
 		lastUnackResentTime = curTime;
 	}
 
 
-	const bool flushSend = (flushed || !newChunks.empty());
+	// new chunks that the unacked-data cap holds back are no reason to send:
+	// with nothing to resend either, the packet would be empty
+	const bool newSend = (!newChunks.empty() && (!BacklogWindowFull() || !resendRequested.empty()));
+	const bool flushSend = (flushed || newSend);
 	const bool otherSend = (UseMinLossFactor() && !resendRequested.empty());
 	const bool unackSend = (nak > 0) || (difTime > (unackTime * 0.5f));
 
@@ -952,7 +975,15 @@ void UDPConnection::SendIfNecessary(bool flushed)
 	}
 
 
-	while (((outgoing.GetAverage() <= globalConfig.linkOutgoingBandwidth) || (globalConfig.linkOutgoingBandwidth <= 0))) {
+	if (backlog.active) {
+		// at most ~25ms worth of packets in one burst
+		const float maxTokens = backlog.rate * 0.025f + mtu;
+
+		backlog.tokens = std::min(backlog.tokens + backlog.rate * (curTime - backlog.lastTokenTime).toSecsf(), maxTokens);
+		backlog.lastTokenTime = curTime;
+	}
+
+	while (CanSendPacket()) {
 		Packet buf(lastInOrder, nak);
 
 		if (nak > 0) {
@@ -972,7 +1003,7 @@ void UDPConnection::SendIfNecessary(bool flushed)
 		while (true) {
 			// NB: if maxResend equals 0, then resendRequested is empty and iterators will be invalid
 			const bool canResend = (maxResend > 0) && ((buf.GetSize() + CalcResendSize()) <= mtu);
-			const bool canSendNew = !newChunks.empty() && ((buf.GetSize() + newChunks[0]->GetSize()) <= mtu);
+			const bool canSendNew = !newChunks.empty() && ((buf.GetSize() + newChunks[0]->GetSize()) <= mtu) && !BacklogWindowFull();
 
 			if (!canResend && !canSendNew)
 				break;
@@ -1053,6 +1084,9 @@ void UDPConnection::SendPacket(Packet& pkt)
 	outgoing.DataSent(sendBuffer.size());
 	lastPacketSendTime = spring_gettime();
 
+	if (backlog.active)
+		backlog.tokens -= static_cast<float>(sendBuffer.size());
+
 	ip::udp::socket::message_flags flags = 0;
 	asio::error_code err;
 
@@ -1069,6 +1103,11 @@ void UDPConnection::SendPacket(Packet& pkt)
 
 void UDPConnection::AckChunks(int lastAck)
 {
+	if (lastAck > lastAckedChunkNum) {
+		lastAckedChunkNum = lastAck;
+		lastAckTime = spring_gettime();
+	}
+
 	while (!unackedChunks.empty() && (lastAck >= (*unackedChunks.begin())->chunkNumber)) {
 		unackedChunks.pop_front();
 	}
@@ -1099,6 +1138,123 @@ void UDPConnection::RequestResend(ChunkPtr ptr, bool noSort)
 }
 
 
+
+bool UDPConnection::CanSendPacket() const
+{
+	if (globalConfig.linkOutgoingBandwidth <= 0)
+		return true;
+
+	if (backlog.active)
+		return (backlog.tokens > 0.0f);
+
+	return (outgoing.GetAverage() <= globalConfig.linkOutgoingBandwidth);
+}
+
+bool UDPConnection::BacklogWindowFull() const
+{
+	// unacked data is capped at about a second's worth of the rate (two at the
+	// starting rate), so a receiver that acks slowly (e.g. still loading) is not
+	// sent more than it takes in
+	const float window = std::max(backlog.rate, globalConfig.linkOutgoingBandwidth * 2.0f);
+
+	return (backlog.active && (unackedChunks.size() * maxChunkSize) >= window);
+}
+
+void UDPConnection::StartBacklogRate(spring_time curTime)
+{
+	const float minRate = globalConfig.linkOutgoingBandwidth;
+	const float maxRate = globalConfig.linkOutgoingBacklogBandwidth;
+
+	if (minRate <= 0.0f || maxRate <= minRate)
+		return;
+
+	backlog = {};
+	backlog.active = true;
+	backlog.rate = minRate;
+	backlog.threshold = maxRate;
+	backlog.lastTokenTime = curTime;
+	backlog.lastStepTime = curTime;
+	backlog.lastCutTime = curTime;
+	backlog.stepAckedChunkNum = lastAckedChunkNum;
+
+	// acks before this point say nothing about the rate
+	lastAckTime = curTime;
+}
+
+void UDPConnection::UpdateBacklogRate(spring_time curTime)
+{
+	if (!backlog.active)
+		return;
+
+	const float minRate = globalConfig.linkOutgoingBandwidth;
+	const float maxRate = globalConfig.linkOutgoingBacklogBandwidth;
+
+	// data that chunk creation or the sender had to leave behind: the rate holds it back
+	const bool waiting = (backlog.dataWaiting || !newChunks.empty());
+
+	// once the average is under the normal limit again, that limit lets new data through as before
+	if (minRate <= 0.0f || maxRate <= minRate || (!waiting && outgoing.GetAverage() <= minRate)) {
+		backlog.active = false;
+		return;
+	}
+
+	if ((curTime - backlog.lastStepTime) < spring_msecs(100))
+		return;
+
+	const bool lossSinceStep = backlog.lossSinceStep;
+	const bool ackedSinceStep = (lastAckedChunkNum > backlog.stepAckedChunkNum);
+
+	backlog.lastStepTime = curTime;
+	backlog.lossSinceStep = false;
+	backlog.stepAckedChunkNum = lastAckedChunkNum;
+	backlog.rate = std::min(backlog.rate, maxRate);
+
+	// the rate only learns something while data waits for it
+	if (!waiting)
+		return;
+
+	// no ack for a second while data waits: treat as loss
+	if (!unackedChunks.empty() && (curTime - lastAckTime) > spring_msecs(1000)) {
+		if ((curTime - backlog.lastCutTime) > spring_msecs(1000)) {
+			backlog.rate = std::max(minRate, backlog.rate * 0.5f);
+			backlog.threshold = backlog.rate;
+			backlog.lastCutTime = curTime;
+		}
+
+		return;
+	}
+
+	// grow only while the receiver takes data in, the rate is what holds data
+	// back, and everything sent ahead of the last cut has been acked
+	if (lossSinceStep || !ackedSinceStep || BacklogWindowFull() || lastAckedChunkNum < backlog.cutChunkNum)
+		return;
+
+	if (backlog.rate < backlog.threshold) {
+		backlog.rate *= 1.25f;
+	} else {
+		backlog.rate += minRate * 0.25f;
+	}
+
+	backlog.rate = std::min(backlog.rate, maxRate);
+}
+
+void UDPConnection::CutBacklogRate(spring_time curTime, std::int32_t lostChunkNum)
+{
+	if (!backlog.active)
+		return;
+
+	// any loss report holds the rate for this step
+	backlog.lossSinceStep = true;
+
+	// one cut per round of sent data: chunks sent before the last cut can still be reported lost
+	if (lostChunkNum <= backlog.cutChunkNum)
+		return;
+
+	backlog.cutChunkNum = unackedChunks.empty() ? lostChunkNum : unackedChunks.back()->chunkNumber;
+	backlog.rate = std::max(float(globalConfig.linkOutgoingBandwidth), backlog.rate * 0.5f);
+	backlog.threshold = backlog.rate;
+	backlog.lastCutTime = curTime;
+}
 
 void UDPConnection::BandwidthUsage::UpdateTime(unsigned newTime)
 {
