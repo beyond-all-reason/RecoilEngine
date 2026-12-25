@@ -346,6 +346,15 @@ void CVFSHandler::UnMapArchives(bool reload)
 		// menu persists reload, but controller is always reset
 		files[Section::Menu].clear();
 
+		// a solid 7z map keeps its whole decoded content for faster reads, and stashed
+		// archives are never closed: do not carry that through all the following games
+		for (const Section section: {Section::Map, Section::TempMap}) {
+			for (const auto& pair: archives[section]) {
+				if (pair.second != nullptr)
+					pair.second->FreeBuffers();
+			}
+		}
+
 		// stash archives when reloading from game to menu
 		for (const auto& pair: archives[Section::Mod]) {
 			archives[Section::TempMod ].insert(pair);
