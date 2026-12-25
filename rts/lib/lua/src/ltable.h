@@ -13,7 +13,10 @@
 #define gnode(t,i)	(&(t)->node[i])
 #define gkey(n)		(&(n)->i_key.nk)
 #define gval(n)		(&(n)->i_val)
-#define gnext(n)	((n)->i_key.nk.next)
+/* offset from a node to the next node of its chain, 0 at the end of the chain */
+#define gnextoff(n)	((n)->i_key.nk.next)
+/* next node of the chain, or NULL at its end */
+#define gnext(n)	(gnextoff(n) != 0 ? (n) + gnextoff(n) : NULL)
 
 #define key2tval(n)	(&(n)->i_key.tvk)
 

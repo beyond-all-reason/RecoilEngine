@@ -323,7 +323,10 @@ typedef union Closure {
 typedef union TKey {
   struct {
     TValuefields;
-    struct Node *next;  /* for chaining */
+    /* for chaining: offset to the next node of the chain, 0 at its end.
+    ** It lies in the padding after `tt', so a key must be written member
+    ** by member, never as a whole TValue through `tvk' */
+    int next;
   } nk;
   TValue tvk;
 } TKey;

@@ -108,7 +108,7 @@ union creg_TKey {
 	struct {
 		creg_Value value;
 		int tt;
-		creg_Node *next;  /* for chaining */
+		int next;  /* for chaining: offset to the next node, 0 at the end */
 	} nk;
 	creg_TValue tvk;
 };
@@ -747,7 +747,7 @@ void creg_TValue::Serialize(creg::ISerializer* s)
 void creg_Node::Serialize(creg::ISerializer* s)
 {
 	SerializeInstance(s, &i_key.tvk);
-	SerializePtr(s, &i_key.nk.next);
+	s->SerializeInt(&i_key.nk.next, sizeof(i_key.nk.next));
 }
 
 
