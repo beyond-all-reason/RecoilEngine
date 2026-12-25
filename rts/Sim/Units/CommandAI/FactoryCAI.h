@@ -32,6 +32,7 @@ public:
 	void DecreaseQueueCount(const Command& c, int& buildOption);
 	void FactoryFinishBuild(const Command& command);
 	void ExecuteStop(Command& c);
+	void SendUnitIdle();
 
 	CCommandQueue newUnitCommands;
 
