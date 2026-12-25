@@ -357,7 +357,13 @@ bool CFactory::IsCurrentBuildeeMatchingBuildQueueFront(const CCommandQueue& buil
 	if (curBuild == nullptr || buildQueue.empty())
 		return false;
 
-	return curBuild->unitDef->id == -buildQueue.front().GetID();
+	// a wait only pauses the build order behind it
+	const size_t orderIdx = (buildQueue.front().GetID() == CMD_WAIT);
+
+	if (orderIdx >= buildQueue.size())
+		return false;
+
+	return curBuild->unitDef->id == -buildQueue[orderIdx].GetID();
 }
 
 void CFactory::DependentDied(CObject* o)
