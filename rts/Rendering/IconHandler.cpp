@@ -98,7 +98,7 @@ bool CIconHandler::UpdateAtlasData(size_t atlasIdx)
 		for (const auto& [iconName, uniqSubTexName] : atlas->GetNameToUniqueSubTexMap()) {
 			auto it = uniqueSubTexMap.find(uniqSubTexName);
 			auto& item = iconsData[*iconsMap.try_get(iconName)];
-			item.SetTexCoords(AtlasedTexture{ it->second.subTexCoords, 0 });
+			item.SetTexCoords(AtlasedTexture{ it->second.subTexCoords, static_cast<uint32_t>(atlasIdx) });
 		}
 	}
 
@@ -115,7 +115,9 @@ bool CIconHandler::UpdateAtlasData(size_t atlasIdx)
 
 	for (const auto& [iconName, _] : atlas->GetNameToUniqueSubTexMap()) {
 		auto& item = iconsData[*iconsMap.try_get(iconName)];
-		item.SetTexCoords(atlas->GetTexture(iconName));
+		auto tc = atlas->GetTexture(iconName);       // position on the sheet
+		tc.pageNum = static_cast<uint32_t>(atlasIdx); // which sheet
+		item.SetTexCoords(tc);
 	}
 
 	const auto& defTC = iconsData[defaultIconIdx].GetTexCoords();
@@ -214,11 +216,20 @@ bool CIconHandler::AddIcon(
 	float drawOrder
 ) {
 	auto it = iconsMap.find(iconName);
-	if (it != iconsMap.end()) {
-		FreeIcon(iconName);
-	} else {
+	if (it == iconsMap.end()) {
+		// unknown name: new index line, new sheet
 		it = iconsMap.emplace(iconName, iconsData.size()).first;
 		iconsData.emplace_back();
+	} else if (iconName != "default" && it->second == defaultIconIdx) {
+		// freed name: give it its own sheet again
+		it->second = iconsData.size();
+		iconsData.emplace_back();
+	} else {
+		// replacement: same slot, only undo what the old sheet contributed
+		const auto& old = iconsData[it->second];
+		drawOrderIconCount -= (old.GetDrawOrder() != 0.0f);
+		if (old.GetAtlasIndex() > 0)
+			atlasNeedsUpdate.set(old.GetAtlasIndex());
 	}
 
 	iconsData[it->second] = IconData{
