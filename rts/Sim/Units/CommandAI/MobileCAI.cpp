@@ -2044,6 +2044,11 @@ void CMobileCAI::UnloadDrop(Command& c)
 	const auto& transportees = owner->transportedUnits;
 	CUnit* transportee = GetTransporteeFromUnloadOrder(c, transportees);
 	
+	if (transportee == nullptr) {
+		StopMoveAndFinishCommand(); // FIXME: UnloadLand() has StopMoveAndFinishCommand here, is the difference meaningful?
+		return;
+	}
+
 	if (am != nullptr) {
 		pos.y = CGround::GetHeightAboveWater(pos.x, pos.z);
 		am->maxDrift = 1.0f;
