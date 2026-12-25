@@ -4,6 +4,7 @@
 #define SAFE_UTIL_H
 
 #include <limits>
+#include <cstdint>
 #include <cstring>
 #include <type_traits>
 #include <memory>
@@ -46,6 +47,53 @@ namespace spring {
 			return a;
 
 		return (a / b);
+	}
+
+	constexpr int SaturatingAdd(int lhs, int rhs)
+	{
+		const std::int64_t sum = static_cast<std::int64_t>(lhs) + rhs;
+		if (sum > std::numeric_limits<int>::max())
+			return std::numeric_limits<int>::max();
+		if (sum < std::numeric_limits<int>::min())
+			return std::numeric_limits<int>::min();
+		return static_cast<int>(sum);
+	}
+
+	constexpr int SaturatingMultiply(int lhs, int rhs)
+	{
+		const std::int64_t product = static_cast<std::int64_t>(lhs) * rhs;
+		if (product > std::numeric_limits<int>::max())
+			return std::numeric_limits<int>::max();
+		if (product < std::numeric_limits<int>::min())
+			return std::numeric_limits<int>::min();
+		return static_cast<int>(product);
+	}
+
+	// Match x86 CVTTSS2SI for synced code. Out-of-range casts (including NaN)
+	// are undefined in C++, and ARM64 would saturate positive overflow to INT_MAX.
+	constexpr int SyncedFloatToInt(float value)
+	{
+		constexpr int minInt = std::numeric_limits<int>::min();
+		// INT_MAX rounds up to 2^31 as a float, so the upper bound is exclusive.
+		constexpr float limit = -static_cast<float>(minInt);
+		return (value >= -limit && value < limit) ? static_cast<int>(value) : minInt;
+	}
+
+	constexpr short SyncedFloatToShort(float value)
+	{
+		return static_cast<short>(SyncedFloatToInt(value));
+	}
+
+	// Clamp before converting so out-of-range values never enter an undefined float-to-int cast.
+	// The bounds used for map coordinates and search radii are exactly representable as floats.
+	constexpr int ClampFloatToInt(float value, int minValue, int maxValue)
+	{
+		if (value >= static_cast<float>(maxValue))
+			return maxValue;
+		// This also maps NaN to the lower bound.
+		if (!(value > static_cast<float>(minValue)))
+			return minValue;
+		return static_cast<int>(value);
 	}
 
 	// Updated version of https://stackoverflow.com/questions/49658182/does-c-have-an-equivalent-boostnumeric-castdesttypesourcetype

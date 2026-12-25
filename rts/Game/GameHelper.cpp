@@ -8,6 +8,7 @@
 #include "Lua/LuaUI.h"
 #include "Map/Ground.h"
 #include "Map/MapDamage.h"
+#include "Map/MapPosition.h"
 #include "Map/ReadMap.h"
 #include "Sim/Features/Feature.h"
 #include "Sim/Features/FeatureDef.h"
@@ -38,6 +39,7 @@
 #include "Sim/Weapons/WeaponDefHandler.h"
 #include "Sim/Weapons/Weapon.h"
 #include "System/EventHandler.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 #include "System/Sound/ISoundChannels.h"
 
@@ -167,8 +169,13 @@ void CGameHelper::DoExplosionDamage(
 		// damage directly
 		unit->DoDamage(expDamages, expImpulse, owner, weaponDefID, projectileID);
 	} else {
-		// damage later
-		waitingDamages[(gs->frameNum + int(expDist / expSpeed) - (DIRECT_EXPLOSION_DAMAGE_SPEED_SCALE - 1)) & (waitingDamages.size() - 1)].emplace_back(std::move(expDamages), expImpulse, ((owner != nullptr)? owner->id: -1), unit->id, weaponDefID, projectileID);
+		const int delay = (expSpeed == 0.0f)
+			? 0
+			: spring::SyncedFloatToInt(expDist / expSpeed);
+
+		// Wrap in unsigned arithmetic before masking the ring buffer index.
+		const unsigned int frame = static_cast<unsigned int>(gs->frameNum) + delay - (DIRECT_EXPLOSION_DAMAGE_SPEED_SCALE - 1);
+		waitingDamages[frame & (waitingDamages.size() - 1)].emplace_back(std::move(expDamages), expImpulse, ((owner != nullptr)? owner->id: -1), unit->id, weaponDefID, projectileID);
 	}
 }
 
@@ -1088,12 +1095,13 @@ float3 CGameHelper::ClosestBuildPos(
 	RECOIL_DETAILED_TRACY_ZONE;
 	if (unitDef == nullptr)
 		return -RgtVector;
+	if (!IsSafeMapPosition(worldPos))
+		return -RgtVector;
 
 	CFeature* feature = nullptr;
 
 	const int allyTeam = teamHandler.AllyTeam(team);
-	const int rawRadius = static_cast<int>(searchRadius / BUILD_SQUARE_SIZE);
-	const int maxRadius = std::clamp(rawRadius, 1, 128);
+	const int maxRadius = spring::ClampFloatToInt(searchRadius / BUILD_SQUARE_SIZE, 1, 128);
 
 	const auto& offsets = GetSearchOffsetTable(maxRadius);
 
@@ -1266,6 +1274,8 @@ CGameHelper::BuildSquareStatus CGameHelper::TestUnitBuildSquare(
 
 	const float3 testPos = buildInfo.pos;
 	      float3 sqrPos;
+	if (!IsSafeMapPosition(testPos))
+		return BUILDSQUARE_BLOCKED;
 
 	const int x1 = int(testPos.x / SQUARE_SIZE) - (xsize >> 1), x2 = x1 + xsize;
 	const int z1 = int(testPos.z / SQUARE_SIZE) - (zsize >> 1), z2 = z1 + zsize;

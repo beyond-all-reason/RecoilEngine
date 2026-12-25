@@ -50,7 +50,8 @@ void CExplosiveProjectile::Update()
 	RECOIL_DETAILED_TRACY_ZONE;
 	CProjectile::Update();
 
-	if (--ttl == 0) {
+	DecrementTimeToLive();
+	if (ttl == 0) {
 		Collision();
 	} else {
 		if (ttl > 0)

@@ -1,6 +1,7 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "LuaSyncedRead.h"
+#include "System/SafeUtil.h"
 
 #include "LuaInclude.h"
 
@@ -24,6 +25,7 @@
 #include "Map/MapDamage.h"
 #include "Map/MapInfo.h"
 #include "Map/MapParser.h"
+#include "Map/MapPosition.h"
 #include "Map/ReadMap.h"
 #include "Rendering/Env/GrassDrawer.h"
 #include "Rendering/Models/IModelParser.h"
@@ -1431,7 +1433,8 @@ int LuaSyncedRead::GetVectorFromHeading(lua_State* L)
  */
 int LuaSyncedRead::GetFacingFromHeading(lua_State* L)
 {
-	lua_pushnumber(L, ::GetFacingFromHeading(luaL_checknumber(L, 1)));
+	const short heading = spring::SyncedFloatToShort(luaL_checknumber(L, 1));
+	lua_pushnumber(L, ::GetFacingFromHeading(heading));
 	return 1;
 }
 
@@ -8036,10 +8039,10 @@ static void ParseMapCoords(lua_State* L, const char* caller,
 	}
 
 	// quantize and clamp
-	tx1 = std::clamp((int)(fx1 / SQUARE_SIZE), 0, mapDims.mapxm1);
-	tx2 = std::clamp((int)(fx2 / SQUARE_SIZE), 0, mapDims.mapxm1);
-	tz1 = std::clamp((int)(fz1 / SQUARE_SIZE), 0, mapDims.mapym1);
-	tz2 = std::clamp((int)(fz2 / SQUARE_SIZE), 0, mapDims.mapym1);
+	tx1 = spring::ClampFloatToInt(fx1 / SQUARE_SIZE, 0, mapDims.mapxm1);
+	tx2 = spring::ClampFloatToInt(fx2 / SQUARE_SIZE, 0, mapDims.mapxm1);
+	tz1 = spring::ClampFloatToInt(fz1 / SQUARE_SIZE, 0, mapDims.mapym1);
+	tz2 = spring::ClampFloatToInt(fz2 / SQUARE_SIZE, 0, mapDims.mapym1);
 }
 
 
@@ -8214,6 +8217,10 @@ int LuaSyncedRead::TestMoveOrder(lua_State* L)
 	const bool testTerrain = luaL_optboolean(L, 8, true);
 	const bool testObjects = luaL_optboolean(L, 9, true);
 	const bool centerOnly = luaL_optboolean(L, 10, false);
+	if (!IsSafeMapPosition(pos)) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
 
 	bool los = false;
 	bool ret = false;
@@ -8265,6 +8272,10 @@ int LuaSyncedRead::TestBuildOrder(lua_State* L)
 	bi.buildFacing = LuaUtils::ParseFacing(L, __func__, 5);
 	bi.def = unitDef;
 	bi.pos = {luaL_checkfloat(L, 2), luaL_checkfloat(L, 3), luaL_checkfloat(L, 4)};
+	if (!IsSafeMapPosition(bi.pos)) {
+		lua_pushnumber(L, CGameHelper::BUILDSQUARE_BLOCKED);
+		return 1;
+	}
 	bi.pos = CGameHelper::Pos2BuildPos(bi, CLuaHandle::GetHandleSynced(L));
 	CFeature* feature;
 
@@ -8404,7 +8415,8 @@ int LuaSyncedRead::ClosestBuildPos(lua_State* L)
 
 	const float searchRadius = luaL_checkfloat(L, 6);
 
-	const int minDistance = luaL_checkfloat(L, 7);
+	const int maxDistance = std::max(mapDims.mapx, mapDims.mapy);
+	const int minDistance = spring::ClampFloatToInt(luaL_checkfloat(L, 7), -maxDistance, maxDistance);
 	const int buildFacing = luaL_checkint(L, 8);
 
 	const float3 worldPos = {luaL_checkfloat(L, 3), luaL_checkfloat(L, 4), luaL_checkfloat(L, 5)};

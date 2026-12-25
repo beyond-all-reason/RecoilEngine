@@ -3,6 +3,7 @@
 
 #include "UnitDef.h"
 #include "UnitDefHandler.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 #include "System/float3.h"
 
@@ -18,13 +19,13 @@ BuildInfo::BuildInfo()
 BuildInfo::BuildInfo(const UnitDef* def, const float3& pos, int facing)
 	: def(def)
 	, pos(pos)
-	, buildFacing(std::abs(facing) % NUM_FACINGS)
+	, buildFacing(std::abs(facing % NUM_FACINGS))
 {}
 
 BuildInfo::BuildInfo(const std::string& name, const float3& pos, int facing)
 	: def(unitDefHandler->GetUnitDefByName(name))
 	, pos(pos)
-	, buildFacing(std::abs(facing) % NUM_FACINGS)
+	, buildFacing(std::abs(facing % NUM_FACINGS))
 {}
 
 
@@ -64,7 +65,7 @@ bool BuildInfo::Parse(const Command& c)
 	buildFacing = FACING_SOUTH;
 
 	if (c.GetNumParams() == 4)
-		buildFacing = std::abs(int(c.GetParam(3))) % NUM_FACINGS;
+		buildFacing = std::abs(spring::SyncedFloatToInt(c.GetParam(3)) % NUM_FACINGS);
 
 	return true;
 }

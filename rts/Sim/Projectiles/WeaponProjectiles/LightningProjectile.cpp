@@ -44,7 +44,8 @@ CLightningProjectile::CLightningProjectile(const ProjectileParams& params): CWea
 void CLightningProjectile::Update()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (--ttl <= 0) {
+	DecrementTimeToLive();
+	if (ttl <= 0) {
 		deleteMe = true;
 	} else {
 		explGenHandler.GenExplosion(

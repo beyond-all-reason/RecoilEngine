@@ -3,6 +3,7 @@
 #include "MoveDefHandler.h"
 #include "Lua/LuaParser.h"
 #include "Map/MapInfo.h"
+#include "Map/MapPosition.h"
 #include "MoveMath/MoveMath.h"
 #include "Sim/Misc/YardmapStatusEffectsMap.h"
 #include "Sim/Misc/GlobalConstants.h"
@@ -13,6 +14,7 @@
 #include "System/Exceptions.h"
 #include "System/CRC.h"
 #include "System/SpringMath.h"
+#include "System/SafeUtil.h"
 #include "System/StringHash.h"
 #include "System/StringUtil.h"
 
@@ -372,12 +374,12 @@ bool MoveDef::DoRawSearch(
 	const float goalRadiusSq = Square(goalRadius);
 
 	const int2 startBlock
-		( std::clamp(int(startPos.x / SQUARE_SIZE), 0, mapDims.mapxm1)
-		, std::clamp(int(startPos.z / SQUARE_SIZE), 0, mapDims.mapym1)
+		( spring::ClampFloatToInt(startPos.x / SQUARE_SIZE, 0, mapDims.mapxm1)
+		, spring::ClampFloatToInt(startPos.z / SQUARE_SIZE, 0, mapDims.mapym1)
 		);
 	const int2 endBlock
-		( std::clamp(int((endPos.x + rightDir) / SQUARE_SIZE), 0, mapDims.mapxm1)
-		, std::clamp(int((endPos.z + upDir) / SQUARE_SIZE), 0, mapDims.mapym1)
+		( spring::ClampFloatToInt((endPos.x + rightDir) / SQUARE_SIZE, 0, mapDims.mapxm1)
+		, spring::ClampFloatToInt((endPos.z + upDir) / SQUARE_SIZE, 0, mapDims.mapym1)
 		);
 	const int2 diffBlk = {std::abs(endBlock.x - startBlock.x), std::abs(endBlock.y - startBlock.y)};
 	const float speedModThreshold = modInfo.pfRawMoveSpeedThreshold;
@@ -635,6 +637,8 @@ bool MoveDef::TestMoveSquareRange(
 ) const {
 	RECOIL_DETAILED_TRACY_ZONE;
 	assert(testTerrain || testObjects);
+	if (!IsSafeMapPosition(rangeMins))
+		return false;
 
 	const int xmid = int(rangeMins.x / SQUARE_SIZE);
 	const int zmid = int(rangeMins.z / SQUARE_SIZE);
@@ -689,6 +693,8 @@ bool MoveDef::TestMovePositionForObjects(
 	int thread
 ) const {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (!IsSafeMapPosition(testMovePos))
+		return false;
 	const int xmid = int(testMovePos.x / SQUARE_SIZE);
 	const int zmid = int(testMovePos.z / SQUARE_SIZE);
 
@@ -716,6 +722,8 @@ bool MoveDef::TestMovePositionForObjects(
 }
 
 bool MoveDef::IsInExitOnly(const float3 testMovePos) const {
+	if (!IsSafeMapPosition(testMovePos))
+		return false;
 	const int xmid = int(testMovePos.x / SQUARE_SIZE);
 	const int zmid = int(testMovePos.z / SQUARE_SIZE);
 

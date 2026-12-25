@@ -138,7 +138,7 @@ callIn notes:
 - QueryLandingPad should return an array (table) of all pieces
 - BeginTransport and QueryTransport take unitID instead of unit->height*65536,
   use 'local height = Spring.GetUnitHeight(unitID)' to get the height.
-- TransportDrop takes x,y,z instead of PACKXZ(x,z)
+- TransportDrop takes x,y,z instead of PackXZ(x,z)
 - AimWeapon for a shield (plasma repulser) takes no arguments instead of 0,0
 - Shot takes no arguments instead of 0
 - new callins MoveFinished and TurnFinished, see below
@@ -1276,10 +1276,10 @@ int CLuaUnitScript::GetUnitValue(lua_State* L, CUnitScript* script, int arg)
 			int x, z;
 			lua_rawgeti(L, arg, 1); x = luaL_checkint(L, -1); lua_pop(L, 1);
 			lua_rawgeti(L, arg, 2); z = luaL_checkint(L, -1); lua_pop(L, 1);
-			p[a] = PACKXZ(x, z);
+			p[a] = PackXZ(x, z);
 		}
 		else {
-			p[a] = (int)luaL_optnumber(L, arg, 0);
+			p[a] = spring::SyncedFloatToInt(luaL_optnumber(L, arg, 0));
 		}
 	}
 
@@ -1344,7 +1344,7 @@ int CLuaUnitScript::SetUnitValue(lua_State* L, CUnitScript* script, int arg)
 	else {
 		const int x = luaL_checkint(L, arg++);
 		const int z = luaL_checkint(L, arg++);
-		param = PACKXZ(x, z);
+		param = PackXZ(x, z);
 	}
 	script->SetUnitVal(val, param);
 	return 0;

@@ -4841,7 +4841,7 @@ void CLuaHandle::Cob2Lua(const LuaHashString& name, const CUnit* unit,
 			if (lua_isnumber(L, -2) && lua_isnumber(L, -1)) {
 				const int x = lua_toint(L, -2);
 				const int z = lua_toint(L, -1);
-				args[a] = PACKXZ(x, z);
+				args[a] = PackXZ(x, z);
 			} else {
 				args[a] = 0;
 			}

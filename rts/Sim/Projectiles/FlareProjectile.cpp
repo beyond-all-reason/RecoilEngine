@@ -10,6 +10,9 @@
 #include "Sim/Projectiles/WeaponProjectiles/MissileProjectile.h"
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Units/Unit.h"
+#include "System/SafeUtil.h"
+
+#include <cstdint>
 
 #include "System/Misc/TracyDefs.h"
 
@@ -34,7 +37,7 @@ CFlareProjectile::CFlareProjectile(const float3& pos, const float3& speed, CUnit
 	CProjectile(pos, speed, owner, true, false, false),
 
 	activateFrame(activateFrame),
-	deathFrame(activateFrame + ((owner != nullptr)? owner->unitDef->flareTime: 1)),
+	deathFrame(spring::SaturatingAdd(activateFrame, (owner != nullptr)? owner->unitDef->flareTime: 1)),
 
 	numSubProjs(0),
 	maxSubProjs(std::min((owner != nullptr)? owner->unitDef->flareSalvoSize: 0, int(std::tuple_size_v<decltype(subProjPos)>))),
@@ -74,7 +77,7 @@ void CFlareProjectile::Update()
 		SetVelocityAndSpeed((speed * 0.95f) + (UpVector * mygravity));
 
 		//FIXME: just spawn new flares, if new missiles incoming?
-		if (owner != nullptr && lastSubProj < (gs->frameNum - ownerDef->flareSalvoDelay) && numSubProjs < maxSubProjs) {
+		if (owner != nullptr && (static_cast<std::int64_t>(lastSubProj) + ownerDef->flareSalvoDelay) < gs->frameNum && numSubProjs < maxSubProjs) {
 			subProjPos[numSubProjs] = owner->pos;
 			subProjVel[numSubProjs] = owner->speed;
 

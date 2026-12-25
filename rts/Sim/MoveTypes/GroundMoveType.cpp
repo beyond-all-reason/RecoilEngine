@@ -3,6 +3,8 @@
 // #undef NDEBUG
 
 #include "GroundMoveType.h"
+#include <cstdint>
+#include <limits>
 #include "MoveDefHandler.h"
 #include "Components/MoveTypesComponents.h"
 #include "ExternalAI/EngineOutHandler.h"
@@ -34,6 +36,7 @@
 #include "System/creg/STL_Tuple.h"
 #include "System/EventHandler.h"
 #include "System/Log/ILog.h"
+#include "System/SafeUtil.h"
 #include "System/FastMath.h"
 #include "System/SpringMath.h"
 #include "System/TimeProfiler.h"
@@ -3322,7 +3325,7 @@ bool CGroundMoveType::UpdateDirectControl()
 		ChangeSpeed(0.0f, false, true);
 	}
 
-	const short unitTurnRate = FloatToHeading(turnRate);
+	const short unitTurnRate = spring::SyncedFloatToShort(turnRate);
 	if (unitCon.left ) { ChangeHeading(owner->heading + unitTurnRate); turnSign =  1.0f; }
 	if (unitCon.right) { ChangeHeading(owner->heading - unitTurnRate); turnSign = -1.0f; }
 
@@ -3339,6 +3342,15 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
 	const float3 prevPos = unit->pos;
 	const float3 newPos = unit->pos + moveDir;
 	resultantMove = moveDir;
+	// Keep square coordinates below the range where float loses integer precision.
+	constexpr float maxSafePosition = (1u << std::numeric_limits<float>::digits) * SQUARE_SIZE;
+	if (!(prevPos.x > -maxSafePosition && prevPos.x < maxSafePosition &&
+	      prevPos.z > -maxSafePosition && prevPos.z < maxSafePosition &&
+	       newPos.x > -maxSafePosition && newPos.x < maxSafePosition &&
+	       newPos.z > -maxSafePosition && newPos.z < maxSafePosition)) {
+		resultantMove = ZeroVector;
+		return;
+	}
 
 	// The series of tests done here will benefit from using the same cached results.
 	MoveDef* md = unit->moveDef;
@@ -3352,11 +3364,11 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
 		virtualObject.DisableHeightChecks();
 
 	auto toMapSquare = [](float3 pos) {
-		return int2({int(pos.x / SQUARE_SIZE), int(pos.z / SQUARE_SIZE)});
+		return int2({spring::SyncedFloatToInt(pos.x / SQUARE_SIZE), spring::SyncedFloatToInt(pos.z / SQUARE_SIZE)});
 	};
 
 	auto toSquareId = [](int2 square) {
-		return (square.y * mapDims.mapx) + square.x;
+		return (static_cast<int64_t>(square.y) * mapDims.mapx) + square.x;
 	};
 
 	auto isSquareOpen = [this, md, unit, &tempNum, thread, &toMapSquare, &virtualObject, &queryState, &isSubmersible](float3 pos) {
@@ -3390,7 +3402,7 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
 
 	const int2 prevSquare = toMapSquare(prevPos);
 	const int2 newSquare = toMapSquare(newPos);
-	const int newPosStartSquare = toSquareId(newSquare);
+	const int64_t newPosStartSquare = toSquareId(newSquare);
 	if (!positionStuck && toSquareId(prevSquare) == newPosStartSquare) { return; }
 
 	bool isSquareBlocked = !isSquareOpen(newPos);
@@ -3429,7 +3441,7 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
 		const float speed = moveDir.Length2D();
 
 		auto tryToMove =
-				[this, &isSquareOpen, &prevPos, &newPosStartSquare, &resultantMove]
+				[this, &isSquareOpen, &prevPos, &newPosStartSquare, &resultantMove, &toMapSquare, &toSquareId]
 				(const float3& newPos, float3 posOffset, float maxDisplacement = 0.f)
 			{
 			// units are moved in relation to their previous position.
@@ -3438,7 +3450,7 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
 				offsetFromPrev.SafeNormalize2D() *= maxDisplacement;
 			}
 			float3 posToTest = prevPos + offsetFromPrev;
-			int curSquare = int(posToTest.z / SQUARE_SIZE)*mapDims.mapx + int(posToTest.x / SQUARE_SIZE);
+			const int64_t curSquare = toSquareId(toMapSquare(posToTest));
 			if (curSquare != newPosStartSquare) {
 				bool updatePos = isSquareOpen(posToTest);
 				if (updatePos) {
@@ -3720,7 +3732,7 @@ bool CGroundMoveType::SetMemberValue(unsigned int memberHash, void* memberValue)
 		const auto pred = [memberHash](const std::pair<unsigned int, short*>& p) { return (memberHash == p.first); };
 		const auto iter = std::find_if(gmtMemberData.shorts.begin(), gmtMemberData.shorts.end(), pred);
 		if (iter != gmtMemberData.shorts.end()) {
-			*(iter->second) = short(*(reinterpret_cast<float*>(memberValue))); // sic (see SetMoveTypeValue)
+			*(iter->second) = spring::SyncedFloatToShort(*(reinterpret_cast<float*>(memberValue))); // sic (see SetMoveTypeValue)
 			return true;
 		}
 	}

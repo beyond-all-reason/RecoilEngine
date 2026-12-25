@@ -1483,7 +1483,7 @@ void CCommandAI::ExecuteAttack(Command& c)
 	assert(owner->unitDef->canAttack);
 
 	if (inCommand == CMD_ATTACK) {
-		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(int(c.GetParam(0))) == 0)) {
+		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(spring::SyncedFloatToInt(c.GetParam(0))) == 0)) {
 			FinishCommand();
 			return;
 		}

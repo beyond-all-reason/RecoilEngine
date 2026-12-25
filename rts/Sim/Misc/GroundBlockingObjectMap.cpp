@@ -11,6 +11,7 @@
 #include "Sim/Path/IPathManager.h"
 #include "Sim/Units/Unit.h"
 #include "System/ContainerUtil.h"
+#include "System/SafeUtil.h"
 #include "System/SpringHash.h"
 
 #include "System/Misc/TracyDefs.h"
@@ -168,8 +169,8 @@ CSolidObject* CGroundBlockingObjectMap::GroundBlocked(int x, int z) const {
 
 CSolidObject* CGroundBlockingObjectMap::GroundBlocked(const float3& pos) const {
 	RECOIL_DETAILED_TRACY_ZONE;
-	const int xSqr = int(pos.x / SQUARE_SIZE);
-	const int zSqr = int(pos.z / SQUARE_SIZE);
+	const int xSqr = spring::SyncedFloatToInt(pos.x / SQUARE_SIZE);
+	const int zSqr = spring::SyncedFloatToInt(pos.z / SQUARE_SIZE);
 	return (GroundBlocked(xSqr, zSqr));
 }
 
@@ -200,8 +201,8 @@ bool CGroundBlockingObjectMap::GroundBlocked(int x, int z, const CSolidObject* i
 bool CGroundBlockingObjectMap::GroundBlocked(const float3& pos, const CSolidObject* ignoreObj) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	const int xSqr = static_cast<unsigned>(pos.x / SQUARE_SIZE);
-	const int zSqr = static_cast<unsigned>(pos.z / SQUARE_SIZE);
+	const int xSqr = spring::SyncedFloatToInt(pos.x / SQUARE_SIZE);
+	const int zSqr = spring::SyncedFloatToInt(pos.z / SQUARE_SIZE);
 	return (GroundBlocked(xSqr, zSqr, ignoreObj));
 }
 

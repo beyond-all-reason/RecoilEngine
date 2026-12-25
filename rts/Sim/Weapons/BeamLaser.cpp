@@ -15,6 +15,7 @@
 #include "Sim/Units/Unit.h"
 #include "Sim/Units/UnitDef.h"
 #include "System/Matrix44f.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 
 #include "System/Misc/TracyDefs.h"
@@ -103,7 +104,7 @@ void CBeamLaser::Init()
 	RECOIL_DETAILED_TRACY_ZONE;
 	if (!weaponDef->beamburst) {
 		salvoDelay = 0;
-		salvoSize = int(weaponDef->beamtime * GAME_SPEED);
+		salvoSize = spring::SyncedFloatToInt(weaponDef->beamtime * GAME_SPEED);
 		salvoSize = std::max(salvoSize, 1);
 
 		// multiply damage with this on each shot so the total damage done is correct
@@ -193,7 +194,8 @@ void CBeamLaser::UpdateSweep()
 	// FIXME:
 	//   reloadStatus is normally only set in UpdateFire and only if CanFire
 	//   (which is not true during sweeping, the integration should be better)
-	reloadStatus = gs->frameNum + int(reloadTime / owner->reloadSpeed);
+	const int reloadFrames = spring::SyncedFloatToInt(reloadTime / owner->reloadSpeed);
+	reloadStatus = spring::SaturatingAdd(gs->frameNum, reloadFrames);
 }
 
 void CBeamLaser::Update()

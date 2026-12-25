@@ -16,6 +16,7 @@
 #include "Sim/MoveTypes/HoverAirMoveType.h"
 #include "Sim/Units/Unit.h"
 #include "Sim/Units/UnitHandler.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 #include "System/Log/ILog.h"
 #include "System/SpringHash.h"
@@ -463,7 +464,7 @@ int LuaSyncedMoveCtrl::SetHeading(lua_State* L)
 	if (moveType == nullptr)
 		return 0;
 
-	const short heading = (short)luaL_checknumber(L, 2);
+	const short heading = spring::SyncedFloatToShort(luaL_checknumber(L, 2));
 	ASSERT_SYNCED((short)heading);
 	moveType->SetHeading(heading);
 	return 0;

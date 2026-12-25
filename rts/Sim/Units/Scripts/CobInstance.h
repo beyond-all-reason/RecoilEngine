@@ -5,9 +5,19 @@
 
 #include "UnitScript.h"
 #include "Sim/Units/Unit.h"
+#include "System/SafeUtil.h"
 
 
-#define PACKXZ(x,z) (((int)(x) << 16)+((int)(z) & 0xffff))
+inline int PackXZ(int x, int z)
+{
+	return static_cast<int>((static_cast<std::uint32_t>(x) << 16) | (static_cast<std::uint32_t>(z) & 0xffffu));
+}
+
+inline int PackXZ(float x, float z)
+{
+	return PackXZ(spring::SyncedFloatToInt(x), spring::SyncedFloatToInt(z));
+}
+
 #define UNPACKX(xz) ((signed short)((std::uint32_t)(xz) >> 16))
 #define UNPACKZ(xz) ((signed short)((std::uint32_t)(xz) & 0xffff))
 

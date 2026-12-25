@@ -24,6 +24,7 @@
 #include "Sim/Units/UnitTypes/Factory.h"
 #include "Sim/Units/CommandAI/BuilderCaches.h"
 #include "System/SpringMath.h"
+#include "System/SafeUtil.h"
 #include "System/StringUtil.h"
 #include "System/EventHandler.h"
 #include "System/Exceptions.h"
@@ -472,7 +473,7 @@ void CBuilderCAI::GiveCommandReal(const Command& c, bool fromSynced)
 
 	// don't guard yourself
 	if ((c.GetID() == CMD_GUARD) &&
-	    (c.GetNumParams() == 1) && ((int)c.GetParam(0) == owner->id)) {
+	    (c.GetNumParams() == 1) && (spring::SyncedFloatToInt(c.GetParam(0)) == owner->id)) {
 		return;
 	}
 
@@ -493,7 +494,7 @@ void CBuilderCAI::GiveCommandReal(const Command& c, bool fromSynced)
 		bi.pos = c.GetPos(0);
 
 		if (c.GetNumParams() == 4)
-			bi.buildFacing = abs((int)c.GetParam(3)) % NUM_FACINGS;
+			bi.buildFacing = std::abs(spring::SyncedFloatToInt(c.GetParam(3)) % NUM_FACINGS);
 
 		bi.def = unitDefHandler->GetUnitDefByID(-c.GetID());
 		bi.pos = CGameHelper::Pos2BuildPos(bi, true);
