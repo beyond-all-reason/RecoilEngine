@@ -757,12 +757,14 @@ std::string CMouseHandler::GetCurrentTooltip() const
 
 	const CUnit* unit = nullptr;
 	const CFeature* feature = nullptr;
+	int featureGhostID = -1;
 
 	{
-		dist = TraceRay::GuiTraceRay(camera->GetPos(), dir, range, nullptr, unit, feature, true, false, true);
+		dist = TraceRay::GuiTraceRay(camera->GetPos(), dir, range, nullptr, unit, feature, true, false, true, &featureGhostID);
 
 		if (unit    != nullptr) return CTooltipConsole::MakeUnitString(unit);
 		if (feature != nullptr) return CTooltipConsole::MakeFeatureString(feature);
+		if (featureGhostID >= 0) return CTooltipConsole::MakeFeatureGhostString(featureGhostID);
 	}
 
 	const string selTip = selectedUnitsHandler.GetTooltip();

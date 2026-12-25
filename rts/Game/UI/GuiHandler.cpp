@@ -1710,20 +1710,21 @@ int CGuiHandler::GetDefaultCommand(int x, int y, const float3& cameraPos, const 
 	{
 		const CUnit* unit = nullptr;
 		const CFeature* feature = nullptr;
+		int featureGhostID = -1;
 
 		if ((ir == minimap) && (minimap->FullProxy())) {
 			unit = minimap->GetSelectUnit(minimap->GetMapPosition(x, y));
 		} else {
 			const float viewRange = camera->GetFarPlaneDist() * 1.4f;
-			const float dist = TraceRay::GuiTraceRay(cameraPos, mouseDir, viewRange, nullptr, unit, feature, true);
+			const float dist = TraceRay::GuiTraceRay(cameraPos, mouseDir, viewRange, nullptr, unit, feature, true, false, true, &featureGhostID);
 			const float3 hit = cameraPos + mouseDir * dist;
 
 			// make sure the ray hit in the map
-			if (unit == nullptr && feature == nullptr && !hit.IsInBounds())
+			if (unit == nullptr && feature == nullptr && featureGhostID < 0 && !hit.IsInBounds())
 				return -1;
 		}
 
-		cmdID = selectedUnitsHandler.GetDefaultCmd(unit, feature);
+		cmdID = selectedUnitsHandler.GetDefaultCmd(unit, feature, featureGhostID);
 	}
 
 	// make sure the command is currently available
@@ -2373,13 +2374,16 @@ Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool pre
 			if (mouse->buttons[button].movement <= mouse->dragCircleCommandThreshold) {
 				const CUnit* unit = nullptr;
 				const CFeature* feature = nullptr;
-				const float dist2 = TraceRay::GuiTraceRay(cameraPos, mouseDir, camera->GetFarPlaneDist() * 1.4f, NULL, unit, feature, true);
+				int featureGhostID = -1;
+				const float dist2 = TraceRay::GuiTraceRay(cameraPos, mouseDir, camera->GetFarPlaneDist() * 1.4f, NULL, unit, feature, true, false, true, &featureGhostID);
 
 				if (dist2 > (camera->GetFarPlaneDist() * 1.4f - 300) && (commands[tempInCommand].type != CMDTYPE_ICON_UNIT_FEATURE_OR_AREA))
 					return defaultRet;
 
 				if (feature && commands[tempInCommand].type == CMDTYPE_ICON_UNIT_FEATURE_OR_AREA) { // clicked on feature
 					c.PushParam(unitHandler.MaxUnits() + feature->id);
+				} else if (featureGhostID >= 0 && commands[tempInCommand].type == CMDTYPE_ICON_UNIT_FEATURE_OR_AREA) { // clicked on a dead feature ghost
+					c.PushParam(unitHandler.MaxUnits() + featureGhostID);
 				} else if (unit && commands[tempInCommand].type != CMDTYPE_ICON_AREA) { // clicked on unit
 					if (c.GetID() == CMD_RESURRECT)
 						return defaultRet; // cannot resurrect units!

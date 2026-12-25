@@ -17,6 +17,8 @@ class CSolidObject;
 class CWorldObject;
 struct Command;
 struct UnitDef;
+struct FeatureGhostRecord;
+struct FeatureGhostSnapshot;
 
 
 class CBuilderCAI : public CMobileCAI
@@ -30,6 +32,7 @@ public:
 	void PostLoad();
 
 	int GetDefaultCmd(const CUnit* unit, const CFeature* feature);
+	int GetDefaultCmdFeatureGhost(const FeatureGhostSnapshot& ghost) override;
 	void SlowUpdate();
 
 	void FinishCommand();
@@ -50,6 +53,12 @@ public:
 
 	bool ReclaimObject(CSolidObject* o);
 	bool ResurrectObject(CFeature* feature);
+
+	// featureGhosts: the owner's allyteam's dead ghost of <featureID>, if any;
+	// sets <feature> to nullptr when the allyteam has not seen that feature yet
+	const FeatureGhostRecord* GetFeatureGhost(int featureID, CFeature*& feature) const;
+	// walks towards a dead ghost; false when it cannot get closer
+	bool MoveToFeatureGhost(const FeatureGhostSnapshot& ghost);
 
 	bool IsInBuildRange(const CWorldObject* obj) const;
 	bool IsInBuildRange(const float3& pos, const float radius) const;

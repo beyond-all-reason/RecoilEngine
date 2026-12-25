@@ -6,7 +6,11 @@
 #include "GlobalUnsynced.h"
 #include "Map/Ground.h"
 #include "Rendering/GlobalRendering.h"
+#include "Rendering/Features/FeatureDrawer.h"
+#include "Rendering/Features/FeatureDrawerData.h"
 #include "Sim/Features/Feature.h"
+#include "Sim/Features/FeatureGhosts.h"
+#include "Sim/Features/FeatureHandler.h"
 #include "Sim/Misc/CollisionHandler.h"
 #include "Sim/Misc/CollisionVolume.h"
 #include "Sim/Misc/GeometricObjects.h"
@@ -379,11 +383,15 @@ float GuiTraceRay(
 	const CFeature*& hitFeature,
 	bool useRadar,
 	bool groundOnly,
-	bool ignoreWater
+	bool ignoreWater,
+	int* hitFeatureGhostID
 ) {
 	RECOIL_DETAILED_TRACY_ZONE;
 	hitUnit = nullptr;
 	hitFeature = nullptr;
+
+	if (hitFeatureGhostID != nullptr)
+		*hitFeatureGhostID = -1;
 
 	if (dir == ZeroVector)
 		return -1.0f;
@@ -515,12 +523,64 @@ float GuiTraceRay(
 		}
 	}
 
+	// featureGhosts: dead feature ghosts of the local allyteam are hit like features
+	// (only for callers that can take a ghost ID; the ghost list is empty with full view)
+	int hitGhostID = -1;
+
+	if (hitFeatureGhostID != nullptr) {
+		const float3 rayEnd = start + dir * std::min(guiRayLength, maxRayLength);
+		const CFeatureGhosts& store = featureHandler.GetGhosts();
+
+		for (const CFeatureGhostObject* g: CFeatureDrawer::GetGhosts()) {
+			if (g->noSelect)
+				continue;
+
+			// the drawer's list is refreshed once per draw frame: skip ghosts the sim has dropped since
+			if (const FeatureGhostRecord* r = store.GetRecord(g->id, gu->myAllyTeam); r == nullptr || !r->IsDeadGhost())
+				continue;
+
+			// cheap reject before the volume test
+			const float3 toMid = g->midPos - start;
+			const float along = std::clamp(toMid.dot(dir), 0.0f, maxRayLength);
+
+			if ((start + dir * along).SqDistance(g->midPos) > Square(g->radius + g->selectionVolume.GetBoundingRadius() + g->selectionVolume.GetOffsets().Length()))
+				continue;
+
+			if (!CCollisionHandler::MouseHit(g->GetTransformMatrixRef(), g->relMidPos, g->radius, start, rayEnd, &g->selectionVolume, &cq))
+				continue;
+
+			const float hitDist = cq.GetHitPosDist(start, dir);
+
+			const bool factoryHitBeforeUnit = ( hitFactory && hitDist <  minEgressDist);
+			const bool unitHitInsideFactory = (!hitFactory && hitDist < minIngressDist);
+
+			// same rules as features, and the closest of the features and ghosts
+			if (hitFeature != nullptr || hitGhostID >= 0) {
+				if (hitDist >= minIngressDist)
+					continue;
+			} else if (hitUnit != nullptr && !factoryHitBeforeUnit && !unitHitInsideFactory) {
+				continue;
+			}
+
+			hitFactory = false;
+			minIngressDist = hitDist;
+
+			hitGhostID = g->id;
+			hitFeature = nullptr;
+			hitUnit = nullptr;
+		}
+	}
+
 	if ((minRayLength > 0.0f) && (maxRayLength < minIngressDist)) {
 		minIngressDist = minRayLength;
 
 		hitUnit    = nullptr;
 		hitFeature = nullptr;
+		hitGhostID = -1;
 	}
+
+	if (hitFeatureGhostID != nullptr)
+		*hitFeatureGhostID = hitGhostID;
 
 	return minIngressDist;
 }

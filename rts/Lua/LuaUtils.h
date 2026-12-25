@@ -36,6 +36,7 @@
 
 struct SolidObjectDef;
 struct SCommandDescription;
+struct FeatureGhostSnapshot;
 static constexpr int LUA_TABLE_VALUE_INDEX = -1;
 static constexpr int LUA_TABLE_KEY_INDEX = -2;
 
@@ -190,6 +191,18 @@ class LuaUtils {
 		static const UnitDef* EffectiveUnitDef(lua_State* L, const CUnit* unit);
 		static bool IsFeatureVisible(lua_State* L, const CFeature* feature);
 		static bool IsProjectileVisible(lua_State* L, const CProjectile* pro);
+
+		// what a Lua handle may know about a feature ID (modrule featureLOS.featureGhosts)
+		struct FeatureView {
+			// the live feature, if the handle sees it
+			const CFeature* live = nullptr;
+			// what the handle's allyteam last saw, if that differs from the live feature
+			const FeatureGhostSnapshot* snap = nullptr;
+
+			bool Valid() const { return (live != nullptr || snap != nullptr); }
+			bool IsDeadGhost() const { return (live == nullptr && snap != nullptr); }
+		};
+		static FeatureView GetFeatureView(lua_State* L, int featureID);
 
 		// Push helpers dependant on the above
 		static void PushAttackerDef(lua_State* L, const CUnit& attacker);

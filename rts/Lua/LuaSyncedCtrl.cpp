@@ -4913,7 +4913,11 @@ int LuaSyncedCtrl::TransferFeature(lua_State* L)
 	if (!teamHandler.IsValidTeam(teamId))
 		return 0;
 
+	const int oldAllyTeam = feature->allyteam;
+
+	featureHandler.GetGhosts().FeatureTeamChanging(feature, teamHandler.AllyTeam(teamId));
 	feature->ChangeTeam(teamId);
+	featureHandler.GetGhosts().FeatureTeamChanged(feature, oldAllyTeam);
 	return 0;
 }
 
@@ -4956,6 +4960,7 @@ int LuaSyncedCtrl::SetFeatureHealth(lua_State* L)
 	if (feature == nullptr)
 		return 0;
 
+	featureHandler.GetGhosts().FeatureChanging(feature);
 	feature->health = std::min(feature->maxHealth, luaL_checkfloat(L, 2));
 
 	if (feature->health <= 0.0f && luaL_optboolean(L, 3, false)) {
@@ -4979,6 +4984,7 @@ int LuaSyncedCtrl::SetFeatureMaxHealth(lua_State* L)
 	if (feature == nullptr)
 		return 0;
 
+	featureHandler.GetGhosts().FeatureChanging(feature);
 	feature->maxHealth = std::max(0.1f, luaL_checkfloat(L, 2));
 	feature->health = std::min(feature->health, feature->maxHealth);
 	return 0;
@@ -4998,6 +5004,7 @@ int LuaSyncedCtrl::SetFeatureReclaim(lua_State* L)
 	if (feature == nullptr)
 		return 0;
 
+	featureHandler.GetGhosts().FeatureChanging(feature);
 	feature->reclaimLeft = luaL_checkfloat(L, 2);
 	return 0;
 }
@@ -5015,6 +5022,7 @@ int LuaSyncedCtrl::SetFeatureReclaimable(lua_State* L)
 	if (feature == nullptr)
 		return 0;
 
+	featureHandler.GetGhosts().FeatureChanging(feature);
 	feature->isReclaimable = luaL_checkboolean(L, 2);
 	return 0;
 }
@@ -5037,6 +5045,7 @@ int LuaSyncedCtrl::SetFeatureResources(lua_State* L)
 	if (feature == nullptr)
 		return 0;
 
+	featureHandler.GetGhosts().FeatureChanging(feature);
 	feature->defResources.metal  = std::max(0.0f, luaL_optfloat(L, 6, feature->defResources.metal));
 	feature->defResources.energy = std::max(0.0f, luaL_optfloat(L, 7, feature->defResources.energy));
 
@@ -5063,6 +5072,8 @@ int LuaSyncedCtrl::SetFeatureResurrect(lua_State* L)
 
 	if (feature == nullptr)
 		return 0;
+
+	featureHandler.GetGhosts().FeatureChanging(feature);
 
 	if (!lua_isnoneornil(L, 2)) {
 		const UnitDef* ud = nullptr;
@@ -5190,7 +5201,12 @@ int LuaSyncedCtrl::SetFeaturePhysics(lua_State* L)
  */
 int LuaSyncedCtrl::SetFeatureMass(lua_State* L)
 {
-	return (SetSolidObjectMass(L, ParseFeature(L, __func__, 1)));
+	CFeature* feature = ParseFeature(L, __func__, 1);
+
+	if (feature != nullptr)
+		featureHandler.GetGhosts().FeatureChanging(feature);
+
+	return (SetSolidObjectMass(L, feature));
 }
 
 
@@ -5334,6 +5350,7 @@ int LuaSyncedCtrl::SetFeatureNoSelect(lua_State* L)
 	if (feature == nullptr)
 		return 0;
 
+	featureHandler.GetGhosts().FeatureChanging(feature);
 	feature->noSelect = !!luaL_checkboolean(L, 2);
 	return 0;
 }
@@ -5409,6 +5426,8 @@ int LuaSyncedCtrl::SetFeatureRadiusAndHeight(lua_State* L)
 	const float newRadius = std::max(1.0f, luaL_optfloat(L, 2, feature->radius));
 	const float newHeight = std::max(1.0f, luaL_optfloat(L, 3, feature->height));
 	const bool updateQuads = (newRadius != feature->radius);
+
+	featureHandler.GetGhosts().FeatureChanging(feature);
 
 	if (updateQuads) {
 		quadField.RemoveFeature(feature);

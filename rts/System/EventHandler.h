@@ -246,7 +246,7 @@ class CEventHandler
 
 		std::string GetTooltip(int x, int y);
 
-		void DefaultCommand(const CUnit* unit, const CFeature* feature, int& cmd);
+		void DefaultCommand(const CUnit* unit, const CFeature* feature, int featureGhostID, int& cmd);
 
 		void ActiveCommandChanged(const SCommandDescription *cmdDesc);
 		void CameraRotationChanged(const float3& rot);
@@ -763,14 +763,14 @@ inline void CEventHandler::StockpileChanged(const CUnit* unit,
 }
 
 
-inline void CEventHandler::DefaultCommand(const CUnit* unit, const CFeature* feature, int& cmd)
+inline void CEventHandler::DefaultCommand(const CUnit* unit, const CFeature* feature, int featureGhostID, int& cmd)
 {
 	const size_t count = listDefaultCommand.size();
 
 	for (size_t i = 0; i < count; i++) {
 		CEventClient* ec = listDefaultCommand[i];
 
-		ec->DefaultCommand(unit, feature, cmd);
+		ec->DefaultCommand(unit, feature, featureGhostID, cmd);
 	}
 }
 
