@@ -68,6 +68,8 @@ private:
 
 	static inline spring::mutex archiveLock;
 	static constexpr size_t INPUT_BUF_SIZE = (size_t)1 << 18;
+	// single-file blocks of at least this size are freed right after the read
+	static constexpr size_t MIN_FREED_BLOCK_SIZE = (size_t)1 << 20;
 
 	struct FileEntry {
 		int fp;
