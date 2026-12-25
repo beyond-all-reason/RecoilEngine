@@ -88,8 +88,8 @@ TEST_CASE("SerializeLuaState")
 		creg::CopyLuaContext(flh.L);
 		LUA_CLOSE(&flh.L);
 		iser.LoadPackage(&ss, loaded, loadedCls);
-		LuaRoot* loadedRoot = (LuaRoot*) loaded;
-		delete loadedRoot;
+		// creg allocated it, creg frees it
+		loadedCls->DeleteInstance(loaded);
 	}
 
 	lua_rawgeti(flh.L, LUA_REGISTRYINDEX, idx);
