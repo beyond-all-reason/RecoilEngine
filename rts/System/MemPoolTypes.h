@@ -357,8 +357,11 @@ public:
 
 	void reserve(size_t) {} // no-op
 	void clear() {
-		std::memset(pages.data(), 0, total_size());
-		std::memset(indcs.data(), 0, NUM_PAGES());
+		// Pages are handed out in index order and freeMem() zeroes each page it
+		// takes back, so only the pages below used_page_count can hold data.
+		// Clearing just those keeps the untouched rest of a pool that lives in
+		// (zero-initialized) static storage out of the process's resident memory.
+		std::memset(pages.data(), 0, std::min(used_page_count, NUM_PAGES()) * PAGE_SIZE());
 
 		used_page_count = 0;
 		free_page_count = 0;
