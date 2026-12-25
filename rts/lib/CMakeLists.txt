@@ -163,11 +163,45 @@ endif()
 set(SIMDJSON_ENABLE_THREADS     OFF CACHE BOOL "forced by Recoil build env" FORCE)
 set(SIMDJSON_EXCEPTIONS     ON CACHE BOOL "forced by Recoil build env" FORCE)
 ADD_SUBDIRECTORY(simdjson)
+# its headers are not ours: no warnings from them in code that includes them
+# (fastgltf compiles itself with -Wundef, which they do not pass)
+set_target_properties(simdjson PROPERTIES SYSTEM TRUE)
+
+# simdutf, a fastgltf dependency since fastgltf 1.0 (base64 in data URIs).
+# Built here from the submodule's sources, with everything but base64 switched off,
+# the same way fastgltf builds its own copy. Its CMakeLists.txt is not used: it adds
+# tests, tools and install rules.
+add_library(simdutf STATIC simdutf/src/simdutf.cpp)
+add_library(simdutf::simdutf ALIAS simdutf)
+target_include_directories(simdutf SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/simdutf/include")
+target_include_directories(simdutf PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/simdutf/src")
+target_compile_definitions(simdutf PUBLIC
+	SIMDUTF_FEATURE_BASE64=1
+	SIMDUTF_FEATURE_DETECT_ENCODING=0
+	SIMDUTF_FEATURE_ASCII=0
+	SIMDUTF_FEATURE_LATIN1=0
+	SIMDUTF_FEATURE_UTF8=0
+	SIMDUTF_FEATURE_UTF16=0
+	SIMDUTF_FEATURE_UTF32=0
+)
+if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|armv8")
+	# x86: fallback only, as for simdjson above (no code per CPU type, no CPU detection)
+	target_compile_definitions(simdutf PRIVATE
+		SIMDUTF_IMPLEMENTATION_ICELAKE=0
+		SIMDUTF_IMPLEMENTATION_HASWELL=0
+		SIMDUTF_IMPLEMENTATION_WESTMERE=0
+	)
+endif()
+set_target_properties(simdutf PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # fastgltf
-set(FASTGLTF_COMPILE_AS_CPP20 ON CACHE BOOL "forced by Recoil build env" FORCE)
 set(FASTGLTF_USE_64BIT_FLOAT OFF CACHE BOOL "forced by Recoil build env" FORCE)
-set(FASTGLTF_USE_CUSTOM_SMALLVECTOR OFF CACHE BOOL "forced by Recoil build env" FORCE)
+# simdjson and simdutf come from the submodules above, never from the network
+set(FASTGLTF_DOWNLOAD_SIMDJSON OFF CACHE BOOL "forced by Recoil build env" FORCE)
+set(FASTGLTF_DOWNLOAD_SIMDUTF OFF CACHE BOOL "forced by Recoil build env" FORCE)
+set(FASTGLTF_ENABLE_INSTALL OFF CACHE BOOL "forced by Recoil build env" FORCE)
+# MSVC only: memory-mapped files, which need Windows 10 1803 and onecore.lib; the engine reads through its VFS
+set(FASTGLTF_WINDOWS_MEMORY_MAP OFF CACHE BOOL "forced by Recoil build env" FORCE)
 ADD_SUBDIRECTORY(fastgltf)
 
 ADD_SUBDIRECTORY(squish)
