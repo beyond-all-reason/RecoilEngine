@@ -398,13 +398,13 @@ void CAirCAI::ExecuteAttack(Command& c)
 
 	if (inCommand == CMD_ATTACK) {
 		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(int(c.GetParam(0))) == 0)) {
-			StopMoveAndFinishCommand(targetDied);
+			StopMoveAndFinishCommand();
 			return;
 		}
 		if (orderTarget != nullptr) {
 			if (SkipCrashingTarget(orderTarget)) {
 				owner->DropCurrentAttackTarget();
-				StopMoveAndFinishCommand(true);
+				FinishAttackOnCrashingTarget(orderTarget);
 				return;
 			}
 			if (!(c.GetOpts() & ALT_KEY) && SkipParalyzeTarget(orderTarget)) {
@@ -420,7 +420,7 @@ void CAirCAI::ExecuteAttack(Command& c)
 			CUnit* targetUnit = unitHandler.GetUnit(c.GetParam(0));
 
 			if (targetUnit == nullptr) {
-				StopMoveAndFinishCommand(true);
+				StopMoveAndFinishCommand();
 				return;
 			}
 			if (targetUnit == owner) {
@@ -432,7 +432,7 @@ void CAirCAI::ExecuteAttack(Command& c)
 				return;
 			}
 			if (SkipCrashingTarget(targetUnit)) {
-				StopMoveAndFinishCommand(true);
+				FinishAttackOnCrashingTarget(targetUnit);
 				return;
 			}
 

@@ -140,6 +140,7 @@ protected:
 
 	bool IsAttackCapable() const;
 	bool SkipCrashingTarget(const CUnit* target) const;
+	void FinishAttackOnCrashingTarget(const CUnit* target);
 	bool SkipParalyzeTarget(const CUnit* target) const;
 
 	void GiveAllowedCommand(const Command& c, bool fromSynced = true);

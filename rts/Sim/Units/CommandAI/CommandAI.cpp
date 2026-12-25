@@ -1484,13 +1484,12 @@ void CCommandAI::ExecuteAttack(Command& c)
 
 	if (inCommand == CMD_ATTACK) {
 		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(int(c.GetParam(0))) == 0)) {
-			// Lost sensor contact can recover; a dead target cannot.
-			FinishCommand(targetDied);
+			FinishCommand();
 			return;
 		}
 		if (SkipCrashingTarget(orderTarget)) {
 			owner->DropCurrentAttackTarget();
-			FinishCommand(true);
+			FinishAttackOnCrashingTarget(orderTarget);
 			return;
 		}
 		if (!(c.GetOpts() & ALT_KEY) && SkipParalyzeTarget(orderTarget)) {
@@ -1502,7 +1501,7 @@ void CCommandAI::ExecuteAttack(Command& c)
 			CUnit* targetUnit = unitHandler.GetUnit(c.GetParam(0));
 
 			if (targetUnit == nullptr) {
-				FinishCommand(true);
+				FinishCommand();
 				return;
 			}
 			if (targetUnit == owner) {
@@ -1514,7 +1513,7 @@ void CCommandAI::ExecuteAttack(Command& c)
 				return;
 			}
 			if (SkipCrashingTarget(targetUnit)) {
-				FinishCommand(true);
+				FinishAttackOnCrashingTarget(targetUnit);
 				return;
 			}
 
@@ -1842,6 +1841,14 @@ bool CCommandAI::CanChangeFireState() const { return (owner->unitDef->CanChangeF
 bool CCommandAI::SkipCrashingTarget(const CUnit* target) const
 {
 	return (target != nullptr && !modInfo.fireAtCrashing && target->IsCrashing());
+}
+
+void CCommandAI::FinishAttackOnCrashingTarget(const CUnit* target)
+{
+	// Dropping the order from Repeat would reveal a crash outside our line of sight.
+	const bool visible = target->IsInLosForAllyTeam(owner->allyteam);
+	StopMove();
+	FinishCommand(visible);
 }
 
 bool CCommandAI::SkipParalyzeTarget(const CUnit* target) const

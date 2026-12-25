@@ -57,17 +57,21 @@ assert "RunCallInTraceback" not in (output / "console.log").read_text(errors="re
 with (output / "command-repeat.csv").open() as source:
     rows = {row[0]: list(map(int, row[1:])) for row in csv.reader(source)}
 assert rows.pop("finished") == [300]
-assert len(rows) == 14, rows
+assert len(rows) == 26, rows
 for name, (done, queued, target) in sorted(rows.items()):
-    if name.startswith("self_") or name == "crashing":
+    if name.startswith(("self_", "crashing_")):
         assert (done > 1 and queued == 1) if args.expect_baseline else (done == 1 and queued == 0), (name, done, queued)
-    elif name.startswith("lost_") or name in ("transported", "area_repeat"):
+    elif name.startswith(("lost_", "hidden_crash_", "radar_crash_")) or name in ("transported", "area_repeat"):
         assert done > 1 and queued == 1, (name, done, queued)
-    elif name == "area_persistent":
+    elif name in ("area_persistent", "death_queued"):
         assert done == 0 and queued == 1, (name, done, queued)
     elif name == "successor":
         assert done == 1 and queued == (2 if args.expect_baseline else 1), (name, done, queued)
-    elif name == "repeat_off":
+    elif name in ("repeat_off", "death_repeat", "death_once"):
         assert done == 1 and queued == 0, (name, done, queued)
+    elif name == "fight_death":
+        assert done == 1 and queued == 2, (name, done, queued)
+    else:
+        raise AssertionError(name)
     print(f"PASS {name}: completions={done}, queued={queued}")
 print(f"PASS: {output}")

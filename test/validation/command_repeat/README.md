@@ -27,9 +27,17 @@ Assertions cover:
 
 - Self-attack with Repeat on: stationary, mobile, aircraft and builder AIs each
   finish once and leave an empty queue; baseline repeatedly finishes/requeues.
-- A live aircraft target enters the native crashing state. Its attacker finishes
-  once; baseline repeats the attack. Holding the target aloft isolates completion
-  from target deletion and BAR's death/neutralization logic.
+- Stationary, ground and aircraft attackers target crashing aircraft under
+  three sensor conditions. Only a crash in line of sight stops Repeat.
+  Radar-only and hidden crashes keep the baseline queue. Holding the targets
+  aloft isolates the crash from target deletion.
+- A target disappears from sight and radar, then dies. Direct attacks finish
+  once with Repeat on or off. An attack behind WAIT disappears without a
+  completion callback. These are existing effects of command death dependencies.
+- A fighter acquires the same target through Fight. This generated attack
+  bypasses the command death dependency. After one completion, Repeat puts it
+  behind Fight as on the baseline. This checks that the PR adds no new signal
+  about the target's death through the queue.
 - Lost sensor contact and a transported target remain repeatable.
 - Empty-area repair remains repeatable, while persistent Alt-area repair remains
   queued without completion callbacks.
@@ -42,7 +50,18 @@ queue draining. Inspect `command-repeat.csv` and `console.log` in the output
 directory. A graphical engine can also run the generated `startscript.txt` with
 the same `--isolation --write-dir` arguments for manual inspection.
 
-## Recorded validation
+## Visibility regression (26 cases)
+
+All 26 cases passed their respective expectations on the Linux headless builds
+of the PR base (`34c1bb3d1e`) and the visibility fix, using a local BAR checkout
+based on `1c91be36fd` and Supreme Isthmus v2.1.
+
+On the original PR (`2384c155f6`), the fighter lost its generated attack after
+the hidden death. The six hidden and radar-only crash cases also lost their
+attacks. With the fix, those seven queues match the base. Visible crashes
+finish once, compared with 42 completions on the base.
+
+## Earlier validation (14 cases)
 
 Tested against engine master `e117c05a78222bf26b4984128c50535af38a28b0`, using
 BAR `da09265374ba43e0579a78c500de1c440c7583e1` and Supreme Isthmus v2.1.

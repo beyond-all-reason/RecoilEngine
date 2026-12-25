@@ -914,7 +914,7 @@ void CMobileCAI::ExecuteAttack(Command& c)
 
 				// check if we have valid target parameter and that we aren't attacking ourselves
 				if (targetUnit == nullptr) {
-					StopMoveAndFinishCommand(true);
+					StopMoveAndFinishCommand();
 					return;
 				}
 				if (targetUnit == owner) {
@@ -926,7 +926,7 @@ void CMobileCAI::ExecuteAttack(Command& c)
 					return;
 				}
 				if (SkipCrashingTarget(targetUnit)) {
-					StopMoveAndFinishCommand(true);
+					FinishAttackOnCrashingTarget(targetUnit);
 					return;
 				}
 
@@ -957,12 +957,12 @@ void CMobileCAI::ExecuteAttack(Command& c)
 	// NOTE: unit should actually just continue to target area!
 	if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(int(c.GetParam(0))) == 0)) {
 		// cancel keeppointingto
-		StopMoveAndFinishCommand(targetDied);
+		StopMoveAndFinishCommand();
 		return;
 	}
 	if (SkipCrashingTarget(orderTarget)) {
 		owner->DropCurrentAttackTarget();
-		StopMoveAndFinishCommand(true);
+		FinishAttackOnCrashingTarget(orderTarget);
 		return;
 	}
 
