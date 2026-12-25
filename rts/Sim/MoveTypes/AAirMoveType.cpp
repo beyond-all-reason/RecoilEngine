@@ -49,7 +49,8 @@ CR_REG_METADATA(AAirMoveType, (
 
 	CR_MEMBER(lastCollidee),
 
-	CR_MEMBER(crashExpGenID)
+	CR_MEMBER(crashExpGenID),
+	CR_IGNORED(deferredScriptCall)
 ))
 
 
@@ -155,6 +156,9 @@ void AAirMoveType::DependentDied(CObject* o) {
 
 bool AAirMoveType::Update() {
 	RECOIL_DETAILED_TRACY_ZONE;
+	// can be left over if MoveCtrl took over between an MT update and its CallDeferredScripts
+	deferredScriptCall = 0;
+
 	// NOTE: useHeading is never true by default for aircraft (AAirMoveType
 	// forces it to false, while only CUnit::{Attach,Detach}Unit manipulate
 	// it specifically for HoverAirMoveType's)
