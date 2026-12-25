@@ -2124,6 +2124,13 @@ static void CheckArchiveHandle(int archive)
 	throw content_error("Unregistered archive handle. Pass an archive handle returned by OpenArchive.");
 }
 
+static void CheckArchiveFile(const IArchive* arch, int file)
+{
+	if (file < 0 || !arch->IsFileId(file))
+		throw std::out_of_range("Argument file out of bounds. Index: " +
+		                         IntToString(file) + " Array size: " + IntToString(arch->NumFiles()));
+}
+
 
 EXPORT(int) OpenArchive(const char* name)
 {
@@ -2160,6 +2167,7 @@ EXPORT(int) FindFilesArchive(int archive, int file, char* nameBuf, int* size)
 		CheckArchiveHandle(archive);
 		CheckNull(nameBuf);
 		CheckNull(size);
+		CheckPositive(*size);
 
 		IArchive* arch = openArchives[archive];
 
@@ -2211,6 +2219,8 @@ EXPORT(int) ReadArchiveFile(int archive, int file, unsigned char* buffer, int nu
 		CheckPositive(numBytes);
 
 		IArchive* a = openArchives[archive];
+		CheckArchiveFile(a, file);
+
 		std::vector<uint8_t> buf;
 		if (!a->GetFile(file, buf))
 			return -1;
@@ -2236,6 +2246,8 @@ EXPORT(int) SizeArchiveFile(int archive, int file)
 		CheckArchiveHandle(archive);
 
 		IArchive* a = openArchives[archive];
+		CheckArchiveFile(a, file);
+
 		const auto fs = a->FileSize(file);
 		return fs;
 	}
