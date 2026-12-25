@@ -563,6 +563,35 @@ static inline const CUnit* GetCommandUnit(const Command& c, int idx) {
 	return (unitHandler.GetUnit(c.GetParam(idx)));
 }
 
+static bool CannotAttackTarget(const CUnit* owner, const Command& c)
+{
+	if (c.GetNumParams() != 1 || owner->weapons.empty())
+		return false;
+	if (owner->unitDef->canKamikaze || owner->unitDef->IsFactoryUnit())
+		return false;
+
+	const CUnit* target = GetCommandUnit(c, 0);
+	if (target == nullptr || !(target->losStatus[owner->allyteam] & LOS_INLOS))
+		return false;
+
+	const SWeaponTarget attack(target, !c.IsInternalOrder());
+	for (const CWeapon* weapon: owner->weapons) {
+		if (weapon->TestTarget(target->pos, attack))
+			return false;
+	}
+
+	if (target->GetTransporter() != nullptr)
+		return true;
+
+	// A temporary change in attacker or muzzle depth must not cancel the order.
+	if (owner->IsUnderWater() && target->IsInWater() && !target->IsUnderWater())
+		return false;
+
+	return std::none_of(owner->weapons.begin(), owner->weapons.end(), [](const CWeapon* w) {
+		return w->weaponDef->submissile;
+	});
+}
+
 static inline bool IsCommandInMap(const Command& c)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -824,6 +853,9 @@ void CCommandAI::GiveCommand(const Command& c, int playerNum, bool fromSynced, b
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	if (!eventHandler.AllowCommand(owner, c, playerNum, fromSynced, fromLua))
+		return;
+
+	if (c.GetID() == CMD_ATTACK && !(c.GetOpts() & SHIFT_KEY) && CannotAttackTarget(owner, c))
 		return;
 
 	eventHandler.UnitCommand(owner, c, playerNum, fromSynced, fromLua);
@@ -1569,6 +1601,19 @@ void CCommandAI::SlowUpdate()
 			return;
 		}
 		case CMD_ATTACK: {
+			if (CannotAttackTarget(owner, c)) {
+				// Give an established user attack the same grace period as lost contact.
+				const bool canRecover = orderTarget != nullptr && !orderTarget->isDead && !SkipCrashingTarget(orderTarget);
+				if (canRecover && !c.IsInternalOrder() && --targetLostTimer > 0)
+					return;
+
+				owner->DropCurrentAttackTarget();
+				StopMove();
+				FinishCommand();
+				return;
+			}
+			if (inCommand != CMD_ATTACK)
+				targetLostTimer = TARGET_LOST_TIMER;
 			ExecuteAttack(c);
 			return;
 		}
