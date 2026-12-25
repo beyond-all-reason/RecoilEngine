@@ -169,6 +169,7 @@ public:
 		int y = 0;
 		float3 camPos;
 		float3 dir;
+		const CUnit* unit = nullptr; ///< under the cursor (left button only), just for comparing
 		float time = 0.0f;
 		float lastRelease = -20.0f;
 		int movement = 0;
