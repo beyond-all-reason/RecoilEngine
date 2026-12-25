@@ -458,8 +458,7 @@ EXPORT(const char*) GetDataDirectory(int index)
 	try {
 		CheckInit();
 		const std::vector<std::string> datadirs = dataDirLocater.GetDataDirPaths();
-		if (index > datadirs.size())
-			return nullptr;
+		CheckBounds(index, datadirs.size());
 
 		return GetStr(datadirs[index]);
 	}
@@ -499,6 +498,7 @@ EXPORT(const char*) GetUnitName(int unitDefID)
 	try {
 		CheckInit();
 		LOG_L(L_DEBUG, "[%s(UnitDefID=%d)]", __func__, unitDefID);
+		CheckBounds(unitDefID, unitDefs.size());
 		return GetStr(unitDefs[unitDefID].name);
 	}
 	UNITSYNC_CATCH_BLOCKS;
@@ -511,6 +511,7 @@ EXPORT(const char*) GetFullUnitName(int unitDefID)
 	try {
 		CheckInit();
 		LOG_L(L_DEBUG, "[%s(UnitDefID=%d)]", __func__, unitDefID);
+		CheckBounds(unitDefID, unitDefs.size());
 		return GetStr(unitDefs[unitDefID].fullName);
 	}
 	UNITSYNC_CATCH_BLOCKS;

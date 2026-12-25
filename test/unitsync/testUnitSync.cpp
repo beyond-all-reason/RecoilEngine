@@ -260,6 +260,22 @@ TEST_CASE("UnitSync")
 	CHECK(us::Init(false, 0) != 0);
 	CHECK_ERROR_MESSAGE(errmsg);
 
+	// an index one past the end is an error, not a read past the end
+	const int dataDirCount = us::GetDataDirectoryCount();
+	CHECK(dataDirCount >= 1);
+	CHECK(us::GetDataDirectory(dataDirCount - 1) != nullptr);
+	CHECK_ERROR_MESSAGE(errmsg);
+	CHECK(us::GetDataDirectory(dataDirCount) == nullptr);
+	CHECK(us::GetNextError() != nullptr);
+	CHECK(us::GetDataDirectory(-1) == nullptr);
+	CHECK(us::GetNextError() != nullptr);
+
+	// no units are loaded yet, so every index is out of bounds
+	CHECK(us::GetUnitName(0) == nullptr);
+	CHECK(us::GetNextError() != nullptr);
+	CHECK(us::GetFullUnitName(-1) == nullptr);
+	CHECK(us::GetNextError() != nullptr);
+
 	// Lua
 	CHECK(TestLuaParser());
 
