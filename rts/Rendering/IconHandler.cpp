@@ -92,20 +92,29 @@ bool CIconHandler::UpdateAtlasData(size_t atlasIdx)
 		}
 	}
 
+	if (auto it = invalidIcons.find("default"); it != invalidIcons.end()) {
+		bool res = atlas->AddTexFromFile("default", "bitmaps/defaultradardot.png");
+		assert(res);
+		invalidIcons.erase(it);
+	}
+
+	const auto useDefaultForInvalidIcons = [&]() {
+		const auto& defTC = iconsData[defaultIconIdx].GetTexCoords();
+		for (const auto& iconName : invalidIcons)
+			iconsData[*iconsMap.try_get(iconName)].SetTexCoords(defTC);
+	};
+
 	// everything above was loaded from a single image atlas, no need to run CTextureRenderAtlas machinery
 	if (auto allFiles = atlas->GetAllFileNames(); allFiles.size() == 1) {
 		const auto& uniqueSubTexMap = atlas->GetUniqueSubTexMap();
 		for (const auto& [iconName, uniqSubTexName] : atlas->GetNameToUniqueSubTexMap()) {
 			auto it = uniqueSubTexMap.find(uniqSubTexName);
 			auto& item = iconsData[*iconsMap.try_get(iconName)];
-			item.SetTexCoords(AtlasedTexture{ it->second.subTexCoords, 0 });
+			item.SetTexCoords(AtlasedTexture{ it->second.subTexCoords, static_cast<uint32_t>(atlasIdx) });
 		}
-	}
 
-	if (auto it = invalidIcons.find("default"); it != invalidIcons.end()) {
-		bool res = atlas->AddTexFromFile("default", "bitmaps/defaultradardot.png");
-		assert(res);
-		invalidIcons.erase(it);
+		useDefaultForInvalidIcons();
+		return true;
 	}
 
 	if (!atlas->CalculateAtlas()) {
@@ -115,15 +124,12 @@ bool CIconHandler::UpdateAtlasData(size_t atlasIdx)
 
 	for (const auto& [iconName, _] : atlas->GetNameToUniqueSubTexMap()) {
 		auto& item = iconsData[*iconsMap.try_get(iconName)];
-		item.SetTexCoords(atlas->GetTexture(iconName));
+		auto tc = atlas->GetTexture(iconName);       // position on the sheet
+		tc.pageNum = static_cast<uint32_t>(atlasIdx); // which sheet
+		item.SetTexCoords(tc);
 	}
 
-	const auto& defTC = iconsData[defaultIconIdx].GetTexCoords();
-	for (const auto& iconName : invalidIcons) {
-		auto& item = iconsData[*iconsMap.try_get(iconName)];
-		item.SetTexCoords(defTC);
-	}
-
+	useDefaultForInvalidIcons();
 	return true;
 }
 
@@ -150,6 +156,7 @@ bool CIconHandler::CreateAtlasTexture(size_t atlasIdx)
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
+		atlas = nullptr;
 		return true;
 	}
 
@@ -214,11 +221,20 @@ bool CIconHandler::AddIcon(
 	float drawOrder
 ) {
 	auto it = iconsMap.find(iconName);
-	if (it != iconsMap.end()) {
-		FreeIcon(iconName);
-	} else {
+	if (it == iconsMap.end()) {
+		// unknown name: new index line, new sheet
 		it = iconsMap.emplace(iconName, iconsData.size()).first;
 		iconsData.emplace_back();
+	} else if (iconName != "default" && it->second == defaultIconIdx) {
+		// freed name: give it its own sheet again
+		it->second = iconsData.size();
+		iconsData.emplace_back();
+	} else {
+		// replacement: same slot, only undo what the old sheet contributed
+		const auto& old = iconsData[it->second];
+		drawOrderIconCount -= (old.GetDrawOrder() != 0.0f);
+		if (old.GetAtlasIndex() > 0)
+			atlasNeedsUpdate.set(old.GetAtlasIndex());
 	}
 
 	iconsData[it->second] = IconData{
@@ -233,6 +249,8 @@ bool CIconHandler::AddIcon(
 	};
 
 	drawOrderIconCount += (drawOrder != 0.0f);
+	atlases[atlasIndex] = nullptr; // one still waiting for its upload misses this icon
+	atlasNeedsUpdate.set(atlasIndex);
 
 	// do basic check instead of the full load procedure
 	return CFileHandler::FileExists(texFileName, SPRING_VFS_ALL);
@@ -246,7 +264,7 @@ bool CIconHandler::FreeIcon(const std::string& iconName)
 
 	auto it = iconsMap.find(iconName);
 
-	if (it == iconsMap.end())
+	if (it == iconsMap.end() || it->second == defaultIconIdx)
 		return false;
 
 	if (const auto& ai = iconsData[it->second].GetAtlasIndex(); ai > 0) {
