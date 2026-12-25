@@ -966,6 +966,17 @@ void CMobileCAI::ExecuteAttack(Command& c)
 		return;
 	}
 
+	// attack orders made by a fight order have its options, so they need not be internal
+	const bool autoAttack = (c.GetID() == CMD_ATTACK) && (c.IsInternalOrder() || (tempOrder && commandQue.size() > 1 && commandQue[1].GetID() == CMD_FIGHT));
+
+	if (autoAttack && orderTarget != nullptr && IsUnreachableFlyingTarget(orderTarget)) {
+		// must not come back on repeat
+		c.SetOpts(c.GetOpts() | INTERNAL_ORDER);
+		owner->DropCurrentAttackTarget();
+		StopMoveAndFinishCommand();
+		return;
+	}
+
 
 	// user clicked on enemy unit; either stop and attack or turn/move toward it
 	if (orderTarget != nullptr) {
@@ -1204,6 +1215,24 @@ bool CMobileCAI::MobileAutoGenerateTarget()
 	return false;
 }
 
+
+bool CMobileCAI::IsUnreachableFlyingTarget(const CUnit* target) const
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	if (!target->IsFlying() || target->isDead)
+		return false;
+
+	// weapons reject everything that is out of sight, UpdateTargetLostTimer handles that case
+	if ((target->losStatus[owner->allyteam] & (LOS_INLOS | LOS_INRADAR)) == 0)
+		return false;
+
+	for (const CWeapon* w: owner->weapons) {
+		if (w->TestTarget(target->pos, SWeaponTarget(target, true)))
+			return false;
+	}
+
+	return true;
+}
 
 bool CMobileCAI::GenerateAttackCmd()
 {
