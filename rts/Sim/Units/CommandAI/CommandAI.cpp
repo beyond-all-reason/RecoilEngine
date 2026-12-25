@@ -574,21 +574,11 @@ static bool CannotAttackTarget(const CUnit* owner, const Command& c)
 	if (target == nullptr || !(target->losStatus[owner->allyteam] & LOS_INLOS))
 		return false;
 
-	const SWeaponTarget attack(target, !c.IsInternalOrder());
-	for (const CWeapon* weapon: owner->weapons) {
-		if (weapon->TestTarget(target->pos, attack))
-			return false;
-	}
-
-	if (target->GetTransporter() != nullptr)
+	if (target->GetTransporter() != nullptr && !modInfo.targetableTransportedUnits)
 		return true;
 
-	// A temporary change in attacker or muzzle depth must not cancel the order.
-	if (owner->IsUnderWater() && target->IsInWater() && !target->IsUnderWater())
-		return false;
-
-	return std::none_of(owner->weapons.begin(), owner->weapons.end(), [](const CWeapon* w) {
-		return w->weaponDef->submissile;
+	return std::none_of(owner->weapons.begin(), owner->weapons.end(), [target](const CWeapon* weapon) {
+		return weapon->CanTargetUnit(*target);
 	});
 }
 
