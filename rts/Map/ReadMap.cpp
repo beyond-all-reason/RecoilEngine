@@ -79,7 +79,6 @@ CR_REG_METADATA(CReadMap, (
 	/*
 	CR_IGNORED(visVertexNormals),
 	CR_IGNORED(faceNormalsSynced),
-	CR_IGNORED(faceNormalsUnsynced),
 	CR_IGNORED(centerNormalsSynced),
 	CR_IGNORED(centerNormalsUnsynced),
 	CR_IGNORED(centerNormals2D),
@@ -89,7 +88,6 @@ CR_REG_METADATA(CReadMap, (
 
 	CR_IGNORED(sharedCornerHeightMaps),
 	CR_IGNORED(sharedCenterHeightMaps),
-	CR_IGNORED(sharedFaceNormals),
 	CR_IGNORED(sharedCenterNormals),
 	CR_IGNORED(sharedSlopeMaps),
 
@@ -118,7 +116,6 @@ std::vector<float> CReadMap::maxHeightMap;
 std::array<std::vector<float>, CReadMap::numHeightMipMaps - 1> CReadMap::mipCenterHeightMaps;
 
 std::vector<float3> CReadMap::faceNormalsSynced;
-std::vector<float3> CReadMap::faceNormalsUnsynced;
 std::vector<float3> CReadMap::centerNormalsSynced;
 std::vector<float3> CReadMap::centerNormalsUnsynced;
 
@@ -269,9 +266,6 @@ void CReadMap::PostLoad()
 	sharedCenterHeightMaps[0] = &centerHeightMap[0]; // NO UNSYNCED VARIANT
 	sharedCenterHeightMaps[1] = &centerHeightMap[0];
 
-	sharedFaceNormals[0] = &faceNormalsUnsynced[0];
-	sharedFaceNormals[1] = &faceNormalsSynced[0];
-
 	sharedCenterNormals[0] = &centerNormalsUnsynced[0];
 	sharedCenterNormals[1] = &centerNormalsSynced[0];
 
@@ -319,7 +313,7 @@ void CReadMap::Initialize()
 		uint32_t reqMemFootPrintKB =
 			((( mapDims.mapxp1)   * mapDims.mapyp1  * 2     * sizeof(float))         / 1024) +   // cornerHeightMap{Synced, Unsynced}
 			((( mapDims.mapxp1)   * mapDims.mapyp1  *         sizeof(float))         / 1024) +   // originalHeightMap
-			((  mapDims.mapx      * mapDims.mapy    * 2 * 2 * sizeof(float3))        / 1024) +   // faceNormals{Synced, Unsynced}
+			((  mapDims.mapx      * mapDims.mapy    * 2     * sizeof(float3))        / 1024) +   // faceNormalsSynced
 			((  mapDims.mapx      * mapDims.mapy    * 2     * sizeof(float3))        / 1024) +   // centerNormals{Synced, Unsynced}
 			((( mapDims.mapxp1)   * mapDims.mapyp1          * sizeof(float3))        / 1024) +   // VisVertexNormals
 			((  mapDims.mapx      * mapDims.mapy            * sizeof(float))         / 1024) +   // centerHeightMap
@@ -344,8 +338,6 @@ void CReadMap::Initialize()
 	originalHeightMap.resize(mapDims.mapxp1 * mapDims.mapyp1);
 	faceNormalsSynced.clear();
 	faceNormalsSynced.resize(mapDims.mapx * mapDims.mapy * 2);
-	faceNormalsUnsynced.clear();
-	faceNormalsUnsynced.resize(mapDims.mapx * mapDims.mapy * 2);
 	centerNormalsSynced.clear();
 	centerNormalsSynced.resize(mapDims.mapx * mapDims.mapy);
 	centerNormalsUnsynced.clear();
@@ -386,9 +378,6 @@ void CReadMap::Initialize()
 
 		sharedCenterHeightMaps[0] = &centerHeightMap[0]; // NO UNSYNCED VARIANT
 		sharedCenterHeightMaps[1] = &centerHeightMap[0];
-
-		sharedFaceNormals[0] = &faceNormalsUnsynced[0];
-		sharedFaceNormals[1] = &faceNormalsSynced[0];
 
 		sharedCenterNormals[0] = &centerNormalsUnsynced[0];
 		sharedCenterNormals[1] = &centerNormalsSynced[0];
@@ -729,8 +718,6 @@ void CReadMap::UpdateFaceNormals(const SRectangle& rect, bool initialize)
 			centerNormals2D[y * mapDims.mapx + x] = (fnTL + fnBR).Normalize2D();
 
 			if (initialize) {
-				faceNormalsUnsynced[(y * mapDims.mapx + x) * 2    ] = faceNormalsSynced[(y * mapDims.mapx + x) * 2    ];
-				faceNormalsUnsynced[(y * mapDims.mapx + x) * 2 + 1] = faceNormalsSynced[(y * mapDims.mapx + x) * 2 + 1];
 				centerNormalsUnsynced[y * mapDims.mapx + x] = centerNormalsSynced[y * mapDims.mapx + x];
 			}
 		}
@@ -912,7 +899,6 @@ void CReadMap::CopySyncedToUnsynced()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	CopySyncedToUnsyncedImpl(*heightMapSyncedPtr, *heightMapUnsyncedPtr);
-	CopySyncedToUnsyncedImpl(faceNormalsSynced, faceNormalsUnsynced);
 	CopySyncedToUnsyncedImpl(centerNormalsSynced, centerNormalsUnsynced);
 	eventHandler.UnsyncedHeightMapUpdate(SRectangle{ 0, 0, mapDims.mapx, mapDims.mapy });
 }
