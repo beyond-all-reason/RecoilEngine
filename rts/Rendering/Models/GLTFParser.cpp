@@ -453,6 +453,26 @@ void CGLTFParser::Load(S3DModel& model, const std::string& modelFilePath)
 		throw content_error("Error loading GLTF file " + modelFilePath);
 	}
 
+	// fastgltf can read a buffer file next to the model from the disk only, so a ".gltf" that
+	// keeps its geometry in a separate ".bin" file gets that file through the VFS here
+	for (auto& buffer : maybeGltf.get().buffers) {
+		const auto* source = std::get_if<fastgltf::sources::URI>(&buffer.data);
+		if (source == nullptr)
+			continue;
+
+		const std::string bufferFilePath = modelPath + std::string(source->uri.path());
+		CFileHandler bufferFile(bufferFilePath, SPRING_VFS_ZIP);
+
+		if (!source->uri.scheme().empty() || !bufferFile.FileExists() || static_cast<size_t>(bufferFile.FileSize()) < buffer.byteLength) {
+			throw content_error("Error loading buffer file " + bufferFilePath + " of GLTF file " + modelFilePath);
+		}
+
+		fastgltf::StaticVector<std::byte> bufferBytes(buffer.byteLength);
+		bufferFile.Read(bufferBytes.data(), static_cast<int>(bufferBytes.size()));
+
+		buffer.data = fastgltf::sources::Array{ std::move(bufferBytes), fastgltf::MimeType::GltfBuffer };
+	}
+
 	const auto& asset = maybeGltf.get();
 	if (asset.scenes.empty()) {
 		throw content_error("Error loading GLTF file " + modelFilePath);
