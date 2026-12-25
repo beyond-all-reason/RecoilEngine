@@ -448,6 +448,10 @@ void CCregLoadSaveHandler::PostLoad()
 
 	{
 		auto lock = CLoadLock::GetUniqueLock();
+
+		// not saved; units would lose sight of their targets in the first frame
+		losHandler->Update();
+
 		eventHandler.GameLoaded();
 	}
 
