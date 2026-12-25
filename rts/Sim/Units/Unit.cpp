@@ -2052,7 +2052,7 @@ const CGroup* CUnit::GetGroup() const { return uiGroupHandlers[team].GetUnitGrou
 
 void CUnit::UpdateRenderParams()
 {
-	definedIconName = unitDef->iconName;
+	definedIconName = unitDef->currentIconName;
 }
 
 

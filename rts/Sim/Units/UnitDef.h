@@ -263,7 +263,8 @@ public:
 	const WeaponDef* selfdExpWeaponDef;
 
 	mutable UnitDefImage* buildPic;
-	mutable std::string iconName;
+	std::string iconName;                ///< as defined by the game
+	mutable std::string currentIconName; ///< the one in use, can be changed by unsynced Lua
 
 	float selfDCountdown; // seconds
 

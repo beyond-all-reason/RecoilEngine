@@ -2634,8 +2634,10 @@ int LuaUnsyncedCtrl::SetUnitIcon(lua_State* L)
  *
  * @function Spring.SetUnitDefIcon
  *
+ * Also changes the decoys of the unit def, and units that already exist.
+ *
  * @param unitDefID UnitDefID
- * @param iconName string
+ * @param iconName string? supply nil to go back to the original, `UnitDefs[unitDefID].iconType`
  *
  * @return nil
  */
@@ -2646,34 +2648,36 @@ int LuaUnsyncedCtrl::SetUnitDefIcon(lua_State* L)
 	if (ud == nullptr)
 		return 0;
 
-	const auto iconName = luaL_checksstring(L, 2);
-	const auto& [found, _] = icon::iconHandler.FindIconIdx(iconName);
+	const bool reset = lua_isnoneornil(L, 2);
+	const std::string iconName = reset ? "" : luaL_checksstring(L, 2);
 
-	if (!found) {
+	if (!reset && icon::iconHandler.GetIconIdx(iconName) == icon::INVALID_ICON_INDEX) {
 		luaL_error(L, "Invalid icon name \"%s\"", iconName.c_str());
 		return 0;
 	}
 
-	ud->iconName = iconName;
+	const auto setIcon = [&](const UnitDef* def) {
+		def->currentIconName = reset ? def->iconName : iconName;
+		unitDrawer->UpdateUnitIconsByUnitDef(def);
+	};
 
-	// set decoys to the same icon
+	// Start with the real def. Its decoy list includes the requested def if it was a decoy.
 	if (ud->decoyDef != nullptr)
-		ud->decoyDef->iconName = ud->iconName;
+		ud = ud->decoyDef;
 
-	// spring::unordered_map<int, std::vector<int> >
+	setIcon(ud);
+
 	const auto& decoyMap = unitDefHandler->GetDecoyDefIDs();
-	const auto decoyMapIt = decoyMap.find((ud->decoyDef != nullptr) ? ud->decoyDef->id : ud->id);
+	const auto decoyMapIt = decoyMap.find(ud->id);
 
 	if (decoyMapIt != decoyMap.end()) {
 		const auto& decoySet = decoyMapIt->second;
 
 		for (const int decoyDefID : decoySet) {
-			const UnitDef* decoyDef = unitDefHandler->GetUnitDefByID(decoyDefID);
-			decoyDef->iconName = ud->iconName;
+			setIcon(unitDefHandler->GetUnitDefByID(decoyDefID));
 		}
 	}
 
-	unitDrawer->UpdateUnitIconsByUnitDef(ud);
 	return 0;
 }
 

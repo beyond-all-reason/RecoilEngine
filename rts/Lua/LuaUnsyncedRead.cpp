@@ -328,6 +328,7 @@ bool LuaUnsyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(UnitIconGetDraw);
 	REGISTER_LUA_CFUNC(GetUnitIconData);
 	REGISTER_LUA_CFUNC(GetUnitIcon);
+	REGISTER_LUA_CFUNC(GetUnitDefIcon);
 	REGISTER_LUA_CFUNC(GetIconData);
 	REGISTER_LUA_CFUNC(GetAllIconDataArray);
 
@@ -1652,6 +1653,24 @@ int LuaUnsyncedRead::GetUnitIcon(lua_State* L)
 		lua_pushstring(L, iconData.GetName().c_str());
 	}
 
+	return 1;
+}
+
+/*** Get the icon name units of this type currently use
+ *
+ * @function Spring.GetUnitDefIcon
+ * @param unitDefID UnitDefID
+ * @return string? iconName the one set with `Spring.SetUnitDefIcon`, else the original `UnitDefs[unitDefID].iconType`. `nil` if there is no such unit def
+ * @see Spring.SetUnitDefIcon
+ */
+int LuaUnsyncedRead::GetUnitDefIcon(lua_State* L)
+{
+	const UnitDef* ud = unitDefHandler->GetUnitDefByID(luaL_checkint(L, 1));
+
+	if (ud == nullptr)
+		return 0;
+
+	lua_pushsstring(L, ud->currentIconName);
 	return 1;
 }
 
