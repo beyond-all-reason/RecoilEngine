@@ -918,7 +918,7 @@ void CMobileCAI::ExecuteAttack(Command& c)
 					return;
 				}
 				if (targetUnit == owner) {
-					StopMoveAndFinishCommand();
+					StopMoveAndFinishCommand(true);
 					return;
 				}
 				if (targetUnit->GetTransporter() != nullptr && !modInfo.targetableTransportedUnits) {
@@ -926,7 +926,7 @@ void CMobileCAI::ExecuteAttack(Command& c)
 					return;
 				}
 				if (SkipCrashingTarget(targetUnit)) {
-					StopMoveAndFinishCommand();
+					FinishAttackOnCrashingTarget(targetUnit);
 					return;
 				}
 
@@ -962,7 +962,7 @@ void CMobileCAI::ExecuteAttack(Command& c)
 	}
 	if (SkipCrashingTarget(orderTarget)) {
 		owner->DropCurrentAttackTarget();
-		StopMoveAndFinishCommand();
+		FinishAttackOnCrashingTarget(orderTarget);
 		return;
 	}
 
@@ -1148,7 +1148,7 @@ void CMobileCAI::NonMoving()
 	buggerOffAttempts++;
 }
 
-void CMobileCAI::FinishCommand()
+void CMobileCAI::FinishCommand(bool dontRepeat)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	SetTransportee(nullptr);
@@ -1159,7 +1159,7 @@ void CMobileCAI::FinishCommand()
 	tempOrder = false;
 
 	StopSlowGuard();
-	CCommandAI::FinishCommand();
+	CCommandAI::FinishCommand(dontRepeat);
 
 	if (owner->unitDef->IsTransportUnit()) {
 		CHoverAirMoveType* am = dynamic_cast<CHoverAirMoveType*>(owner->moveType);

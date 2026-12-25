@@ -1489,7 +1489,7 @@ void CCommandAI::ExecuteAttack(Command& c)
 		}
 		if (SkipCrashingTarget(orderTarget)) {
 			owner->DropCurrentAttackTarget();
-			FinishCommand();
+			FinishAttackOnCrashingTarget(orderTarget);
 			return;
 		}
 		if (!(c.GetOpts() & ALT_KEY) && SkipParalyzeTarget(orderTarget)) {
@@ -1505,7 +1505,7 @@ void CCommandAI::ExecuteAttack(Command& c)
 				return;
 			}
 			if (targetUnit == owner) {
-				FinishCommand();
+				FinishCommand(true);
 				return;
 			}
 			if (targetUnit->GetTransporter() != nullptr && !modInfo.targetableTransportedUnits) {
@@ -1513,7 +1513,7 @@ void CCommandAI::ExecuteAttack(Command& c)
 				return;
 			}
 			if (SkipCrashingTarget(targetUnit)) {
-				FinishCommand();
+				FinishAttackOnCrashingTarget(targetUnit);
 				return;
 			}
 
@@ -1656,17 +1656,16 @@ void CCommandAI::DependentDied(CObject* o)
 
 
 
-void CCommandAI::FinishCommand()
+void CCommandAI::FinishCommand(bool dontRepeat)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	assert(!commandQue.empty());
 
 	const Command cmd = commandQue.front(); // copy is needed here
 
-	const bool dontRepeat = (cmd.IsInternalOrder());
 	const bool pushCommand = (cmd.GetID() != CMD_STOP && cmd.GetID() != CMD_PATROL && cmd.GetID() != CMD_SELFD);
 
-	if (repeatOrders && !dontRepeat && pushCommand)
+	if (repeatOrders && !dontRepeat && !cmd.IsInternalOrder() && pushCommand)
 		commandQue.push_back(cmd);
 
 	commandQue.pop_front();
@@ -1842,6 +1841,14 @@ bool CCommandAI::CanChangeFireState() const { return (owner->unitDef->CanChangeF
 bool CCommandAI::SkipCrashingTarget(const CUnit* target) const
 {
 	return (target != nullptr && !modInfo.fireAtCrashing && target->IsCrashing());
+}
+
+void CCommandAI::FinishAttackOnCrashingTarget(const CUnit* target)
+{
+	// Dropping the order from Repeat would reveal a crash outside our line of sight.
+	const bool visible = target->IsInLosForAllyTeam(owner->allyteam);
+	StopMove();
+	FinishCommand(visible);
 }
 
 bool CCommandAI::SkipParalyzeTarget(const CUnit* target) const
