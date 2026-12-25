@@ -56,6 +56,7 @@ namespace Rml::SolLua
 		sol::protected_function m_func;
 		Rml::Element *m_element;
 		bool m_detached = false;
+		int m_running_calls = 0;
 	};
 
 } // namespace Rml::SolLua
