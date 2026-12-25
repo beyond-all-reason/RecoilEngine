@@ -88,6 +88,25 @@ inline void CheckDrawingEnabled(lua_State* L, const char* caller)
 /******************************************************************************/
 /******************************************************************************/
 
+namespace {
+	// binding GL_FRAMEBUFFER replaces the read and the draw binding, which can differ
+	struct SavedBindings {
+		SavedBindings() {
+			glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING_EXT, &readFBO);
+			glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING_EXT, &drawFBO);
+		}
+		void Restore(GLenum target = GL_FRAMEBUFFER_EXT) const {
+			if (target != GL_DRAW_FRAMEBUFFER_EXT)
+				glBindFramebufferEXT(GL_READ_FRAMEBUFFER_EXT, readFBO);
+			if (target != GL_READ_FRAMEBUFFER_EXT)
+				glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, drawFBO);
+		}
+
+		GLint readFBO = 0;
+		GLint drawFBO = 0;
+	};
+}
+
 static GLenum GetBindingEnum(GLenum target)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -246,28 +265,25 @@ int LuaFBOs::meta_newindex(lua_State* L)
 		const GLenum type = ParseAttachment(key);
 
 		if (type != 0) {
-			GLint currentFBO;
-			glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &currentFBO);
+			const SavedBindings savedBindings;
 			glBindFramebufferEXT(fbo->target, fbo->id);
 			ApplyAttachment(L, 3, fbo, type);
-			glBindFramebufferEXT(fbo->target, currentFBO);
+			savedBindings.Restore();
 		}
 		else if (key == "drawbuffers") {
-			GLint currentFBO;
-			glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &currentFBO);
+			const SavedBindings savedBindings;
 			glBindFramebufferEXT(fbo->target, fbo->id);
 			ApplyDrawBuffers(L, 3);
-			glBindFramebufferEXT(fbo->target, currentFBO);
+			savedBindings.Restore();
 		}
 		else if (key == "readbuffer") {
-			GLint currentFBO;
-			glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &currentFBO);
+			const SavedBindings savedBindings;
 			glBindFramebufferEXT(fbo->target, fbo->id);
 
 			if (lua_isnumber(L, 3))
 				glReadBuffer((GLenum)lua_toint(L, 3));
 
-			glBindFramebufferEXT(fbo->target, currentFBO);
+			savedBindings.Restore();
 		}
 		else if (key == "target") {
 			return 0;// fbo->target = (GLenum)luaL_checkint(L, 3);
@@ -496,8 +512,7 @@ int LuaFBOs::CreateFBO(lua_State* L)
 	if (fbo.luaRef == LUA_NOREF)
 		return 0;
 
-	GLint currentFBO;
-	glGetIntegerv(bindTarget, &currentFBO);
+	const SavedBindings savedBindings;
 
 	glGenFramebuffersEXT(1, &fbo.id);
 	glBindFramebufferEXT(fbo.target, fbo.id);
@@ -525,8 +540,8 @@ int LuaFBOs::CreateFBO(lua_State* L)
 		}
 	}
 
-	// revert to the old fbo
-	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, currentFBO);
+	// revert to the old fbos
+	savedBindings.Restore();
 
 	if (fboPtr->luaRef != LUA_NOREF) {
 		LuaFBOs& activeFBOs = CLuaHandle::GetActiveFBOs(L);
@@ -587,12 +602,11 @@ int LuaFBOs::IsValidFBO(lua_State* L)
 		return 1;
 	}
 
-	GLint currentFBO;
-	glGetIntegerv(bindTarget, &currentFBO);
+	const SavedBindings savedBindings;
 
 	glBindFramebufferEXT(target, fbo->id);
 	const GLenum status = glCheckFramebufferStatus(target);
-	glBindFramebufferEXT(target, currentFBO);
+	savedBindings.Restore(target);
 
 	lua_pushboolean(L, (status == GL_FRAMEBUFFER_COMPLETE_EXT));
 	lua_pushnumber(L, status);
@@ -653,13 +667,12 @@ int LuaFBOs::ActiveFBO(lua_State* L)
 		glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
 	}
 
-	GLint currentFBO = 0;
-	glGetIntegerv(bindTarget, &currentFBO);
+	const SavedBindings savedBindings;
 	glBindFramebufferEXT(target, fbo->id);
 
 	const int error = lua_pcall(L, (lua_gettop(L) - funcIndex), 0, 0);
 
-	glBindFramebufferEXT(target, currentFBO);
+	savedBindings.Restore(target);
 	if (identities) {
 		glMatrixMode(GL_PROJECTION); glPopMatrix();
 		glMatrixMode(GL_MODELVIEW);  glPopMatrix();
@@ -706,9 +719,11 @@ int LuaFBOs::RawBindFBO(lua_State* L)
 	if (fbo->id == 0)
 		return 0;
 
+	const GLenum target = (GLenum) luaL_optinteger(L, 2, fbo->target);
+
 	GLint currentFBO = 0;
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &currentFBO);
-	glBindFramebufferEXT((GLenum) luaL_optinteger(L, 2, fbo->target), fbo->id);
+	glGetIntegerv((target == GL_READ_FRAMEBUFFER_EXT)? GL_READ_FRAMEBUFFER_BINDING_EXT: GL_FRAMEBUFFER_BINDING_EXT, &currentFBO);
+	glBindFramebufferEXT(target, fbo->id);
 
 	lua_pushnumber(L, currentFBO);
 	return 1;
@@ -791,18 +806,14 @@ int LuaFBOs::BlitFBO(lua_State* L)
 	const GLbitfield mask = (GLbitfield)luaL_optint(L, 11, GL_COLOR_BUFFER_BIT);
 	const GLenum filter = (GLenum)luaL_optint(L, 12, GL_NEAREST);
 
-	GLint currentReadFBO;
-	GLint currentDrawFBO;
-	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING_EXT, &currentReadFBO);
-	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING_EXT, &currentDrawFBO);
+	const SavedBindings savedBindings;
 
 	glBindFramebufferEXT(GL_READ_FRAMEBUFFER_EXT, (fboSrc == nullptr)? 0: fboSrc->id);
 	glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, (fboDst == nullptr)? 0: fboDst->id);
 
 	glBlitFramebufferEXT(x0Src, y0Src, x1Src, y1Src,  x0Dst, y0Dst, x1Dst, y1Dst,  mask, filter);
 
-	glBindFramebufferEXT(GL_READ_FRAMEBUFFER_EXT, currentReadFBO);
-	glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, currentDrawFBO);
+	savedBindings.Restore();
 	return 0;
 }
 
