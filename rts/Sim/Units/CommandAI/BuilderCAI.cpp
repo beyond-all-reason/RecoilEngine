@@ -478,7 +478,7 @@ void CBuilderCAI::GiveCommandReal(const Command& c, bool fromSynced)
 
 	// stop building/reclaiming/... if the new command is not queued, i.e. replaces our current activity
 	// FIXME should happen just before CMobileCAI::GiveCommandReal? (the new cmd can still be skipped!)
-	if ((c.GetID() != CMD_WAIT) && !(c.GetOpts() & SHIFT_KEY)) {
+	if ((c.GetID() != CMD_WAIT) && (c.GetID() != CMD_REMOVE) && !(c.GetOpts() & SHIFT_KEY)) {
 		if (nonQueingCommands.find(c.GetID()) == nonQueingCommands.end()) {
 			building = false;
 			static_cast<CBuilder*>(owner)->StopBuild();
@@ -586,10 +586,53 @@ void CBuilderCAI::ReclaimFeature(CFeature* f)
 }
 
 
+bool CBuilderCAI::NeedsStopBuild(const Command& cmd) const
+{
+	// Only stop work belonging to the command that just ended. Lua may
+	// eventually be able to start independent work outside the queue.
+	const bool hasTarget = cmd.GetNumParams() == 1 || cmd.GetNumParams() == 5;
+	const auto targetsUnit = [&](const CUnit* unit) {
+		return unit != nullptr && hasTarget && cmd.GetParam(0) == unit->id;
+	};
+	const auto targetsFeature = [&](const CFeature* feature) {
+		return feature != nullptr && hasTarget && cmd.GetParam(0) == feature->id + unitHandler.MaxUnits();
+	};
+
+	switch (cmd.GetID()) {
+		case CMD_RESTORE:
+			return ownerBuilder->terraforming && inCommand == CMD_RESTORE;
+		case CMD_REPAIR:
+			return targetsUnit(ownerBuilder->curBuild);
+		case CMD_GUARD:
+			// Guard copies reclaim and resurrect targets without a separate order.
+			return targetsUnit(ownerBuilder->helpTerraform) ||
+			       ownerBuilder->curReclaim != nullptr || ownerBuilder->curResurrect != nullptr;
+		case CMD_CAPTURE:
+			return targetsUnit(ownerBuilder->curCapture);
+		case CMD_RECLAIM:
+			return targetsUnit(dynamic_cast<const CUnit*>(ownerBuilder->curReclaim)) ||
+			       targetsFeature(dynamic_cast<const CFeature*>(ownerBuilder->curReclaim));
+		case CMD_RESURRECT:
+			return targetsFeature(ownerBuilder->curResurrect);
+		default:
+			return building && cmd.IsBuildCommand() && inCommand == cmd.GetID();
+	}
+}
+
+
 void CBuilderCAI::FinishCommand()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	buildRetries = 0;
+	const Command& cmd = commandQue.front();
+
+	// Stop work before FinishCommand can start the next order.
+	if (NeedsStopBuild(cmd)) {
+		if (cmd.IsBuildCommand())
+			building = false;
+		ownerBuilder->StopBuild();
+	}
+
 	CMobileCAI::FinishCommand();
 }
 
