@@ -177,18 +177,16 @@ public:
 
 	/// synced versions
 	const float* GetCornerHeightMapSynced() const { return sharedCornerHeightMaps[true]; }
-	const float3* GetFaceNormalsSynced()    const { return sharedFaceNormals[true]; }
+	const float3* GetFaceNormalsSynced()    const { return &faceNormalsSynced[0]; }
 	const float3* GetCenterNormalsSynced()  const { return sharedCenterNormals[true]; }
 	/// unsynced versions
 	const float* GetCornerHeightMapUnsynced() const { return sharedCornerHeightMaps[false]; }
-	const float3* GetFaceNormalsUnsynced()    const { return sharedFaceNormals[false]; }
 	const float3* GetCenterNormalsUnsynced()  const { return sharedCenterNormals[false]; }
 
 
 	/// shared interface
 	const float* GetSharedCornerHeightMap(bool synced) const { return sharedCornerHeightMaps[synced]; }
 	const float* GetSharedCenterHeightMap(bool synced) const { return sharedCenterHeightMaps[synced]; }
-	const float3* GetSharedFaceNormals(bool synced) const { return sharedFaceNormals[synced]; }
 	const float3* GetSharedCenterNormals(bool synced) const { return sharedCenterNormals[synced]; }
 	const float* GetSharedSlopeMap(bool synced) const { return sharedSlopeMaps[synced]; }
 
@@ -270,8 +268,7 @@ protected:
 	 */
 	std::array<float*, numHeightMipMaps> mipPointerHeightMaps;
 
-	static std::vector<float3> faceNormalsSynced;     //< size: 2*mapx      *  mapy     , contains 2 normals per quad -> triangle strip [SYNCED]
-	static std::vector<float3> faceNormalsUnsynced;   //< size: 2*mapx      *  mapy     , contains 2 normals per quad -> triangle strip [UNSYNCED]
+	static std::vector<float3> faceNormalsSynced;     //< size: 2*mapx      *  mapy     , contains 2 normals per quad -> triangle strip [SYNCED]; no unsynced copy, see CGround::LineGroundCol
 	static std::vector<float3> centerNormalsSynced;   //< size:   mapx      *  mapy     , contains 1 interpolated normal per quad, same as (facenormal0+facenormal1).Normalize()) [SYNCED]
 	static std::vector<float3> centerNormalsUnsynced;
 
@@ -288,7 +285,6 @@ private:
 	// for branch-less access: [0] = !synced, [1] = synced
 	const float* sharedCornerHeightMaps[2];
 	const float* sharedCenterHeightMaps[2];
-	const float3* sharedFaceNormals[2];
 	const float3* sharedCenterNormals[2];
 	const float* sharedSlopeMaps[2];
 

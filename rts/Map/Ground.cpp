@@ -99,7 +99,15 @@ static inline float LineGroundSquareCol(
 
 		// project \<to - cornerVertex\> vector onto the TL-normal
 		// if \<to\> lies below the terrain, this will be negative
-		const float3 faceNormalTL = normalmap[(ys * mapDims.mapx + xs) * 2    ];
+		// only the sign and the ratio of the two plane distances below are used, so
+		// without a normal map (unsynced) the unnormalised normal of the face will do
+		const float3 faceNormalTL = (normalmap != nullptr)?
+			normalmap[(ys * mapDims.mapx + xs) * 2    ]:
+			float3(
+				-(heightmap[(ys    ) * mapDims.mapxp1 + (xs + 1)] - cornerVertex.y),
+				SQUARE_SIZE,
+				-(heightmap[(ys + 1) * mapDims.mapxp1 + (xs    )] - cornerVertex.y)
+			);
 		float toFacePlaneDist = (to - cornerVertex).dot(faceNormalTL);
 
 		if (toFacePlaneDist <= 0.0f) {
@@ -126,7 +134,13 @@ static inline float LineGroundSquareCol(
 
 		// project \<to - cornerVertex\> vector onto the TL-normal
 		// if \<to\> lies below the terrain, this will be negative
-		const float3 faceNormalBR = normalmap[(ys * mapDims.mapx + xs) * 2 + 1];
+		const float3 faceNormalBR = (normalmap != nullptr)?
+			normalmap[(ys * mapDims.mapx + xs) * 2 + 1]:
+			float3(
+				(heightmap[(ys + 1) * mapDims.mapxp1 + (xs    )] - cornerVertex.y),
+				SQUARE_SIZE,
+				(heightmap[(ys    ) * mapDims.mapxp1 + (xs + 1)] - cornerVertex.y)
+			);
 		float toFacePlaneDist = (to - cornerVertex).dot(faceNormalBR);
 
 		if (toFacePlaneDist <= 0.0f) {
@@ -216,7 +230,8 @@ float CGround::LineGroundCol(float3 from, float3 to, bool synced)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	const float* hm  = readMap->GetSharedCornerHeightMap(synced);
-	const float3* nm = readMap->GetSharedFaceNormals(synced);
+	// there are no stored unsynced face normals, LineGroundSquareCol derives them from <hm>
+	const float3* nm = synced ? readMap->GetFaceNormalsSynced() : nullptr;
 
 	const float3 pfrom = from;
 
