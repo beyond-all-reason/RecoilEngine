@@ -518,6 +518,9 @@ inline static bool UpdateSmoothMeshRequired(SmoothHeightMesh::MapChangeTrack& ma
 									&& gs->frameNum >= mapChangeTrack.queueReleaseOnFrame;
 		if (activeBufferReady) {
 			mapChangeTrack.activeBuffer = !mapChangeTrack.activeBuffer;
+			// damageMap marks the blocks queued in the active buffer, which is empty now.
+			// A block that changes again while the released queue is processed has to be queued again.
+			std::fill(mapChangeTrack.damageMap.begin(), mapChangeTrack.damageMap.end(), false);
 #ifdef SMOOTH_MESH_DEBUG_GENERAL
 			LOG("%s: opening new queue", __func__);
 #endif
@@ -606,7 +609,6 @@ void SmoothHeightMesh::UpdateSmoothMesh() {
 		UpdateSmoothMeshMaximas(damageMin, damageMax);
 
 		mapChangeTrack.horizontalBlurQueue.push(damagedAreaIndex);
-		mapChangeTrack.damageMap[damagedAreaIndex] = false;
 	} else {
 		const int winSize = smoothRadius / resolution;
 		const int blurSize = std::max(1, winSize / 2);
