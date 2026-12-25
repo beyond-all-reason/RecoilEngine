@@ -814,8 +814,8 @@ void SpringApp::Reload(const std::string script)
 
 	LOG("[SpringApp::%s][7]", __func__);
 
+	// keeps the textures of LuaMenu; no Init() here, it would forget them without deleting them
 	CNamedTextures::Kill();
-	CNamedTextures::Init();
 
 	LuaOpenGL::Free();
 	LuaOpenGL::Init();
