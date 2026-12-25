@@ -92,6 +92,18 @@ bool CIconHandler::UpdateAtlasData(size_t atlasIdx)
 		}
 	}
 
+	if (auto it = invalidIcons.find("default"); it != invalidIcons.end()) {
+		bool res = atlas->AddTexFromFile("default", "bitmaps/defaultradardot.png");
+		assert(res);
+		invalidIcons.erase(it);
+	}
+
+	const auto useDefaultForInvalidIcons = [&]() {
+		const auto& defTC = iconsData[defaultIconIdx].GetTexCoords();
+		for (const auto& iconName : invalidIcons)
+			iconsData[*iconsMap.try_get(iconName)].SetTexCoords(defTC);
+	};
+
 	// everything above was loaded from a single image atlas, no need to run CTextureRenderAtlas machinery
 	if (auto allFiles = atlas->GetAllFileNames(); allFiles.size() == 1) {
 		const auto& uniqueSubTexMap = atlas->GetUniqueSubTexMap();
@@ -100,12 +112,9 @@ bool CIconHandler::UpdateAtlasData(size_t atlasIdx)
 			auto& item = iconsData[*iconsMap.try_get(iconName)];
 			item.SetTexCoords(AtlasedTexture{ it->second.subTexCoords, static_cast<uint32_t>(atlasIdx) });
 		}
-	}
 
-	if (auto it = invalidIcons.find("default"); it != invalidIcons.end()) {
-		bool res = atlas->AddTexFromFile("default", "bitmaps/defaultradardot.png");
-		assert(res);
-		invalidIcons.erase(it);
+		useDefaultForInvalidIcons();
+		return true;
 	}
 
 	if (!atlas->CalculateAtlas()) {
@@ -120,12 +129,7 @@ bool CIconHandler::UpdateAtlasData(size_t atlasIdx)
 		item.SetTexCoords(tc);
 	}
 
-	const auto& defTC = iconsData[defaultIconIdx].GetTexCoords();
-	for (const auto& iconName : invalidIcons) {
-		auto& item = iconsData[*iconsMap.try_get(iconName)];
-		item.SetTexCoords(defTC);
-	}
-
+	useDefaultForInvalidIcons();
 	return true;
 }
 
@@ -152,6 +156,7 @@ bool CIconHandler::CreateAtlasTexture(size_t atlasIdx)
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
+		atlas = nullptr;
 		return true;
 	}
 
@@ -244,6 +249,8 @@ bool CIconHandler::AddIcon(
 	};
 
 	drawOrderIconCount += (drawOrder != 0.0f);
+	atlases[atlasIndex] = nullptr; // one still waiting for its upload misses this icon
+	atlasNeedsUpdate.set(atlasIndex);
 
 	// do basic check instead of the full load procedure
 	return CFileHandler::FileExists(texFileName, SPRING_VFS_ALL);
@@ -257,7 +264,7 @@ bool CIconHandler::FreeIcon(const std::string& iconName)
 
 	auto it = iconsMap.find(iconName);
 
-	if (it == iconsMap.end())
+	if (it == iconsMap.end() || it->second == defaultIconIdx)
 		return false;
 
 	if (const auto& ai = iconsData[it->second].GetAtlasIndex(); ai > 0) {
