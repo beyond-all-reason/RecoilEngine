@@ -259,7 +259,9 @@ namespace QTPFS {
 			     + (x / NODE_CACHE_SECTOR_STRIDE);
 		}
 
-		std::vector<QTNode> poolNodes[16];
+		// 128 chunks of 4096 nodes: a chunk is filled in full when its first node is issued,
+		// so the unused part of a layer's last chunk is memory that is written but never used.
+		std::vector<QTNode> poolNodes[128];
 		std::vector<unsigned int> nodeIndcs;
 
 		std::vector<INode*> selectedNodes;
