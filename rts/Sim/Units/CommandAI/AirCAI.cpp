@@ -137,6 +137,9 @@ void CAirCAI::GiveCommandReal(const Command& c, bool fromSynced)
 				default: { /*no op*/ } break;
 			}
 
+			if (!airMT->autoLand && !owner->beingBuilt)
+				airMT->Takeoff();
+
 			for (unsigned int n = 0; n < possibleCommands.size(); n++) {
 				if (possibleCommands[n]->id != CMD_IDLEMODE)
 					continue;
