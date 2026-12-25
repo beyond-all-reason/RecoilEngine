@@ -546,6 +546,7 @@ public:
 
 	// unsynced vars
 	bool noMinimap = false;
+	bool drawAsQueueOrigin = true;
 	bool leaveTracks = false;
 
 	bool isSelected = false;

@@ -3089,6 +3089,7 @@ CR_REG_METADATA(CUnit, (
 	CR_MEMBER(cegDamage),
 
 	CR_MEMBER_UN(noMinimap),
+	CR_MEMBER_UN(drawAsQueueOrigin),
 	CR_MEMBER_UN(leaveTracks),
 
 	CR_MEMBER_UN(isSelected),
