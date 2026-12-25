@@ -476,11 +476,9 @@ void CAirCAI::ExecuteAreaAttack(Command& c)
 			SelectNewAreaAttackTargetOrPos(c);
 		}
 	} else {
-		if (myPlane->aircraftState != AAirMoveType::AIRCRAFT_LANDED) {
-			inCommand = CMD_ATTACK;
+		inCommand = CMD_ATTACK;
 
-			SelectNewAreaAttackTargetOrPos(c);
-		}
+		SelectNewAreaAttackTargetOrPos(c);
 	}
 }
 
