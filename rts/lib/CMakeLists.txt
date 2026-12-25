@@ -37,6 +37,10 @@ if (USE_MIMALLOC)
 	ADD_SUBDIRECTORY(mimalloc)
 
 	if(MINGW)
+		# GCC reports a false -Warray-bounds for every read of the thread block
+		# (NtCurrentTeb, __readgsqword) that mimalloc v3.7 does in its own sources.
+		target_compile_options(mimalloc-static PRIVATE -Wno-array-bounds)
+
 		# Restore _WIN32_WINNT definition after mimalloc
 		add_definitions(-D_WIN32_WINNT=0x0601)
 	endif()
