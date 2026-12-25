@@ -1374,7 +1374,7 @@ void CArchiveScanner::WriteCacheData(const std::string& filename)
 	auto WriteFileInfoMapBody = [out](const spring::unordered_map<std::string, FileInfo>& filesInfoMap, size_t numTabs) {
 		const auto tabs = std::string(numTabs, '\t');
 		for (const auto& [fn, fi] : filesInfoMap) {
-			std::string tbl = fmt::format("{}{{ fileName = \"{}\", size = \"{}\", modTime = \"{}\", checksum = \"{}\" }},\n", tabs, fn, fi.size, fi.modTime, sha512::dump_digest(fi.checksum));
+			std::string tbl = fmt::format("{}{{ fileName = \"{}\", size = \"{}\", modTime = \"{}\", checksum = \"{}\" }},\n", tabs, EscapeLuaString(fn), fi.size, fi.modTime, sha512::dump_digest(fi.checksum));
 			fputs(tbl.c_str(), out);
 		}
 	};
