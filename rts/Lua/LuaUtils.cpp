@@ -1972,6 +1972,14 @@ void LuaUtils::PushAttackerInfo(lua_State* L, const CUnit* const attacker)
 
 void LuaUtils::TracyRemoveAlsoExtras(char* script)
 {
+#ifndef TRACY_ENABLE
+	// Both removers below only ever write at an occurrence of "tracy.".
+	// Hardly any script has one, so look for it once instead of comparing
+	// at every byte, twice.
+	if (strstr(script, "tracy.") == nullptr)
+		return;
+#endif
+
 	// tracy's built-in remover; does not handle our local TracyExtra functions
 	tracy::LuaRemove(script);
 
