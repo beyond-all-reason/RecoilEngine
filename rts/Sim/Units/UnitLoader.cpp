@@ -186,6 +186,14 @@ void CUnitLoader::GiveUnits(const std::string& objectName, float3 pos, int amoun
 		unsigned int numRequestedUnits = unitDefHandler->NumUnitDefs();
 		unsigned int currentNumUnits = receivingTeam->GetNumUnits();
 
+		if (receivingTeam->AtUnitLimit()) {
+			LOG_L(L_WARNING,
+				"[%s] unable to give more units to team %d (current: %u, team limit: %u, global limit: %u)",
+				__FUNCTION__, team, currentNumUnits, receivingTeam->GetMaxUnits(), unitHandler.MaxUnits()
+			);
+			return;
+		}
+
 		// make sure team unit-limit is not exceeded
 		if ((currentNumUnits + numRequestedUnits) > receivingTeam->GetMaxUnits())
 			numRequestedUnits = receivingTeam->GetMaxUnits() - currentNumUnits;
