@@ -36,7 +36,7 @@ static const std::string& GetImmanentPlotName(const char *plotName)
  * @param plotFormatType "Number"|"Percentage"|"Memory"|nil (Default: `"Number"`)
  * @param stepwise boolean? (Default: `true`) stepwise chart
  * @param fill boolean? (Default: `false`) whether to fill color
- * @param color integer? (Default: `0xFFFFFF`) uint32 number as BGR color
+ * @param color integer? (Default: `0xFFFFFF`) uint32 number as RGB color (BGR before Tracy 0.14.1)
  */
 
 static int LuaTracyPlotConfig(lua_State* L)
