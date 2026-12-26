@@ -2,6 +2,8 @@
 
 #include "LuaSyncedRead.h"
 
+#include <cmath>
+
 #include "LuaInclude.h"
 
 #include "LuaConfig.h"
@@ -14,6 +16,7 @@
 #include "LuaUtils.h"
 #include "ExternalAI/SkirmishAIHandler.h"
 #include "Game/Game.h"
+#include "Game/TraceRay.h"
 #include "Game/GameSetup.h"
 #include "Game/Camera.h"
 #include "Game/GameHelper.h"
@@ -5508,61 +5511,97 @@ int LuaSyncedRead::GetUnitWeaponVectors(lua_State* L)
 }
 
 
-/***
- *
+/*** Options for an extended weapon targeting query (synced Lua only).
+ * Without options, GetUnitWeaponTryTarget retains its single boolean result.
+ * With options it also returns the first failed check and visible blocker identity.
+ * No script aiming, reload or firing-readiness checks are performed.
+ * @class WeaponTargetQuery
+ * @field avoidFlags integer? Query-only replacement for avoidance flags
+ */
+/*** Test a unit target.
  * @function Spring.GetUnitWeaponTryTarget
  * @param unitID UnitID
  * @param weaponNum integer
  * @param targetID UnitID
- * @return boolean canTarget
+ * @param options WeaponTargetQuery? Synced Lua only
+ * @return boolean? canTarget
+ * @return string? reason With options: clear, invalidTarget, range, terrain, friendly, neutral, feature, blocked
+ * @return string? blockerType With options: unit or feature, when visible to the caller
+ * @return integer? blockerID First blocker in native scan order, not necessarily nearest
  */
-/***
- *
+/*** Test a ground target.
  * @function Spring.GetUnitWeaponTryTarget
  * @param unitID UnitID
  * @param weaponNum integer
  * @param posX number
  * @param posY number
  * @param posZ number
- * @return boolean canTarget
+ * @param options WeaponTargetQuery? Synced Lua only
+ * @return boolean? canTarget
+ * @return string? reason With options: first failed check
+ * @return string? blockerType With options: unit or feature, when visible to the caller
+ * @return integer? blockerID
  */
 int LuaSyncedRead::GetUnitWeaponTryTarget(lua_State* L)
 {
 	const CUnit* unit = ParseAllyUnit(L, __func__, 1);
-
 	if (unit == nullptr)
 		return 0;
-
 	const size_t weaponNum = luaL_checkint(L, 2) - LUA_WEAPON_BASE_INDEX;
-
 	if (weaponNum >= unit->weapons.size())
 		return 0;
 
-	const CWeapon* weapon = unit->weapons[weaponNum];
+	CWeapon* weapon = unit->weapons[weaponNum];
 	const CUnit* enemy = nullptr;
-
 	float3 pos;
+	const int args = lua_gettop(L);
+	const int optionsIndex = (args == 4 || args == 6) && lua_istable(L, args) ? args : 0;
+	if (optionsIndex != 0 && !CLuaHandle::GetHandleSynced(L))
+		return luaL_error(L, "extended weapon target queries require synced Lua");
 
-	//we cannot test calling TryTarget/TestTarget/HaveFreeLineOfFire directly
-	// by passing a position thatis not approximately the wanted checked position, because
-	//the checks for target using passed position for checking both free line of fire and range
-	//which would result in wrong test unless target was by chance near coords <0,0,0>
-	//while position alone works because NULL target omits target class validity checks
-
-	if (lua_gettop(L) >= 5) {
+	if ((optionsIndex != 0 ? args - 1 : args) >= 5) {
 		pos.x = luaL_optnumber(L, 3, 0.0f);
 		pos.y = luaL_optnumber(L, 4, 0.0f);
 		pos.z = luaL_optnumber(L, 5, 0.0f);
-
 	} else {
-		enemy = ParseUnit(L, __func__, 3);
-
-		if (enemy == nullptr)
+		if ((enemy = ParseUnit(L, __func__, 3)) == nullptr)
 			return 0;
 	}
 
-	lua_pushboolean(L, weapon->TryTarget(SWeaponTarget(enemy, pos, true)));
-	return 1;
+	if (optionsIndex == 0) {
+		// Preserve existing argument handling and the single boolean return.
+		lua_pushboolean(L, weapon->TryTarget(SWeaponTarget(enemy, pos, true)) == TargetCheckResult::Clear);
+		return 1;
+	}
+	if (enemy == nullptr && (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z)))
+		return luaL_error(L, "invalid target position");
+
+	SWeaponTarget target = enemy != nullptr ? SWeaponTarget(enemy, true) : SWeaponTarget(pos, true);
+	int avoidFlags = -1;
+	lua_getfield(L, optionsIndex, "avoidFlags");
+	if (!lua_isnil(L, -1)) {
+		const auto value = luaL_checknumber(L, -1);
+		if (!std::isfinite(value) || value < 0 || value > Collision::QUERY_MASK || value != int(value))
+			return luaL_error(L, "invalid avoidance flags");
+		avoidFlags = int(value);
+	}
+	lua_pop(L, 1);
+
+	const TargetCheckResult result = weapon->TryTarget(target, avoidFlags);
+	lua_pushboolean(L, result == TargetCheckResult::Clear);
+	lua_pushstring(L, TargetCheckResultName(result));
+	// Spring.CallAsTeam can restrict read access even in synced Lua.
+	const bool visible =
+		(result.objectType == TargetCheckResult::ObjectType::Unit && LuaUtils::IsUnitVisible(L, unitHandler.GetUnit(result.objectID))) ||
+		(result.objectType == TargetCheckResult::ObjectType::Feature && LuaUtils::IsFeatureVisible(L, featureHandler.GetFeature(result.objectID)));
+	if (visible) {
+		lua_pushstring(L, result.objectType == TargetCheckResult::ObjectType::Unit ? "unit" : "feature");
+		lua_pushnumber(L, result.objectID);
+	} else {
+		lua_pushnil(L);
+		lua_pushnil(L);
+	}
+	return 4;
 }
 
 
@@ -5767,7 +5806,7 @@ int LuaSyncedRead::GetUnitWeaponHaveFreeLineOfFire(lua_State* L)
 		} break;
 	}
 
-	lua_pushboolean(L, weapon->HaveFreeLineOfFire(srcPos, tgtPos, SWeaponTarget(enemy, tgtPos, true)));
+	lua_pushboolean(L, weapon->HaveFreeLineOfFire(srcPos, tgtPos, SWeaponTarget(enemy, tgtPos, true)) == TargetCheckResult::Clear);
 	return 1;
 }
 
