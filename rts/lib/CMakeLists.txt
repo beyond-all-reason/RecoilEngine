@@ -192,8 +192,16 @@ option(TRACY_PROFILE_MEMORY "Profile memory allocations" OFF)
 
 add_subdirectory(tracy)
 
+# RmlUi's zones build a name for every element in every frame, also while no
+# profiler is attached, so they are part of the detailed zoning. Forced, so
+# that a build directory configured earlier does not keep them.
+if (TRACY_ENABLE AND RECOIL_DETAILED_TRACY_ZONING)
+	set(RMLUI_TRACY_PROFILING ON CACHE BOOL "Enable RmlUi profiling with Tracy." FORCE)
+else()
+	set(RMLUI_TRACY_PROFILING OFF CACHE BOOL "Enable RmlUi profiling with Tracy." FORCE)
+endif()
+
 if (TRACY_ENABLE)
-	option(RMLUI_TRACY_PROFILING "Enable RmlUi profiling with Tracy." ON)
 	# We have our own memory profiling, never enable RmlUi one.
 	set(RMLUI_TRACY_MEMORY_PROFILING OFF CACHE BOOL "Enable RmlUi tracy profiling")
 

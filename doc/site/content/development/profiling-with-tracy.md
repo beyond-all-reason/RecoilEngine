@@ -31,7 +31,8 @@ The following options are available:
   where regular trace would just run out of memory because of size.
 - `TRACY_PROFILE_MEMORY`: Profile memory allocations. It's pretty expensive and
   some places that use raw malloc have to be used with care.
-- `RECOIL_DETAILED_TRACY_ZONING`: Enable additional detailed tracy zones (only enable this for testing/debugging)
+- `RECOIL_DETAILED_TRACY_ZONING`: Enable additional detailed tracy zones (only enable this for testing/debugging).
+  This includes all zones inside RmlUi (several per element and frame).
 
 For example, building with docker and tracy support enabled:
 
