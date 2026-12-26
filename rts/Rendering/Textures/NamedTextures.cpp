@@ -53,7 +53,9 @@ namespace CNamedTextures {
 		for (const auto& [texName, texIdx]: texInfoMap) {
 			const GLuint texID = texInfoVec[texIdx].id;
 
-			if (shutdown || !texInfoVec[texIdx].persist) {
+			// an entry without a texture stands for a file that was not found: never keep it,
+			// so that the file is looked for again (it may have been downloaded meanwhile)
+			if (shutdown || !texInfoVec[texIdx].persist || texID == 0) {
 				glDeleteTextures(1, &texID);
 				// always recycle non-persistent textures
 				freeIndices.push_back(texIdx);
@@ -63,7 +65,8 @@ namespace CNamedTextures {
 		}
 
 		std::swap(texInfoMap, tempMap);
-		waitingTextures.clear();
+		// kept entries that still wait for their image stay queued for Update()
+		std::erase_if(waitingTextures, [](const std::string& texName) { return (texInfoMap.find(texName) == texInfoMap.end()); });
 	}
 
 	void Reload()
