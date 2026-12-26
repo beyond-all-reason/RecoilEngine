@@ -19,7 +19,7 @@ void DumpHistory(nowide::fstream& file, int frameNum, bool serverRequest)
 	if (!gs->cheatEnabled && !serverRequest)
 		return;
 
-	if (frameNum < gs->frameNum - MAX_SYNC_HISTORY_FRAMES) {
+	if (frameNum < gs->frameNum - int(MAX_SYNC_HISTORY_FRAMES)) {
 		LOG("[%s] request for history beyond history limit (%d)", __func__, frameNum);
 		return;
 	}
