@@ -152,12 +152,15 @@ void S3DModelVAO::ProcessIndicies(S3DModel* model)
 	//models should know their index count
 	model->indxCount = static_cast<uint32_t>(indxData.size() - model->indxStart);
 
-	//add shatter indices to the end of indxData
-	for (const auto* modelPiece : model->pieceObjects) {
+	//add shatter indices to the end of indxData, after the regular indices of all pieces
+	for (auto* modelPiece : model->pieceObjects) {
 		if (!modelPiece->HasGeometryData())
 			continue;
 
 		const auto& mdlPcsShatIndcs = modelPiece->GetShatterIndicesVec();
+
+		//model pieces should know where their own shatter indices start
+		modelPiece->shatterIndxStart = static_cast<uint32_t>(indxData.size());
 
 		indxData.insert(indxData.end(), mdlPcsShatIndcs.begin(), mdlPcsShatIndcs.end()); //append
 
