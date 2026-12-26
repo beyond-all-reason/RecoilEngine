@@ -87,7 +87,7 @@ jobs:
               cd "$dir"
               # Recompute checksums and compress matching docker-build-v2/scripts/package.sh
               find . -type f ! -name files.md5.gz -exec md5sum {} + | sed 's/ \*/  /' | gzip > files.md5.gz
-              7z a -t7z -m0=lzma -mx=9 -mfb=64 -md=32m -ms=on "../../artifacts/$(basename "$dir").7z" ./*
+              7z a -t7z -m0=lzma -mx=9 -mfb=64 -md=64m -ms=on "../../artifacts/$(basename "$dir").7z" ./*
             )
           done
       - name: Release

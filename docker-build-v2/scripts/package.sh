@@ -18,7 +18,7 @@ find . -type f ! -name '*.dbg' ! -name files.md5.gz -exec md5sum {} \; | gzip > 
 rm -f "/build/artifacts/$bin_name" "/build/artifacts/$dbg_name"
 
 # Trigger compression of main binaries and debug info concurrently
-7z a -t7z -m0=lzma -mx=9 -mfb=64 -md=32m -ms=on "/build/artifacts/$bin_name" ./* -xr\!*.dbg &
+7z a -t7z -m0=lzma -mx=9 -mfb=64 -md=64m -ms=on "/build/artifacts/$bin_name" ./* -xr\!*.dbg &
 
 DEBUG_SYMBOLS=$(find ./ -name '*.dbg')
 if [[ -n $DEBUG_SYMBOLS ]]; then
