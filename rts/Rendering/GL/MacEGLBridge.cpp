@@ -118,13 +118,19 @@ namespace {
 	enum class Readback { Unknown, Pinned, Copy };
 	Readback readback = Readback::Unknown;
 
-	// SDL3 calls for wrapping an IOSurface as a texture, from the SDL3 that sdl2-compat already loaded
+	// Use the SDL3 instance already loaded by sdl2-compat. Its surfaces differ from SDL2's.
+	struct SDL3Surface;
 	struct SDL3Funcs {
 		uint32_t (*CreateProperties)() = nullptr;
 		bool (*SetPointerProperty)(uint32_t, const char*, void*) = nullptr;
 		bool (*SetNumberProperty)(uint32_t, const char*, int64_t) = nullptr;
 		void (*DestroyProperties)(uint32_t) = nullptr;
 		SDL_Texture* (*CreateTextureWithProperties)(SDL_Renderer*, uint32_t) = nullptr;
+
+		SDL3Surface* (*CreateSurfaceFrom)(int, int, uint32_t, void*, int) = nullptr;
+		bool (*AddSurfaceAlternateImage)(SDL3Surface*, SDL3Surface*) = nullptr;
+		SDL_Cursor* (*CreateColorCursor)(SDL3Surface*, int, int) = nullptr;
+		void (*DestroySurface)(SDL3Surface*) = nullptr;
 	} sdl3;
 
 	std::mutex surfMutex;
@@ -223,7 +229,7 @@ namespace {
 		return true;
 	}
 
-	bool LoadSDL3() {
+	void LoadSDL3() {
 		void* lib = nullptr;
 
 		// dlopen by the loaded image's own path, a second copy of SDL3 would not know the renderer
@@ -234,7 +240,7 @@ namespace {
 		}
 
 		if (lib == nullptr)
-			return false;
+			return;
 
 		sdl3.CreateProperties = reinterpret_cast<decltype(sdl3.CreateProperties)>(dlsym(lib, "SDL_CreateProperties"));
 		sdl3.SetPointerProperty = reinterpret_cast<decltype(sdl3.SetPointerProperty)>(dlsym(lib, "SDL_SetPointerProperty"));
@@ -242,8 +248,16 @@ namespace {
 		sdl3.DestroyProperties = reinterpret_cast<decltype(sdl3.DestroyProperties)>(dlsym(lib, "SDL_DestroyProperties"));
 		sdl3.CreateTextureWithProperties = reinterpret_cast<decltype(sdl3.CreateTextureWithProperties)>(dlsym(lib, "SDL_CreateTextureWithProperties"));
 
-		return sdl3.CreateProperties != nullptr && sdl3.SetPointerProperty != nullptr && sdl3.SetNumberProperty != nullptr &&
-			sdl3.DestroyProperties != nullptr && sdl3.CreateTextureWithProperties != nullptr;
+		// sdl2-compat passes cursors through unchanged. Only use SDL3 cursors if both
+		// APIs share the same default cursor, so SDL_SetCursor and SDL_FreeCursor are safe.
+		const auto getDefaultCursor = reinterpret_cast<SDL_Cursor* (*)()>(dlsym(lib, "SDL_GetDefaultCursor"));
+		if (!getDefaultCursor || !SDL_GetDefaultCursor() || getDefaultCursor() != SDL_GetDefaultCursor())
+			return;
+
+		sdl3.CreateSurfaceFrom = reinterpret_cast<decltype(sdl3.CreateSurfaceFrom)>(dlsym(lib, "SDL_CreateSurfaceFrom"));
+		sdl3.AddSurfaceAlternateImage = reinterpret_cast<decltype(sdl3.AddSurfaceAlternateImage)>(dlsym(lib, "SDL_AddSurfaceAlternateImage"));
+		sdl3.CreateColorCursor = reinterpret_cast<decltype(sdl3.CreateColorCursor)>(dlsym(lib, "SDL_CreateColorCursor"));
+		sdl3.DestroySurface = reinterpret_cast<decltype(sdl3.DestroySurface)>(dlsym(lib, "SDL_DestroySurface"));
 	}
 
 	void DestroySlot(Slot& s) {
@@ -387,7 +401,8 @@ namespace {
 	}
 
 	void ChooseReadback() {
-		if (GLAD_GL_AMD_pinned_memory && LoadSDL3()) {
+		if (GLAD_GL_AMD_pinned_memory && sdl3.CreateProperties && sdl3.SetPointerProperty && sdl3.SetNumberProperty &&
+			sdl3.DestroyProperties && sdl3.CreateTextureWithProperties) {
 			readback = Readback::Pinned;
 			LOG("[MacEGLBridge] reading frames back into IOSurfaces that SDL draws directly");
 		} else {
@@ -632,6 +647,7 @@ void* MacEGLBridge::CreateContext(SDL_Window* window, int major, int minor, bool
 	if (!CreatePresenter(window))
 		return nullptr;
 
+	LoadSDL3();
 	renderScale = WantedRenderScale(window);
 	LOG("[MacEGLBridge] render scale %.2f", renderScale);
 
@@ -690,6 +706,33 @@ void* MacEGLBridge::GetProcAddress(const char* name)
 		return nullptr;
 
 	return WideLines::GetProcAddress(name, egl.GetProcAddress(name));
+}
+
+SDL_Cursor* MacEGLBridge::CreateScaledCursor(SDL_Surface* image, int width, int height, int hotX, int hotY)
+{
+	SDL_Surface* base = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, image->format->format);
+	if (base == nullptr)
+		return nullptr;
+
+	SDL_Cursor* cursor = nullptr;
+	if (SDL_SoftStretchLinear(image, nullptr, base, nullptr) == 0) {
+		if (sdl3.CreateSurfaceFrom && sdl3.AddSurfaceAlternateImage && sdl3.CreateColorCursor && sdl3.DestroySurface) {
+			auto wrap = [](SDL_Surface* s) {
+				return sdl3.CreateSurfaceFrom(s->w, s->h, s->format->format, s->pixels, s->pitch);
+			};
+			auto* points = wrap(base);
+			auto* pixels = wrap(image);
+			if (points && pixels && sdl3.AddSurfaceAlternateImage(points, pixels))
+				cursor = sdl3.CreateColorCursor(points, hotX, hotY);
+			sdl3.DestroySurface(points);
+			sdl3.DestroySurface(pixels);
+		}
+
+		if (cursor == nullptr)
+			cursor = SDL_CreateColorCursor(base, hotX, hotY);
+	}
+	SDL_FreeSurface(base);
+	return cursor;
 }
 
 float MacEGLBridge::GetRenderScale() { return renderScale; }

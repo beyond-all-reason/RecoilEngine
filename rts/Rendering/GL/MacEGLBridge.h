@@ -10,6 +10,8 @@
 
 #ifdef MAC_EGL_BRIDGE_AVAILABLE
 struct SDL_Window;
+struct SDL_Cursor;
+struct SDL_Surface;
 
 namespace MacEGLBridge {
 	// true after a context was successfully created
@@ -26,6 +28,10 @@ namespace MacEGLBridge {
 	// pbuffer pixels per SDL window point: MacRenderScale, capped at the display's own pixel density
 	float GetRenderScale();
 	int ToPixels(int points);
+
+	// SDL sizes cursors in points. Keep the original pixels as a Retina representation.
+	SDL_Cursor* CreateScaledCursor(SDL_Surface* image, int width, int height, int hotX, int hotY);
+
 	void SetSwapInterval(int interval);
 }
 #endif
