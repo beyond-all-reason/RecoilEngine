@@ -5,7 +5,7 @@ author = 'beherith'
 
 ## Using a prebuilt binary:
 
-1. Download Tracy, unzip it anywhere: https://github.com/wolfpld/tracy/releases/tag/v0.9.1
+1. Download Tracy, unzip it anywhere: https://github.com/wolfpld/tracy/releases/tag/v0.15.1 (the profiler must have the same version as the Tracy inside the engine, or it refuses to connect)
 
 2. Get the exact engine version we are currently using from https://engine-builds.beyondallreason.dev/index.html
 
