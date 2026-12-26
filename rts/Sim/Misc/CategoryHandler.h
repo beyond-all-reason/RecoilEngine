@@ -3,6 +3,7 @@
 #ifndef _CATEGORY_HANDLER_H
 #define _CATEGORY_HANDLER_H
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,14 @@ public:
 	 * @see GetCategory(std::string name)
 	 */
 	std::vector<std::string> GetCategoryNames(unsigned int bits) const;
+
+	/**
+	 * Same names in the same order (by bit), without copying them.
+	 * The pointers are valid until a category is added.
+	 * @return the number of names written to the front of <names>
+	 */
+	using CategoryNamePtrs = std::array<const std::string*, sizeof(unsigned int) * 8>;
+	unsigned int GetCategoryNames(unsigned int bits, CategoryNamePtrs& names) const;
 
 private:
 	// iterated in GetCategoryNames; reserved size must be constant

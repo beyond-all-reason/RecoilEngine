@@ -2,6 +2,7 @@
 
 
 #include <algorithm>
+#include <bit>
 #include <cassert>
 #include <cctype>
 
@@ -90,22 +91,38 @@ unsigned int CCategoryHandler::GetCategories(std::string names)
 std::vector<std::string> CCategoryHandler::GetCategoryNames(unsigned int bits) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	CategoryNamePtrs namePtrs;
+	const unsigned int count = GetCategoryNames(bits, namePtrs);
+
 	std::vector<std::string> names;
+	names.reserve(count);
 
-	names.reserve(categories.size());
-
-	for (unsigned int bit = 1; bit != 0; bit = (bit << 1)) {
-		if ((bit & bits) == 0)
-			continue;
-
-		for (auto it = categories.cbegin(); it != categories.cend(); ++it) {
-			if (it->second != bit)
-				continue;
-
-			names.push_back(it->first);
-		}
-	}
+	for (unsigned int i = 0; i < count; i++)
+		names.push_back(*namePtrs[i]);
 
 	return names;
+}
+
+
+unsigned int CCategoryHandler::GetCategoryNames(unsigned int bits, CategoryNamePtrs& names) const
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	// every category has a bit of its own (or 0 if there were too many, see
+	// GetCategory), so one walk over the map finds the name of each bit
+	CategoryNamePtrs byBit = {};
+
+	for (const auto& [name, bit]: categories) {
+		if ((bit & bits) != 0)
+			byBit[std::countr_zero(bit)] = &name;
+	}
+
+	unsigned int count = 0;
+
+	for (const std::string* name: byBit) {
+		if (name != nullptr)
+			names[count++] = name;
+	}
+
+	return count;
 }
 
