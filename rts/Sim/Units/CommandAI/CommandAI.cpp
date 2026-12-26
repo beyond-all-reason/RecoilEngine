@@ -1229,7 +1229,7 @@ void CCommandAI::ExecuteRemove(const Command& c)
 	const bool prevRepeat = repeatOrders;
 
 	// erase commands by a list of command types
-	bool active = false;
+	bool removeFront = false;
 	bool facBuildQueue = false;
 
 	if (facCAI) {
@@ -1270,6 +1270,13 @@ void CCommandAI::ExecuteRemove(const Command& c)
 						continue;
 				}
 
+				// FinishCommand can start the next order immediately. Remove all
+				// matching queued orders before finishing the active one.
+				if (!facCAI && ci == queue->begin()) {
+					removeFront = true;
+					continue;
+				}
+
 				if (qc.GetID() == CMD_WAIT) {
 					waitCommandsAI.RemoveWaitCommand(owner, qc);
 				}
@@ -1283,16 +1290,6 @@ void CCommandAI::ExecuteRemove(const Command& c)
 					}
 				}
 
-				if (!facCAI && (ci == queue->begin())) {
-					if (!active) {
-						active = true;
-						FinishCommand();
-						ci = queue->begin();
-						break;
-					}
-					active = true;
-				}
-
 				queue->erase(ci);
 				ci = queue->begin();
 
@@ -1303,6 +1300,12 @@ void CCommandAI::ExecuteRemove(const Command& c)
 	}
 
 	repeatOrders = prevRepeat;
+	if (removeFront) {
+		if (queue->front().GetID() == CMD_WAIT)
+			waitCommandsAI.RemoveWaitCommand(owner, queue->front());
+		// Suppress repeat only for the removed order. Subsequent orders follow the unit's repeat setting.
+		FinishCommand(true);
+	}
 }
 
 
@@ -1484,12 +1487,13 @@ void CCommandAI::ExecuteAttack(Command& c)
 
 	if (inCommand == CMD_ATTACK) {
 		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(int(c.GetParam(0))) == 0)) {
-			FinishCommand();
+			// Lost sensor contact can recover; a dead target cannot.
+			FinishCommand(targetDied);
 			return;
 		}
 		if (SkipCrashingTarget(orderTarget)) {
 			owner->DropCurrentAttackTarget();
-			FinishCommand();
+			FinishCommand(true);
 			return;
 		}
 		if (!(c.GetOpts() & ALT_KEY) && SkipParalyzeTarget(orderTarget)) {
@@ -1501,11 +1505,11 @@ void CCommandAI::ExecuteAttack(Command& c)
 			CUnit* targetUnit = unitHandler.GetUnit(c.GetParam(0));
 
 			if (targetUnit == nullptr) {
-				FinishCommand();
+				FinishCommand(true);
 				return;
 			}
 			if (targetUnit == owner) {
-				FinishCommand();
+				FinishCommand(true);
 				return;
 			}
 			if (targetUnit->GetTransporter() != nullptr && !modInfo.targetableTransportedUnits) {
@@ -1513,7 +1517,7 @@ void CCommandAI::ExecuteAttack(Command& c)
 				return;
 			}
 			if (SkipCrashingTarget(targetUnit)) {
-				FinishCommand();
+				FinishCommand(true);
 				return;
 			}
 
@@ -1656,17 +1660,16 @@ void CCommandAI::DependentDied(CObject* o)
 
 
 
-void CCommandAI::FinishCommand()
+void CCommandAI::FinishCommand(bool dontRepeat)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	assert(!commandQue.empty());
 
 	const Command cmd = commandQue.front(); // copy is needed here
 
-	const bool dontRepeat = (cmd.IsInternalOrder());
 	const bool pushCommand = (cmd.GetID() != CMD_STOP && cmd.GetID() != CMD_PATROL && cmd.GetID() != CMD_SELFD);
 
-	if (repeatOrders && !dontRepeat && pushCommand)
+	if (repeatOrders && !dontRepeat && !cmd.IsInternalOrder() && pushCommand)
 		commandQue.push_back(cmd);
 
 	commandQue.pop_front();
