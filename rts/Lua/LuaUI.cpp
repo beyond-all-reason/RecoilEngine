@@ -266,8 +266,9 @@ void CLuaUI::UpdateTeams()
 
 bool CLuaUI::LoadCFunctions(lua_State* L)
 {
-	lua_createtable(L, 0, 1);
+	lua_createtable(L, 0, 2);
 
+	REGISTER_LUA_CFUNC(SetDefaultCommandCursorEnabled);
 	REGISTER_LUA_CFUNC(SetShockFrontFactors);
 
 	lua_setglobal(L, "Spring");
@@ -673,6 +674,23 @@ bool CLuaUI::GetLuaCmdDescList(lua_State* L, int index, vector<SCommandDescripti
 //
 // Lua Callbacks
 //
+
+/***
+ * Controls whether the engine looks up the default command to choose the hover cursor.
+ * When disabled, the engine uses the normal cursor unless Lua sets one, a command
+ * is active, or the engine is handling a right-click. Other default command lookups
+ * and order handling are unaffected. Reloading LuaUI restores the default.
+ *
+ * @function Spring.SetDefaultCommandCursorEnabled
+ * @param enabled boolean Defaults to true.
+ * @see Spring.SetMouseCursor
+ * @see Spring.GetDefaultCommand
+ */
+int CLuaUI::SetDefaultCommandCursorEnabled(lua_State* L)
+{
+	luaUI->defaultCommandCursorEnabled = luaL_checkboolean(L, 1);
+	return 0;
+}
 
 /***
  * @function Spring.SetShockFrontFactors
