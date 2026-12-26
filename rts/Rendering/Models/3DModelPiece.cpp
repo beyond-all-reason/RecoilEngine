@@ -60,6 +60,9 @@ void S3DModelPiece::DrawStaticLegacyRec() const
 float3 S3DModelPiece::GetEmitPos() const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (geometryReleased)
+		return releasedEmitPos;
+
 	switch (vertices.size()) {
 		case 0:
 		case 1: { return ZeroVector; } break;
@@ -70,6 +73,9 @@ float3 S3DModelPiece::GetEmitPos() const
 float3 S3DModelPiece::GetEmitDir() const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (geometryReleased)
+		return releasedEmitDir;
+
 	switch (vertices.size()) {
 		case 0: { return FwdVector; } break;
 		case 1: { return GetVertexPos(0); } break;
@@ -254,8 +260,19 @@ void S3DModelPiece::DrawShatterElements(uint32_t vboIndxStart, uint32_t vboIndxC
 	S3DModelVAO::GetInstance().DrawElements(prim, vboIndxStart, vboIndxCount);
 }
 
-void S3DModelPiece::ReleaseShatterIndices()
+void S3DModelPiece::ReleaseGeometryData()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	shatterIndices.clear();
+	// S3DModelVAO has a copy of everything by now, HasGeometryData() answers from indxCount
+	assert(indxCount != ~0u);
+
+	// the only things still read from the vertices
+	releasedEmitPos = GetEmitPos();
+	releasedEmitDir = GetEmitDir();
+	geometryReleased = true;
+
+	// clear() would keep the capacity
+	decltype(vertices){}.swap(vertices);
+	decltype(indices){}.swap(indices);
+	decltype(shatterIndices){}.swap(shatterIndices);
 }
