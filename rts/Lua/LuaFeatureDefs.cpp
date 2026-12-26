@@ -310,6 +310,11 @@ static int ModelDrawType(lua_State* L, const void* data) {
 	return (LuaUtils::PushFeatureModelDrawType(L, static_cast<const FeatureDef*>(data)));
 }
 
+static int NoSelect(lua_State* L, const void* data) {
+	lua_pushboolean(L, !static_cast<const FeatureDef*>(data)->selectable);
+	return 1;
+}
+
 static int ColVolTable(lua_State* L, const void* data) {
 	return (LuaUtils::PushColVolTable(L, static_cast<const CollisionVolume*>(data)));
 }
@@ -369,7 +374,7 @@ static bool InitParamMap()
 	ADD_BOOL("burnable",     fd.burnable);
 	ADD_BOOL("floating",     fd.floating);
 	ADD_BOOL("geoThermal",   fd.geoThermal);
-	ADD_BOOL("noSelect",     fd.selectable);
+	ADD_FUNCTION("noSelect", fd, NoSelect);
 	ADD_INT("resurrectable", fd.resurrectable);
 
 	ADD_INT("smokeTime",    fd.smokeTime);
