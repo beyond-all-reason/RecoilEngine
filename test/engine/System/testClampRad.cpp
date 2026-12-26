@@ -94,3 +94,18 @@ TEST_CASE("ClampRadPi")
 	CHECK(RadAngleToCobShort(ClampRadPi((math::PI))) == short(-32768));
 }
 
+TEST_CASE("GetHeadingFromVector")
+{
+	CHECK(GetHeadingFromVector( 0.0f,  1.0f) ==      0);
+	CHECK(GetHeadingFromVector( 1.0f,  0.0f) ==  16384);
+	CHECK(GetHeadingFromVector(-1.0f,  0.0f) == -16384);
+
+	// Due north is +/-32767, a tiny sideways offset must not turn it into due south
+	CHECK(GetHeadingFromVector( 0.0f   , -1.0f) == -32767);
+	CHECK(GetHeadingFromVector( 1.0e-8f, -1.0f) ==  32767);
+	CHECK(GetHeadingFromVector(-1.0e-8f, -1.0f) == -32767);
+
+	// The same offset must not turn due south into due north
+	CHECK(GetHeadingFromVector( 1.0e-8f,  1.0f) ==      0);
+	CHECK(GetHeadingFromVector(-1.0e-8f,  1.0f) ==      0);
+}
