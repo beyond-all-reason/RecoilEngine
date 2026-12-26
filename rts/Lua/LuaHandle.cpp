@@ -3058,6 +3058,63 @@ void CLuaHandle::DrawBuildSquare(int unitDefID, int x, int z, int facing, const 
 	LuaOpenGL::SetDrawingEnabled(L, false);
 }
 
+/*** Draws the preview while a circular area command is being dragged.
+ * A true return value suppresses the engine preview for the current pass.
+ * Otherwise the engine draws its usual preview using the supplied RGB and
+ * its original opacity. Uses the same drawing coordinates as DrawWorld or DrawInMiniMap.
+ * The configured command RGBA is sampled before the call-in, using the same
+ * rules for both passes. Built-in command colors take precedence; for other
+ * commands, registered draw data is used if showArea is true, otherwise customArea.
+ * Alpha is the configured command queue alpha, not the native preview opacity.
+ *
+ * @function Callins:DrawAreaCommandDrag
+ * @param cmdID integer
+ * @param x number World X of the center
+ * @param y number World Y of the center
+ * @param z number World Z of the center
+ * @param radius number World-space radius
+ * @param onMiniMap boolean
+ * @param r number Red
+ * @param g number Green
+ * @param b number Blue
+ * @param a number Configured alpha (may be zero)
+ * @return boolean? suppressEngineDraw
+ */
+bool CLuaHandle::DrawAreaCommandDrag(int cmdID, const float3& center, float radius, bool onMiniMap, const float color[4])
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	LUA_CALL_IN_CHECK(L, false);
+	luaL_checkstack(L, 12, __func__);
+
+	static const LuaHashString cmdStr(__func__);
+	if (!cmdStr.GetGlobalFunc(L))
+		return false;
+
+	lua_pushinteger(L, cmdID);
+	lua_pushnumber(L, center.x);
+	lua_pushnumber(L, center.y);
+	lua_pushnumber(L, center.z);
+	lua_pushnumber(L, radius);
+	lua_pushboolean(L, onMiniMap);
+	lua_pushnumber(L, color[0]);
+	lua_pushnumber(L, color[1]);
+	lua_pushnumber(L, color[2]);
+	lua_pushnumber(L, color[3]);
+
+	const bool wasDrawing = LuaOpenGL::IsDrawingEnabled(L);
+	LuaOpenGL::SetDrawingEnabled(L, true);
+	const bool success = RunCallIn(L, cmdStr, 10, 1);
+	LuaOpenGL::SetDrawingEnabled(L, wasDrawing);
+
+	if (!success)
+		return false;
+
+	const bool suppressEngineDraw = lua_isboolean(L, -1) && lua_toboolean(L, -1);
+	lua_pop(L, 1);
+	return suppressEngineDraw;
+}
+
+
 /***
  * DrawWorldPreParticles is called multiples times per draw frame.
  * Each call has a different permutation of values for drawAboveWater, drawBelowWater, drawReflection, and drawRefraction.

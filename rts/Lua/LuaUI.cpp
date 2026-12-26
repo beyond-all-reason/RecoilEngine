@@ -166,6 +166,7 @@ CLuaUI::CLuaUI()
 	UpdateCallIn(L, "WorldTooltip");
 	UpdateCallIn(L, "MapDrawCmd");
 	UpdateCallIn(L, "DrawBuildSquare");
+	UpdateCallIn(L, "DrawAreaCommandDrag");
 
 	lua_settop(L, 0);
 }

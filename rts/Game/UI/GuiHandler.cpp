@@ -3695,9 +3695,10 @@ void CGuiHandler::DrawMapStuff(bool onMiniMap)
 						const float3 outerPos = tracePos + traceDir * outerDist;
 
 						const float radius = std::min(maxRadius, innerPos.distance2D(outerPos));
-						const float* color = nullptr;
+						const int cmdID = cmdDesc.id;
 
-						switch (cmdDesc.id) {
+						const float* color = nullptr;
+						switch (cmdID) {
 							case CMD_ATTACK:
 							case CMD_AREA_ATTACK:  { color = cmdColors.attack;    } break;
 							case CMD_REPAIR:       { color = cmdColors.repair;    } break;
@@ -3709,7 +3710,7 @@ void CGuiHandler::DrawMapStuff(bool onMiniMap)
 							case CMD_UNLOAD_UNITS: { color = cmdColors.unload;    } break;
 							case CMD_CAPTURE:      { color = cmdColors.capture;   } break;
 							default: {
-								const CCommandColors::DrawData* dd = cmdColors.GetCustomCmdData(cmdDesc.id);
+								const CCommandColors::DrawData* dd = cmdColors.GetCustomCmdData(cmdID);
 
 								if (dd != nullptr && dd->showArea) {
 									color = dd->color;
@@ -3719,10 +3720,15 @@ void CGuiHandler::DrawMapStuff(bool onMiniMap)
 							}
 						}
 
+						// Lua can change or clear custom command draw data, invalidating color.
+						const float areaColor[4] = {color[0], color[1], color[2], color[3]};
+						if (eventHandler.DrawAreaCommandDrag(cmdID, innerPos, radius, onMiniMap, areaColor))
+							break;
+
 						if (!onMiniMap) {
-							DrawArea(innerPos, radius, color);
+							DrawArea(innerPos, radius, areaColor);
 						} else {
-							glColor4f(color[0], color[1], color[2], 0.5f);
+							glColor4f(areaColor[0], areaColor[1], areaColor[2], 0.5f);
 							glBegin(GL_TRIANGLE_FAN);
 
 							constexpr int divs = 256;
