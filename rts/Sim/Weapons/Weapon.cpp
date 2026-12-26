@@ -1036,6 +1036,22 @@ void CWeapon::LoadWeaponVectors(const WeaponVectorsState& wvs)
 	weaponDir = wvs.weaponDir;
 }
 
+bool CWeapon::CanTargetUnit(const CUnit& target) const
+{
+	if ((target.category & onlyTargetCategory) == 0)
+		return false;
+	if (weaponDef->interceptor || weaponDef->isShield || weaponDef->isNulled)
+		return false;
+	if (weaponDef->manualfire && owner->unitDef->canManualFire)
+		return false;
+
+	if (weaponDef->projectileType == WEAPON_TORPEDO_PROJECTILE)
+		return target.IsInWater() || weaponDef->submissile;
+
+	return !target.IsUnderWater() || (weaponDef->waterweapon && weaponDef->type != "AircraftBomb");
+}
+
+
 bool CWeapon::TestTarget(const float3& tgtPos, const SWeaponTarget& trg) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
