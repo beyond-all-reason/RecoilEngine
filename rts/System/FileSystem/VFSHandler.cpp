@@ -203,6 +203,26 @@ bool CVFSHandler::AddArchive(const std::string& archiveName, bool overwrite)
 	}
 
 	std::stable_sort(files[rawSection].begin(), files[rawSection].end(), [](const FileEntry& a, const FileEntry& b) { return (a.first < b.first); });
+
+	if (rawSection == Section::Map) {
+		// a stashed solid 7z map keeps its whole decoded content, which makes loading the same
+		// map again fast. Let go of it once another map is loaded: stashed archives are never
+		// closed. Maps that have files mapped (as the one of a running game) are left alone,
+		// also while UnMapArchives(false) has put their files aside in TempMap
+		for (const auto& pair: archives[Section::TempMap]) {
+			IArchive* stashed = pair.second;
+
+			if (stashed == nullptr || stashed == ar)
+				continue;
+
+			const auto pred = [stashed](const FileEntry& e) { return (e.second.ar == stashed); };
+			const auto isMapped = [&pred](const std::vector<FileEntry>& entries) { return std::any_of(entries.begin(), entries.end(), pred); };
+
+			if (!isMapped(files[Section::Map]) && !isMapped(files[Section::TempMap]))
+				stashed->FreeBuffers();
+		}
+	}
+
 	return true;
 }
 
