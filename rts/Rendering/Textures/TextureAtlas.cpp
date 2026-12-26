@@ -225,7 +225,8 @@ bool CTextureAtlas::CreateTexture()
 
 	GL::TextureCreationParams tcp {
 		//make function re-entrant
-		.texID = atlasTex ? atlasTex->GetId() : 0,
+		// the new texture object takes over the id, the old one must not delete it
+		.texID = atlasTex ? atlasTex->DisOwn() : 0,
 		.reqNumLevels = numLevels,
 		.linearMipMapFilter = true,
 		.linearTextureFilter = true,
