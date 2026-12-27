@@ -3485,12 +3485,11 @@ int LuaUnsyncedCtrl::SetUnitGroup(lua_State* L)
 	if (gs->noHelperAIs)
 		return 0;
 
+	const int groupID = luaL_checkint(L, 2);
 	CUnit* unit = ParseRawUnit(L, __func__, 1);
 
 	if (unit == nullptr)
 		return 0;
-
-	const int groupID = luaL_checkint(L, 2);
 
 	if (groupID == -1) {
 		unit->SetGroup(nullptr);
