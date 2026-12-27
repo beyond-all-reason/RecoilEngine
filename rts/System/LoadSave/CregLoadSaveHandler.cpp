@@ -424,8 +424,7 @@ void CCregLoadSaveHandler::LoadAIData()
 	}
 
 	// cleanup
-	// str("") keeps the capacity of the buffer, which holds the whole save
-	std::stringstream().swap(iss);
+	std::stringstream().swap(iss); // cleanup with capacity deallocation
 
 	LEAVE_SYNCED_CODE();
 #else //USING_CREG
