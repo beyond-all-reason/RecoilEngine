@@ -157,7 +157,6 @@ void CUnitLoader::ParseAndExecuteGiveUnitsCommand(const std::vector<std::string>
 		}
 	}
 
-	int featureAllyTeam = -1;
 	if (teamArgIdx >= 0) {
 		team = atoi(args[teamArgIdx].c_str());
 
@@ -165,8 +164,6 @@ void CUnitLoader::ParseAndExecuteGiveUnitsCommand(const std::vector<std::string>
 			LOG_L(L_WARNING, "[%s] invalid team argument: %s", __FUNCTION__, args[teamArgIdx].c_str());
 			return;
 		}
-
-		featureAllyTeam = teamHandler.AllyTeam(team);
 	}
 
 	const std::string& objectName = (amountArgIdx >= 0) ? args[1] : args[0];
@@ -176,11 +173,11 @@ void CUnitLoader::ParseAndExecuteGiveUnitsCommand(const std::vector<std::string>
 		return;
 	}
 
-	GiveUnits(objectName, pos, amount, team, featureAllyTeam);
+	GiveUnits(objectName, pos, amount, team);
 }
 
 
-void CUnitLoader::GiveUnits(const std::string& objectName, float3 pos, int amount, int team, int featureAllyTeam)
+void CUnitLoader::GiveUnits(const std::string& objectName, float3 pos, int amount, int team)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	const CTeam* receivingTeam = teamHandler.Team(team);
@@ -188,6 +185,14 @@ void CUnitLoader::GiveUnits(const std::string& objectName, float3 pos, int amoun
 	if (objectName == "all") {
 		unsigned int numRequestedUnits = unitDefHandler->NumUnitDefs();
 		unsigned int currentNumUnits = receivingTeam->GetNumUnits();
+
+		if (receivingTeam->AtUnitLimit()) {
+			LOG_L(L_WARNING,
+				"[%s] unable to give more units to team %d (current: %u, team limit: %u, global limit: %u)",
+				__FUNCTION__, team, currentNumUnits, receivingTeam->GetMaxUnits(), unitHandler.MaxUnits()
+			);
+			return;
+		}
 
 		// make sure team unit-limit is not exceeded
 		if ((currentNumUnits + numRequestedUnits) > receivingTeam->GetMaxUnits())
@@ -291,9 +296,6 @@ void CUnitLoader::GiveUnits(const std::string& objectName, float3 pos, int amoun
 		}
 
 		if (featureDef != nullptr) {
-			if (featureAllyTeam < 0)
-				team = -1; // default to world features
-
 			const int xsize = featureDef->xsize;
 			const int zsize = featureDef->zsize;
 			const int squareSize = math::ceil(math::sqrt((float) numRequestedUnits));
@@ -320,8 +322,9 @@ void CUnitLoader::GiveUnits(const std::string& objectName, float3 pos, int amoun
 						featurePos,
 						ZeroVector,
 
+						-1, // featureID
 						team,
-						featureAllyTeam,
+						teamHandler.AllyTeam(team),
 
 						0, // rotation
 						FACING_SOUTH,

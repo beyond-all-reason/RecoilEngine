@@ -97,6 +97,7 @@ private:
 	GLuint refractTexture;
 	GLuint reflectTexture;
 	GLuint depthTexture;   ///< screen depth copy
+	GLint depthTextureFormat = 0;
 	GLuint waveRandTexture;
 	GLuint foamTexture;
 	GLuint normalTexture;  ///< final used
