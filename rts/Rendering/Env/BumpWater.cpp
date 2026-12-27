@@ -222,7 +222,7 @@ void CBumpWater::InitResources(bool loadShader)
 	visQueryTarget = GLAD_GL_ARB_occlusion_query2 ? GL_ANY_SAMPLES_PASSED : GL_SAMPLES_PASSED;
 	if (skipInvisible) {
 		glGenQueries(2, visQueries);
-		visQueryIssued[0] = visQueryIssued[1] = false;
+		visQueryPending[0] = visQueryPending[1] = false;
 		waterVisible = true;
 	}
 
@@ -916,23 +916,49 @@ void CBumpWater::UpdateDynWaves(const bool initialize)
 
 void CBumpWater::ReadVisibilityQuery()
 {
-	// the camera moved a lot since the last probe: the old answer says nothing about this view
 	const float3 camPos = camera->GetPos();
 	const bool camJumped = (camPos.SqDistance(lastCamPos) > Square(1000.0f));
 	lastCamPos = camPos;
 
-	const int prevIdx = visQueryIdx ^ 1;
-	if (visQueryIssued[prevIdx]) {
-		GLuint available = 0;
-		glGetQueryObjectuiv(visQueries[prevIdx], GL_QUERY_RESULT_AVAILABLE, &available);
-		if (available != 0) {
-			GLuint samples = 0;
-			glGetQueryObjectuiv(visQueries[prevIdx], GL_QUERY_RESULT, &samples);
-			waterVisible = (samples != 0);
-			visQueryIssued[prevIdx] = false;
-		}
+	if (camJumped) {
+		// the pending answers say nothing about this view
+		visQueryPending[0] = visQueryPending[1] = false;
+		waterVisible = true;
+		return;
 	}
-	waterVisible |= camJumped;
+
+	// oldest first; the GPU can be more than one frame behind
+	for (const int idx: {visQueryIdx, visQueryIdx ^ 1}) {
+		if (!visQueryPending[idx])
+			continue;
+
+		GLuint available = 0;
+		glGetQueryObjectuiv(visQueries[idx], GL_QUERY_RESULT_AVAILABLE, &available);
+		if (available == 0)
+			break;
+
+		GLuint samples = 0;
+		glGetQueryObjectuiv(visQueries[idx], GL_QUERY_RESULT, &samples);
+		waterVisible = (samples != 0);
+		visQueryPending[idx] = false;
+	}
+}
+
+void CBumpWater::DrawSurfaceMesh()
+{
+	// a query still waiting for its result must not be restarted, or a GPU that is behind never delivers one
+	const bool query = skipInvisible && !visQueryPending[visQueryIdx];
+
+	if (query)
+		glBeginQuery(visQueryTarget, visQueries[visQueryIdx]);
+
+	rb.DrawArrays(endlessOcean ? GL_TRIANGLE_STRIP : GL_TRIANGLES);
+
+	if (query) {
+		glEndQuery(visQueryTarget);
+		visQueryPending[visQueryIdx] = true;
+		visQueryIdx ^= 1;
+	}
 }
 
 void CBumpWater::DrawVisibilityProbe()
@@ -947,17 +973,12 @@ void CBumpWater::DrawVisibilityProbe()
 
 	auto& sh = rb.GetShader();
 	sh.Enable();
-	glBeginQuery(visQueryTarget, visQueries[visQueryIdx]);
-	rb.DrawArrays(endlessOcean ? GL_TRIANGLE_STRIP : GL_TRIANGLES);
-	glEndQuery(visQueryTarget);
+	DrawSurfaceMesh();
 	sh.Disable();
 
 	glDisable(GL_POLYGON_OFFSET_FILL);
 	glDepthMask(GL_TRUE);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-
-	visQueryIssued[visQueryIdx] = true;
-	visQueryIdx ^= 1;
 }
 
 void CBumpWater::Draw()
@@ -966,14 +987,10 @@ void CBumpWater::Draw()
 	if (!waterRendering->forceRendering && !readMap->HasVisibleWater())
 		return;
 
-	if (skipInvisible) {
-		// UpdateWater() already read the query this frame; it runs right before Draw()
-		if (!waterVisible) {
-			DrawVisibilityProbe();
-			return;
-		}
-		// the real draw doubles as next frame's probe
-		glBeginQuery(visQueryTarget, visQueries[visQueryIdx]);
+	// UpdateWater() already read the query this frame; it runs right before Draw()
+	if (skipInvisible && !waterVisible) {
+		DrawVisibilityProbe();
+		return;
 	}
 
 	ScopedSceneReadResolve sceneRead;
@@ -1041,7 +1058,7 @@ void CBumpWater::Draw()
 	glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, normalTexture);
 
 	glPolygonMode(GL_FRONT_AND_BACK, wireFrameMode ? GL_LINE : GL_FILL);
-	rb.DrawArrays(endlessOcean ? GL_TRIANGLE_STRIP : GL_TRIANGLES);
+	DrawSurfaceMesh();
 	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
 	waterShader->Disable();
@@ -1060,12 +1077,6 @@ void CBumpWater::Draw()
 
 	if (refraction > 0)
 		glEnable(GL_BLEND);
-
-	if (skipInvisible) {
-		glEndQuery(visQueryTarget);
-		visQueryIssued[visQueryIdx] = true;
-		visQueryIdx ^= 1;
-	}
 }
 
 void CBumpWater::DrawRefraction(const CGame* game)
