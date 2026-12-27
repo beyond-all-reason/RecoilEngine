@@ -50,6 +50,7 @@ CONFIG(float, ProjectileReflectionMinRadius).defaultValue(0.0f).minimumValue(0.0
 CONFIG(bool, ProjectileDrawThreadedFill).defaultValue(true).safemodeValue(false).description("Generate alpha-particle geometry on the ThreadPool workers instead of the render thread. Draw order is preserved; the few particle types whose Draw is not thread-safe stay on the render thread.");
 CONFIG(bool, ProjectileDrawReuseWaterPasses).defaultValue(true).safemodeValue(false).description("When water is visible, reuse the below-water pass' alpha particle geometry for the above-water pass instead of regenerating and re-uploading it. The two passes contain identical geometry by construction; disable to force a full refill per pass.");
 
+#ifndef HEADLESS
 // sort keys are snapshotted into SortableParticle at fill time, so sorting
 // works on a contiguous array instead of dereferencing two CProjectile
 // pointers (= two likely cache misses) per comparison
@@ -156,6 +157,7 @@ static void FillParticleGeometry(std::vector<TypedRenderBuffer<VA_TYPE_PROJ>>& s
 		segStart = i + 1;
 	}
 }
+#endif
 
 CProjectileDrawer* projectileDrawer = nullptr;
 
@@ -193,7 +195,9 @@ TypedRenderBuffer<VA_TYPE_C>& CProjectileDrawer::GetMiniMapPointsRB() { return p
 
 void CProjectileDrawer::Init() {
 	RECOIL_DETAILED_TRACY_ZONE;
+#ifndef HEADLESS
 	eventHandler.AddClient(this);
+#endif
 
 	loadscreen->SetLoadMessage("Creating Projectile Textures");
 
@@ -358,7 +362,10 @@ void CProjectileDrawer::Init() {
 	groundringtex = &groundFXAtlas->GetTexture("groundring");
 	seismictex = &groundFXAtlas->GetTexture("seismic");
 
-
+#ifdef HEADLESS
+	// Also resolves the trail, impact and bounce explosion generators.
+	LoadWeaponTextures();
+#else
 	for (int a = 0; a < 4; ++a) {
 		perlinBlend[a] = 0.0f;
 	}
@@ -440,19 +447,24 @@ void CProjectileDrawer::Init() {
 	sdbc = std::make_unique<ScopedDepthBufferCopy>(false);
 
 	EnableSoften(configHandler->GetInt("SoftParticles"));
+#endif
 }
 
 void CProjectileDrawer::Kill() {
 	RECOIL_DETAILED_TRACY_ZONE;
+#ifndef HEADLESS
 	eventHandler.RemoveClient(this);
 	autoLinkedEvents.clear();
 
 	glDeleteTextures(8, perlinBlendTex);
+#endif
 	spring::SafeDelete(textureAtlas);
 	spring::SafeDelete(groundFXAtlas);
 
 	smokeTextures.clear();
+	perlinTexObjects = 0;
 
+#ifndef HEADLESS
 	renderProjectiles.clear();
 
 	sortedParticles.clear();
@@ -461,8 +473,6 @@ void CProjectileDrawer::Kill() {
 	mtFillBuffers.clear();
 
 	perlinFB.Kill();
-
-	perlinTexObjects = 0;
 	drawPerlinTex = false;
 
 	drawSorted = true;
@@ -473,10 +483,16 @@ void CProjectileDrawer::Kill() {
 	sdbc = nullptr;
 
 	configHandler->Set("SoftParticles", wantSoften);
+#endif
 }
 
 void CProjectileDrawer::UpdateDrawFlags()
 {
+#ifdef HEADLESS
+	// Lua VBO projectile transforms still read the interpolated position.
+	for (CProjectile* p: projectileHandler.GetActiveProjectiles(true))
+		p->drawPos = p->GetDrawPos(globalRendering->timeOffset);
+#else
 	ZoneScopedN("ProjectileDrawer::UpdateDrawFlags");
 
 	// water reflections are distorted enough that small particles contribute
@@ -547,7 +563,7 @@ void CProjectileDrawer::UpdateDrawFlags()
 				p->AddDrawFlag(DrawFlags::SO_SHTRAN_FLAG);
 		}
 	});
-
+#endif
 }
 
 bool CProjectileDrawer::CheckSoftenExt()
@@ -724,6 +740,34 @@ bool CProjectileDrawer::ShouldDrawProjectile(const CProjectile* p, uint8_t thisP
 	return p->HasDrawFlag(static_cast<DrawFlags>(thisPassMask));
 }
 
+#ifdef HEADLESS
+// Keep game call-ins without maintaining render lists or generating geometry.
+void CProjectileDrawer::DrawOpaque(bool drawReflection, bool drawRefraction)
+{
+	if (drawReflection || drawRefraction)
+		return;
+
+	const CCamera* cam = CCameraHandler::GetCamera(CCamera::CAMTYPE_PLAYER);
+	for (const CProjectile* p: projectileHandler.GetActiveProjectiles(true)) {
+		if (!p->luaDraw || p->model == nullptr || p->createMe || !(p->weapon || p->piece))
+			continue;
+
+		if (CanDrawProjectile(p, p->GetAllyteamID()) && cam->InView(p->drawPos, p->GetDrawRadius()))
+			eventHandler.DrawProjectile(p);
+	}
+}
+
+void CProjectileDrawer::DrawAlpha(bool drawAboveWater, bool drawBelowWater, bool drawReflection, bool drawRefraction)
+{
+	eventHandler.DrawWorldPreParticles(drawAboveWater, drawBelowWater, drawReflection, drawRefraction);
+}
+
+void CProjectileDrawer::DrawProjectilesMiniMap() {}
+void CProjectileDrawer::DrawShadowOpaque() {}
+void CProjectileDrawer::DrawShadowTransparent() {}
+void CProjectileDrawer::DrawGroundFlashes() {}
+void CProjectileDrawer::UpdateTextures() {}
+#else
 void CProjectileDrawer::DrawProjectilesMiniMap()
 {
 	ZoneScopedN("ProjectileDrawer::DrawMiniMap");
@@ -1386,8 +1430,7 @@ void CProjectileDrawer::GenerateNoiseTex(uint32_t tex)
 	glBindTexture(GL_TEXTURE_2D, tex);
 	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, perlinBlendTexSize, perlinBlendTexSize, GL_RGBA, GL_UNSIGNED_BYTE, &mem[0]);
 }
-
-
+#endif // HEADLESS
 
 void CProjectileDrawer::RenderProjectileCreated(const CProjectile* p)
 {
