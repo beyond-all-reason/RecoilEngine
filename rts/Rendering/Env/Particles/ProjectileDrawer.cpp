@@ -8,6 +8,7 @@
 
 #include "Game/Camera.h"
 #include "Game/CameraHandler.h"
+#include "Game/GameVersion.h"
 #include "Game/GlobalUnsynced.h"
 #include "Game/LoadScreen.h"
 #include "Lua/LuaParser.h"
@@ -197,8 +198,9 @@ void CProjectileDrawer::Init() {
 
 	loadscreen->SetLoadMessage("Creating Projectile Textures");
 
-	textureAtlas  = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "ExplosFXAtlas", true);
-	groundFXAtlas = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "GroundFXAtlas", true);
+	const auto mode = SpringVersion::IsHeadless() ? CTextureAtlas::Mode::LayoutOnly : CTextureAtlas::Mode::Reloadable;
+	textureAtlas  = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "ExplosFXAtlas", mode);
+	groundFXAtlas = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "GroundFXAtlas", mode);
 
 	LuaParser resourcesParser("gamedata/resources.lua", SPRING_VFS_MOD_BASE, SPRING_VFS_ZIP);
 	LuaParser mapResParser("gamedata/resources_map.lua", SPRING_VFS_MAP_BASE, SPRING_VFS_ZIP);
@@ -257,17 +259,9 @@ void CProjectileDrawer::Init() {
 		}
 	}
 
-	{
-		// shield-texture memory
-#ifdef HEADLESS
-		textureAtlas->AddTex("perlintex", perlinTexSize, perlinTexSize);
-#else
-		std::array<char, 4 * perlinTexSize * perlinTexSize> perlinTexMem;
-		perlinTexMem.fill(70);
-		textureAtlas->AddTexFromMem("perlintex", perlinTexSize, perlinTexSize, CTextureAtlas::RGBA32, &perlinTexMem[0]);
-#endif
-		blockedTexNames.insert("perlintex");
-	}
+	// Shield texture
+	textureAtlas->AddTex("perlintex", perlinTexSize, perlinTexSize, CTextureAtlas::RGBA32, 70);
+	blockedTexNames.insert("perlintex");
 
 	blockedTexNames.insert("flare");
 	blockedTexNames.insert("explo");
@@ -310,19 +304,11 @@ void CProjectileDrawer::Init() {
 		ParseAtlasTextures(false, mapResGroundFXTexturesTable, blockedTexNames, groundFXAtlas);
 	}
 
-#ifdef HEADLESS
-	if (!textureAtlas->FinalizeLayout())
-		LOG_L(L_ERROR, "Could not allocate projectile atlas layout.");
-
-	if (!groundFXAtlas->FinalizeLayout())
-		LOG_L(L_ERROR, "Could not allocate groundFX atlas layout.");
-#else
 	if (!textureAtlas->Finalize())
 		LOG_L(L_ERROR, "Could not finalize projectile-texture atlas. Use fewer/smaller textures.");
 
 	if (!groundFXAtlas->Finalize())
 		LOG_L(L_ERROR, "Could not finalize groundFX texture atlas. Use fewer/smaller textures.");
-#endif
 
 	flaretex        = &textureAtlas->GetTexture("flare");
 	explotex        = &textureAtlas->GetTexture("explo");
