@@ -259,9 +259,13 @@ void CProjectileDrawer::Init() {
 
 	{
 		// shield-texture memory
+#ifdef HEADLESS
+		textureAtlas->AddTex("perlintex", perlinTexSize, perlinTexSize);
+#else
 		std::array<char, 4 * perlinTexSize * perlinTexSize> perlinTexMem;
 		perlinTexMem.fill(70);
 		textureAtlas->AddTexFromMem("perlintex", perlinTexSize, perlinTexSize, CTextureAtlas::RGBA32, &perlinTexMem[0]);
+#endif
 		blockedTexNames.insert("perlintex");
 	}
 
@@ -306,12 +310,19 @@ void CProjectileDrawer::Init() {
 		ParseAtlasTextures(false, mapResGroundFXTexturesTable, blockedTexNames, groundFXAtlas);
 	}
 
-	if (!textureAtlas->Finalize()) {
-#ifndef HEADLESS
-		LOG_L(L_ERROR, "Could not finalize projectile-texture atlas. Use fewer/smaller textures.");
-#endif
-	}
+#ifdef HEADLESS
+	if (!textureAtlas->FinalizeLayout())
+		LOG_L(L_ERROR, "Could not allocate projectile atlas layout.");
 
+	if (!groundFXAtlas->FinalizeLayout())
+		LOG_L(L_ERROR, "Could not allocate groundFX atlas layout.");
+#else
+	if (!textureAtlas->Finalize())
+		LOG_L(L_ERROR, "Could not finalize projectile-texture atlas. Use fewer/smaller textures.");
+
+	if (!groundFXAtlas->Finalize())
+		LOG_L(L_ERROR, "Could not finalize groundFX texture atlas. Use fewer/smaller textures.");
+#endif
 
 	flaretex        = &textureAtlas->GetTexture("flare");
 	explotex        = &textureAtlas->GetTexture("explo");
@@ -349,10 +360,6 @@ void CProjectileDrawer::Init() {
 	torpedotex         = &textureAtlas->GetTextureWithBackup("torpedotexture",         "circularthingy");
 	wrecktex           = &textureAtlas->GetTextureWithBackup("wrecktexture",           "circularthingy");
 	plasmatex          = &textureAtlas->GetTextureWithBackup("plasmatexture",          "circularthingy");
-
-
-	if (!groundFXAtlas->Finalize())
-		LOG_L(L_ERROR, "Could not finalize groundFX texture atlas. Use fewer/smaller textures.");
 
 	groundflashtex = &groundFXAtlas->GetTexture("groundflash");
 	groundringtex = &groundFXAtlas->GetTexture("groundring");

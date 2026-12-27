@@ -87,6 +87,9 @@ public:
 	 */
 	bool Finalize();
 
+	// Keep the coordinates and aliases without creating a bindable texture.
+	bool FinalizeLayout();
+
 	/**
 	 * @return a boolean true if the texture exists within
 	 *         the "textures" map and false if it does not.

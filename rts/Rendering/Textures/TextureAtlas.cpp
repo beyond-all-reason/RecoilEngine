@@ -153,6 +153,26 @@ bool CTextureAtlas::Finalize()
 	return success;
 }
 
+bool CTextureAtlas::FinalizeLayout()
+{
+	const bool allocated = atlasAllocator->Allocate();
+	files.clear();
+	if (!allocated) {
+		memTextures.clear();
+		return false;
+	}
+
+	// Lua reads the layout from the allocator. Effects also look up aliases by name.
+	for (const MemTex& tex: memTextures) {
+		const auto coords = atlasAllocator->GetTexCoordsCntr(tex.names.front());
+		for (const auto& alias: tex.names)
+			textures[alias] = coords;
+	}
+
+	memTextures.clear();
+	return true;
+}
+
 uint32_t CTextureAtlas::GetTexTarget() const
 {
 	return (atlasAllocator->GetNumPages() > 1) ?
@@ -293,6 +313,10 @@ void CTextureAtlas::ReloadTextures()
 		LOG_L(L_ERROR, "[CTextureAtlas::%s] Attempting to reload non-reloadable texture atlas name=\"%s\"", __func__, name.c_str());
 		return;
 	}
+
+	// Layout-only atlases have no source pixels to reload.
+	if (memTextures.empty())
+		return;
 
 	ReinitAllocator();
 
