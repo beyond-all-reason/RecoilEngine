@@ -73,7 +73,6 @@ struct PreCollisionsMtState {
 };
 
 struct UnitMovedEvent {
-    CUnit* unit = nullptr;
     unsigned syncChecksum = 0;
     bool moved = false;
 };
