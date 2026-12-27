@@ -43,39 +43,39 @@ static void InitScan() {
     auto pm = dynamic_cast<QTPFS::PathManager*>(pathManager);
 
     for ( QTPFS::entity entity : layersView ) {
-            auto& layer = layersView.get<NodeLayerSpeedInfoSweep>(entity);
-            auto& nodeLayer = pm->GetNodeLayer(layer.layerNum);
-            layer.updateCurMaxSpeed = (-std::numeric_limits<float>::infinity());
-            layer.updateMaxNodes = nodeLayer.GetMaxNodesAlloced();
-            layer.updateInProgress = true;
-            layer.updateCurSumSpeed = 0.f;
-            layer.updateNumLeafNodes = 0.f;
-        };
+        auto& layer = layersView.get<NodeLayerSpeedInfoSweep>(entity);
+        auto& nodeLayer = pm->GetNodeLayer(layer.layerNum);
+        layer.updateCurMaxSpeed = (-std::numeric_limits<float>::infinity());
+        layer.updateMaxNodes = nodeLayer.GetMaxNodesAlloced();
+        layer.updateInProgress = true;
+        layer.updateCurSumSpeed = 0.f;
+        layer.updateNumLeafNodes = 0.f;
+    }
 }
 
 // Get maximum speed mod from the nodes walked thus far.
 static void ScanLayerChunk(NodeLayerSpeedInfoSweep& layer, const NodeLayer& nodeLayer, int dataChunk, int refreshTimeInFrames) {
-        const int idxBeg = ((dataChunk + 0) * layer.updateMaxNodes) / refreshTimeInFrames;
-	    const int idxEnd = ((dataChunk + 1) * layer.updateMaxNodes) / refreshTimeInFrames;
+    const int idxBeg = ((dataChunk + 0) * layer.updateMaxNodes) / refreshTimeInFrames;
+    const int idxEnd = ((dataChunk + 1) * layer.updateMaxNodes) / refreshTimeInFrames;
+
+    // if (layer.layerNum == 2) {
+    //     LOG("Searching %d: %d/%d", dataChunk, layer.updateMaxNodes, refreshTimeInFrames);
+    // }
+
+    // TODO: store speed mods in a separate component? Allows for SSE perhaps?
+    for (int i = idxBeg; i < idxEnd; ++i) {
+        auto* curNode = nodeLayer.GetPoolNode(i);
+        if (curNode->IsLeaf()) {
+            float speedMod = curNode->GetSpeedMod();
+            layer.updateCurMaxSpeed = std::max(layer.updateCurMaxSpeed, speedMod);
+            layer.updateCurSumSpeed += speedMod;
+            layer.updateNumLeafNodes++;
+        }
 
         // if (layer.layerNum == 2) {
-        //     LOG("Searching %d: %d/%d", dataChunk, layer.updateMaxNodes, refreshTimeInFrames);
+        //     LOG("node: %d max(%f,%f)", i, layer.updateCurMaxSpeed, curNode->GetSpeedMod());
         // }
-
-        // TODO: store speed mods in a separate component? Allows for SSE perhaps?
-        for (int i = idxBeg; i < idxEnd; ++i) {
-            auto* curNode = nodeLayer.GetPoolNode(i);
-            if (curNode->IsLeaf()) {
-                float speedMod = curNode->GetSpeedMod();
-                layer.updateCurMaxSpeed = std::max(layer.updateCurMaxSpeed, speedMod);
-                layer.updateCurSumSpeed += speedMod;
-                layer.updateNumLeafNodes++;
-            }
-
-            // if (layer.layerNum == 2) {
-            //     LOG("node: %d max(%f,%f)", i, layer.updateCurMaxSpeed, curNode->GetSpeedMod());
-            // }
-        }
+    }
 }
 
 static void FinishScan(int dataChunk) {
@@ -212,7 +212,7 @@ void PathSpeedModInfoSystem::Update()
 }
 
 // The node layers only change during the PathManager's map updates, so once those are done, the chunk of the next frame
-// can already be scanned in the background. The tasks must not touch the registry, the simulation changes it meanwhile.
+// can already be scanned in the background. The task must not touch the registry, the simulation changes it meanwhile.
 void PathSpeedModInfoSystem::StartNextScan()
 {
     auto& comp = systemGlobals.GetSystemComponent<PathSpeedModInfoSystemComponent>();
@@ -233,8 +233,10 @@ void PathSpeedModInfoSystem::StartNextScan()
     }
 
     comp.scanFrame = gs->frameNum + 1;
-    comp.scanTask = for_mt_background(0, int(scanLayers.size()), std::function<void(int)>{[dataChunk, refreshTimeInFrames = comp.refreshTimeInFrames](int i){
-        ScanLayerChunk(*scanLayers[i].first, *scanLayers[i].second, dataChunk, refreshTimeInFrames);
+    // one task for all layers, the whole scan only takes a few microseconds
+    comp.scanTask = for_mt_background(0, 1, std::function<void(int)>{[dataChunk, refreshTimeInFrames = comp.refreshTimeInFrames](int){
+        for (auto& [layer, nodeLayer]: scanLayers)
+            ScanLayerChunk(*layer, *nodeLayer, dataChunk, refreshTimeInFrames);
     }});
 }
 

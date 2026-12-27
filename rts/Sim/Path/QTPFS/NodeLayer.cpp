@@ -154,19 +154,19 @@ bool QTPFS::NodeLayer::Update(UpdateThreadData& threadData, bool isInitialUpdate
 		dryCollider.pos.y = 0.0f;
 		CMoveMath::FloodFillRangeIsBlocked(dryCollider, threadData.areaMaxBlockBits, threadData.maxBlockBits, threadData.threadId);
 	} else {
-		// Only flag the squares holding objects: a footprint without any cannot be blocked.
+		// Flag the squares holding objects as if blocked: only a footprint without any can skip the real test.
 		blockBits.clear();
 		for (int z = blockRect.z1; z < blockRect.z2; ++z) {
 			for (int x = blockRect.x1; x < blockRect.x2; ++x) {
-				blockBits.emplace_back(!groundBlockingObjectMap.GetCellUnsafeConst(z * mapDims.mapx + x).empty());
+				const bool occupied = !groundBlockingObjectMap.GetCellUnsafeConst(z * mapDims.mapx + x).empty();
+				blockBits.emplace_back(occupied ? CMoveMath::BLOCK_STRUCTURE : CMoveMath::BLOCK_NONE);
 			}
 		}
 	}
 
 	// Every footprint sampled below lies within blockRect, so the per-square tests can be skipped when blockRect has
 	// no structures (or objects) or no exit-only squares at all.
-	const auto blockMask = floodFill ? std::uint8_t(CMoveMath::BLOCK_STRUCTURE) : std::uint8_t(1);
-	const bool anyBlocking = std::any_of(blockBits.begin(), blockBits.end(), [blockMask](std::uint8_t b) { return (b & blockMask) != 0; });
+	const bool anyBlocking = std::any_of(blockBits.begin(), blockBits.end(), [](std::uint8_t b) { return (b & CMoveMath::BLOCK_STRUCTURE) != 0; });
 
 	bool anyExitOnly = false;
 	for (int z = blockRect.z1; z < blockRect.z2 && !anyExitOnly; ++z) {

@@ -805,10 +805,9 @@ static inline void for_mt(int start, int end, int step, F&& f)
 
 // Schedule Synced, background task. This is a task that will break between each execution step to let other sync tasks
 // take priority. The purpose for this task is to run while other systems are, using any available worker threads. Only
-// tasks that can run in complete isolation from the rest of the simulation can use this. Only QTPFS Path Searching
-// meets this criteria. If we need multiple systems to make use of this then we may need to revisit the rescheduling
-// logic because the background tasks will likely interleave their execution steps, which won't be ideal for
-// performance.
+// tasks that can run in complete isolation from the rest of the simulation can use this: QTPFS path searching and the
+// (small) QTPFS speed-mod scan. If more systems need this then we may need to revisit the rescheduling logic because the
+// background tasks will likely interleave their execution steps, which won't be ideal for performance.
 // Background synced tasks will take priority over unsynced threading tasks.
 template <typename F>
 static inline auto for_mt_background(int start, int end, int step, F&& f)
