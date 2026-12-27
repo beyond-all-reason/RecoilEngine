@@ -733,7 +733,7 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 		case CMD_CAPTURE: {
 			const CUnit* capturee = GetCommandUnit(c, 0);
 
-			if (!ud->canCapture)
+			if (!owner->canCapture)
 				return false;
 			if (capturee != nullptr && !capturee->pos.IsInBounds())
 				return false;
@@ -743,13 +743,13 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 			const CUnit* reclaimeeUnit = GetCommandUnit(c, 0);
 			const CFeature* reclaimeeFeature = nullptr;
 
-			if (!ud->canReclaim)
+			if (!owner->canReclaim)
 				return false;
 			if (c.IsAreaCommand())
 				return true;
 
 			if (reclaimeeUnit != nullptr) {
-				if (!reclaimeeUnit->unitDef->reclaimable)
+				if (!reclaimeeUnit->isReclaimable)
 					return false;
 				if (!reclaimeeUnit->AllowedReclaim(owner))
 					return false;
@@ -761,31 +761,31 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 				if (reclaimeeFeatureID >= unitHandler.MaxUnits()) {
 					reclaimeeFeature = featureHandler.GetFeature(reclaimeeFeatureID - unitHandler.MaxUnits());
 
-					if (reclaimeeFeature != nullptr && !reclaimeeFeature->def->reclaimable)
+					if (reclaimeeFeature != nullptr && !reclaimeeFeature->isReclaimable)
 						return false;
 				}
 			}
 		} break;
 
 		case CMD_RESTORE: {
-			if (!ud->canRestore || mapDamage->Disabled())
+			if (!owner->canRestore || mapDamage->Disabled())
 				return false;
 		} break;
 
 		case CMD_RESURRECT: {
-			if (!ud->canResurrect)
+			if (!owner->canResurrect)
 				return false;
 		} break;
 
 		case CMD_REPAIR: {
 			const CUnit* repairee = GetCommandUnit(c, 0);
 
-			if (!ud->canRepair && !ud->canAssist)
+			if (!owner->canRepair && !owner->canAssist)
 				return false;
 
 			if (repairee != nullptr && !repairee->pos.IsInBounds())
 				return false;
-			if (repairee != nullptr && ((repairee->beingBuilt && !ud->canAssist) || (!repairee->beingBuilt && !ud->canRepair)))
+			if (repairee != nullptr && ((repairee->beingBuilt && !owner->canAssist) || (!repairee->beingBuilt && !owner->canRepair)))
 				return false;
 		} break;
 	}
@@ -1664,7 +1664,7 @@ void CCommandAI::FinishCommand()
 	const Command cmd = commandQue.front(); // copy is needed here
 
 	const bool dontRepeat = (cmd.IsInternalOrder());
-	const bool pushCommand = (cmd.GetID() != CMD_STOP && cmd.GetID() != CMD_PATROL);
+	const bool pushCommand = (cmd.GetID() != CMD_STOP && cmd.GetID() != CMD_PATROL && cmd.GetID() != CMD_SELFD);
 
 	if (repeatOrders && !dontRepeat && pushCommand)
 		commandQue.push_back(cmd);

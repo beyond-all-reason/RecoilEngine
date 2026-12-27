@@ -285,6 +285,14 @@ void CUnit::PreInit(const UnitLoadParams& params)
 	armorType = unitDef->armorType;
 	category = unitDef->category;
 	leaveTracks = unitDef->decalDef.leaveTrackDecals;
+	isReclaimable = unitDef->reclaimable;
+
+	canAssist = unitDef->canAssist;
+	canRepair = unitDef->canRepair;
+	canReclaim = unitDef->canReclaim;
+	canResurrect = unitDef->canResurrect;
+	canCapture = unitDef->canCapture;
+	canRestore = unitDef->canRestore;
 
 	unitToolTipMap.Set(id, unitDef->humanName + " - " + unitDef->tooltip);
 
@@ -1407,7 +1415,7 @@ void CUnit::DoDamage(
 	const bool isParalyzer = (damages.paralyzeDamageTime != 0);
 
 	if (!isCollision && baseDamage > 0.0f) {
-		if (attacker != nullptr) {
+		if (attacker != nullptr && attacker != this) {
 			SetLastAttacker(attacker);
 
 			// FIXME -- not the impulse direction?
@@ -1641,6 +1649,10 @@ bool CUnit::ChangeTeam(int newteam, ChangeType type)
 		teamHandler.Team(newteam)->resStorage += storage;
 	}
 
+	if (!beingBuilt && activated && unitDef->targfac) {
+		losHandler->IncreaseAllyTeamRadarErrorSize(allyteam);
+		losHandler->DecreaseAllyTeamRadarErrorSize(teamHandler.AllyTeam(newteam));
+	}
 
 	team = newteam;
 	if (paletteIndex == static_cast<uint16_t>(oldteam))
@@ -2216,6 +2228,9 @@ bool CUnit::AddBuildPower(CUnit* builder, float amount)
 bool CUnit::AllowedReclaim(CUnit* builder) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (!isReclaimable)
+		return false;
+
 	// Don't allow the reclaim if the unit is finished and we arent allowed to reclaim it
 	if (!beingBuilt) {
 		if (allyteam == builder->allyteam) {
@@ -2226,6 +2241,17 @@ bool CUnit::AllowedReclaim(CUnit* builder) const
 	}
 
 	return true;
+}
+
+void CUnit::SetWorkerCapabilities(bool assist, bool repair, bool reclaim, bool resurrect, bool capture, bool restore)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	canAssist = assist;
+	canRepair = repair;
+	canReclaim = reclaim;
+	canResurrect = resurrect;
+	canCapture = capture;
+	canRestore = restore;
 }
 
 void CUnit::SetStorage(const SResourcePack& newStorage)
@@ -2909,6 +2935,12 @@ CR_REG_METADATA(CUnit, (
 	CR_MEMBER(neutral),
 	CR_MEMBER(beingBuilt),
 	CR_MEMBER(upright),
+	CR_MEMBER(canAssist),
+	CR_MEMBER(canRepair),
+	CR_MEMBER(canReclaim),
+	CR_MEMBER(canResurrect),
+	CR_MEMBER(canCapture),
+	CR_MEMBER(canRestore),
 
 	CR_MEMBER(lastAttackFrame),
 	CR_MEMBER(lastFireWeapon),

@@ -1450,7 +1450,7 @@ CGameHelper::BuildSquareStatus CGameHelper::TestBuildSquare(
 
 		if (f != nullptr) {
 			if ((allyteam < 0) || f->IsInLosForAllyTeam(allyteam)) {
-				if (!f->def->reclaimable) {
+				if (!f->isReclaimable) {
 					ret = BUILDSQUARE_BLOCKED;
 				} else {
 					ret = BUILDSQUARE_RECLAIMABLE;

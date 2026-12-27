@@ -704,6 +704,8 @@ EXPORT(bool             ) skirmishAiCallback_Unit_isCloaked(int skirmishAIId, in
 
 EXPORT(bool             ) skirmishAiCallback_Unit_isParalyzed(int skirmishAIId, int unitId);
 
+EXPORT(bool             ) skirmishAiCallback_Unit_isReclaimable(int skirmishAIId, int unitId);
+
 EXPORT(bool             ) skirmishAiCallback_Unit_isNeutral(int skirmishAIId, int unitId);
 
 EXPORT(int              ) skirmishAiCallback_Unit_getBuildingFacing(int skirmishAIId, int unitId);
@@ -994,6 +996,8 @@ EXPORT(int              ) skirmishAiCallback_Feature_getDef(int skirmishAIId, in
 EXPORT(float            ) skirmishAiCallback_Feature_getHealth(int skirmishAIId, int featureId);
 
 EXPORT(float            ) skirmishAiCallback_Feature_getReclaimLeft(int skirmishAIId, int featureId);
+
+EXPORT(bool             ) skirmishAiCallback_Feature_isReclaimable(int skirmishAIId, int featureId);
 
 EXPORT(void             ) skirmishAiCallback_Feature_getPosition(int skirmishAIId, int featureId, float* return_posF3_out);
 

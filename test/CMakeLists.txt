@@ -600,6 +600,19 @@ endif()
 	add_spring_test(${test_name} "${test_src}" "${test_libs}" "")
 
 ################################################################################
+### LuaIntFormat
+	set(test_name LuaIntFormat)
+	set(test_src
+			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testLuaIntFormat.cpp"
+			"${ENGINE_SOURCE_DIR}/Lua/LuaMemPool.cpp"
+			"${ENGINE_SOURCE_DIR}/System/Misc/SpringTime.cpp"
+			${sources_engine_System_Threading}
+			${test_Common_sources}
+		)
+	add_spring_test(${test_name} "${test_src}" "lua;headlessStubs;smmalloc" "")
+	target_include_directories(test_${test_name} PRIVATE ${ENGINE_SOURCE_DIR}/lib/ ${ENGINE_SOURCE_DIR}/lib/lua/include)
+
+################################################################################
 ### SerializeLuaState
 	set(test_name SerializeLuaState)
 	set(test_src

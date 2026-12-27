@@ -435,6 +435,8 @@ public:
 
 	bool objectUsable = true;
 
+	bool isReclaimable = false;
+
 	/**
 	 * @brief mod controlled parameters
 	 * This is a set of parameters that is initialized
