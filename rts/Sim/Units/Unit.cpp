@@ -1415,7 +1415,7 @@ void CUnit::DoDamage(
 	const bool isParalyzer = (damages.paralyzeDamageTime != 0);
 
 	if (!isCollision && baseDamage > 0.0f) {
-		if (attacker != nullptr) {
+		if (attacker != nullptr && attacker != this) {
 			SetLastAttacker(attacker);
 
 			// FIXME -- not the impulse direction?
@@ -1649,6 +1649,10 @@ bool CUnit::ChangeTeam(int newteam, ChangeType type)
 		teamHandler.Team(newteam)->resStorage += storage;
 	}
 
+	if (!beingBuilt && activated && unitDef->targfac) {
+		losHandler->IncreaseAllyTeamRadarErrorSize(allyteam);
+		losHandler->DecreaseAllyTeamRadarErrorSize(teamHandler.AllyTeam(newteam));
+	}
 
 	team = newteam;
 	if (paletteIndex == static_cast<uint16_t>(oldteam))
@@ -3089,6 +3093,7 @@ CR_REG_METADATA(CUnit, (
 	CR_MEMBER(cegDamage),
 
 	CR_MEMBER_UN(noMinimap),
+	CR_MEMBER_UN(drawAsQueueOrigin),
 	CR_MEMBER_UN(leaveTracks),
 
 	CR_MEMBER_UN(isSelected),
