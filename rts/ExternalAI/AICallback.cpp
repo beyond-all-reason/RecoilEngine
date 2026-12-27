@@ -688,6 +688,17 @@ bool CAICallback::IsUnitNeutral(int unitId) {
 	return false;
 }
 
+bool CAICallback::IsUnitReclaimable(int unitId) {
+	verify();
+
+	const CUnit* unit = GetInLosUnit(unitId);
+
+	if (unit != nullptr)
+		return unit->isReclaimable;
+
+	return false;
+}
+
 
 
 int CAICallback::InitPath(const float3& start, const float3& end, int pathType, float goalRadius)
@@ -1306,6 +1317,20 @@ float CAICallback::GetFeatureReclaimLeft(int featureId)
 		return f->reclaimLeft;
 
 	return 0.0f;
+}
+
+bool CAICallback::IsFeatureReclaimable(int featureId)
+{
+	verify();
+
+	const CFeature* f = featureHandler.GetFeature(featureId);
+
+	if (f == nullptr)
+		return false;
+
+	const int allyteam = teamHandler.AllyTeam(team);
+
+	return (f->IsInLosForAllyTeam(allyteam) && f->isReclaimable);
 }
 
 float3 CAICallback::GetFeaturePos(int featureId)

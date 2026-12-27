@@ -172,9 +172,6 @@ void PathSpeedModInfoSystem::Init()
     auto pm = dynamic_cast<QTPFS::PathManager*>(IPathManager::GetInstance(QTPFS_TYPE));
 
     InitLayers();
-
-    systemUtils.OnUpdate().connect<&PathSpeedModInfoSystem::Update>();
-
     ScanWholeMap();
 
     comp.startRefreshOnFrame = NEXT_FRAME_NEVER;
@@ -243,7 +240,6 @@ void PathSpeedModInfoSystem::StartNextScan()
 
 void PathSpeedModInfoSystem::Shutdown() {
     RECOIL_DETAILED_TRACY_ZONE;
-    systemUtils.OnUpdate().disconnect<&PathSpeedModInfoSystem::Update>();
 
     WaitForScan(systemGlobals.GetSystemComponent<PathSpeedModInfoSystemComponent>());
 

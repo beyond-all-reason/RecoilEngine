@@ -538,6 +538,12 @@ void CEventHandler::GameStart()
 	ITERATE_EVENTCLIENTLIST_NA(GameStart);
 }
 
+void CEventHandler::GameLoaded()
+{
+	ZoneScoped;
+	ITERATE_EVENTCLIENTLIST_NA(GameLoaded);
+}
+
 void CEventHandler::GameOver(const std::vector<unsigned char>& winningAllyTeams)
 {
 	ZoneScoped;
@@ -656,6 +662,13 @@ void CEventHandler::Update()
 	ITERATE_EVENTCLIENTLIST_NA(Update);
 }
 
+// chained: each client sees the values the previous one left
+void CEventHandler::UpdateTimeOffset(float& timeOffset, float drawSimRatio, float& presentedUpdateSecs)
+{
+	ZoneScoped;
+	ITERATE_EVENTCLIENTLIST(UpdateTimeOffset, timeOffset, drawSimRatio, presentedUpdateSecs);
+}
+
 void CEventHandler::NanoParticleUpdate(const std::vector<NanoParticles::Event>& events)
 {
 	ZoneScopedN("NanoParticles::LuaUpdate");
@@ -745,6 +758,25 @@ DRAW_ENTITY_CALLIN(Feature, (const CFeature* feature), (feature))
 DRAW_ENTITY_CALLIN(Shield, (const CUnit* unit, const CWeapon* weapon), (unit, weapon))
 DRAW_ENTITY_CALLIN(Projectile, (const CProjectile* projectile), (projectile))
 DRAW_ENTITY_CALLIN(Material, (const LuaMaterial* material), (material))
+
+bool CEventHandler::DrawSceneDisplay()
+{
+	ZoneScoped;
+	if (listDrawSceneDisplay.empty())
+		return false;
+
+	// the first client that drew the window colour ends the call-in, a second would overwrite it
+	bool drawn = false;
+	LuaOpenGL::EnableDrawScreenEffects();
+	for (size_t i = 0; i < listDrawSceneDisplay.size() && !drawn; ) {
+		CEventClient* ec = listDrawSceneDisplay[i];
+		drawn = ec->DrawSceneDisplay();
+
+		i += (i < listDrawSceneDisplay.size() && ec == listDrawSceneDisplay[i]);
+	}
+	LuaOpenGL::DisableDrawScreenEffects();
+	return drawn;
+}
 
 /******************************************************************************/
 /******************************************************************************/
