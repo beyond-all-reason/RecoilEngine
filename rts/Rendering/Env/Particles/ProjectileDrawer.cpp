@@ -362,10 +362,7 @@ void CProjectileDrawer::Init() {
 	groundringtex = &groundFXAtlas->GetTexture("groundring");
 	seismictex = &groundFXAtlas->GetTexture("seismic");
 
-#ifdef HEADLESS
-	// Also resolves the trail, impact and bounce explosion generators.
-	LoadWeaponTextures();
-#else
+#ifndef HEADLESS
 	for (int a = 0; a < 4; ++a) {
 		perlinBlend[a] = 0.0f;
 	}
@@ -397,9 +394,12 @@ void CProjectileDrawer::Init() {
 
 	renderProjectiles.reserve(projectileHandler.maxParticles + projectileHandler.maxNanoParticles);
 	for (auto& mr : modelRenderers) { mr.Clear(); }
+#endif
 
+	// Also resolves the trail, impact and bounce explosion generators.
 	LoadWeaponTextures();
 
+#ifndef HEADLESS
 	fxShadowShader = shaderHandler->CreateProgramObject("[ProjectileDrawer::VFS]", "FX Shader shadow");
 	fxShadowShader->AttachShaderObject(shaderHandler->CreateShaderObject("GLSL/ProjFXVertShadowProg.glsl", "", GL_VERTEX_SHADER));
 	fxShadowShader->AttachShaderObject(shaderHandler->CreateShaderObject("GLSL/ProjFXFragShadowProg.glsl", "", GL_FRAGMENT_SHADER));
@@ -486,13 +486,9 @@ void CProjectileDrawer::Kill() {
 #endif
 }
 
+#ifndef HEADLESS
 void CProjectileDrawer::UpdateDrawFlags()
 {
-#ifdef HEADLESS
-	// Lua VBO projectile transforms still read the interpolated position.
-	for (CProjectile* p: projectileHandler.GetActiveProjectiles(true))
-		p->drawPos = p->GetDrawPos(globalRendering->timeOffset);
-#else
 	ZoneScopedN("ProjectileDrawer::UpdateDrawFlags");
 
 	// water reflections are distorted enough that small particles contribute
@@ -563,8 +559,8 @@ void CProjectileDrawer::UpdateDrawFlags()
 				p->AddDrawFlag(DrawFlags::SO_SHTRAN_FLAG);
 		}
 	});
-#endif
 }
+#endif
 
 bool CProjectileDrawer::CheckSoftenExt()
 {
@@ -741,27 +737,9 @@ bool CProjectileDrawer::ShouldDrawProjectile(const CProjectile* p, uint8_t thisP
 }
 
 #ifdef HEADLESS
-// Keep game call-ins without maintaining render lists or generating geometry.
-void CProjectileDrawer::DrawOpaque(bool drawReflection, bool drawRefraction)
-{
-	if (drawReflection || drawRefraction)
-		return;
-
-	const CCamera* cam = CCameraHandler::GetCamera(CCamera::CAMTYPE_PLAYER);
-	for (const CProjectile* p: projectileHandler.GetActiveProjectiles(true)) {
-		if (!p->luaDraw || p->model == nullptr || p->createMe || !(p->weapon || p->piece))
-			continue;
-
-		if (CanDrawProjectile(p, p->GetAllyteamID()) && cam->InView(p->drawPos, p->GetDrawRadius()))
-			eventHandler.DrawProjectile(p);
-	}
-}
-
-void CProjectileDrawer::DrawAlpha(bool drawAboveWater, bool drawBelowWater, bool drawReflection, bool drawRefraction)
-{
-	eventHandler.DrawWorldPreParticles(drawAboveWater, drawBelowWater, drawReflection, drawRefraction);
-}
-
+void CProjectileDrawer::UpdateDrawFlags() {}
+void CProjectileDrawer::DrawOpaque(bool, bool) {}
+void CProjectileDrawer::DrawAlpha(bool, bool, bool, bool) {}
 void CProjectileDrawer::DrawProjectilesMiniMap() {}
 void CProjectileDrawer::DrawShadowOpaque() {}
 void CProjectileDrawer::DrawShadowTransparent() {}
