@@ -7,6 +7,8 @@
 #include "System/Platform/Misc.h"
 #include "Rendering/Fonts/glFont.h"
 #include "Sim/Misc/CustomColorPalette.h"
+#include "Rendering/Fonts/FontHandler.h"
+#include "Rendering/Fonts/FontConstants.hpp"
 
 /******************************************************************************
  * Engine constants
@@ -18,6 +20,7 @@
  * @x_helper
  * @field NegativeGetUnitCurrentCommand boolean Whether Spring.GetUnitCurrentCommand allows negative indices to look from the end
  * @field hasExitOnlyYardmaps boolean Whether yardmaps accept 'e' (exit only) and 'u' (unbuildable, walkable)
+ * @field isFactoryTag boolean Whether unit defs accept the isFactory tag
  * @field rmlUiApiVersion integer Version of Recoil's rmlUI API
  * @field noAutoShowMetal boolean Whether the engine switches to the metal view when selecting a "build metal extractor" command (yes if false)
  * @field maxPiecesPerModel integer How many pieces supported for 3d models?
@@ -29,6 +32,11 @@
  * @field groupAddDoesntSelect boolean Whether 'group add' also selects the group (does both if false)
  * @field deadTeamsKeepUnitLimit boolean Whether engine redistributes dead team unitlimit to allies (false) or keeps it as-is (true)
  * @field reliableLuaMapShaders boolean Whether forward-only Lua map shaders activate without a deferred draw and Spring.SetMapShader program swaps refresh cached uniform locations
+ * @field nanoParticleUpdateCallin boolean Whether LuaUI receives batched `NanoParticleUpdate` lifecycle events
+ * @field nanoParticlesGL4 boolean Whether the engine has the standalone shader-based nano particle effect (the `NanoParticles*` springsettings)
+ * @field modelVertexColor boolean Whether glTF `COLOR_0` is loaded into the models VBO (`color`, attribute 15; opaque white when absent)
+ * @field liveConfigChanges integer Version of the set of springsettings that apply without a restart, bumped when more are added (1: those listed in the 2026.09 changelog)
+ * @field selfDTimeInSeconds boolean Whether `Spring.GetUnitSelfDTime` returns seconds (half seconds if false)
  */
 
 /***
@@ -43,8 +51,8 @@
  * @field commitsNumber string Number of commits after the latest named release, non-zero indicates a "dev" build
  * @field buildFlags string Gets additional engine buildflags, e.g. "Debug" or "Sync-Debug"
  * @field featureSupport FeatureSupport Table containing various engine features as keys; use for cross-version compat
- * @field wordSize number Indicates the build type always 64 these days
- * @field gameSpeed number Number of simulation gameframes per second
+ * @field wordSize integer Indicates the build type always 64 these days
+ * @field gameSpeed integer Number of simulation gameframes per second
  * @field textColorCodes TextColorCode Table containing keys that represent the color code operations during font rendering
  */
 
@@ -70,9 +78,10 @@ bool LuaConstEngine::PushEntries(lua_State* L)
 	 *
 	 * will be compatible even on engines that don't yet know about the entry at all. */
 	lua_pushliteral(L, "FeatureSupport");
-	lua_createtable(L, 0, 11);
+	lua_createtable(L, 0, 17);
 		LuaPushNamedBool(L, "NegativeGetUnitCurrentCommand", true);
 		LuaPushNamedBool(L, "hasExitOnlyYardmaps", true);
+		LuaPushNamedBool(L, "isFactoryTag", true);
 		LuaPushNamedNumber(L, "rmlUiApiVersion", 1);
 		LuaPushNamedBool(L, "noAutoShowMetal", false);
 		LuaPushNamedNumber(L, "maxPiecesPerModel", MAX_PIECES_PER_MODEL);
@@ -85,6 +94,11 @@ bool LuaConstEngine::PushEntries(lua_State* L)
 		LuaPushNamedBool(L, "groupAddDoesntSelect", true);
 		LuaPushNamedBool(L, "deadTeamsKeepUnitLimit", false);
 		LuaPushNamedBool(L, "reliableLuaMapShaders", true);
+		LuaPushNamedBool(L, "nanoParticleUpdateCallin", true);
+		LuaPushNamedBool(L, "nanoParticlesGL4", true);
+		LuaPushNamedBool(L, "modelVertexColor", true);
+		LuaPushNamedNumber(L, "liveConfigChanges", 1);
+		LuaPushNamedBool(L, "selfDTimeInSeconds", true);
 	lua_rawset(L, -3);
 
 	lua_pushliteral(L, "textColorCodes");
@@ -94,9 +108,9 @@ bool LuaConstEngine::PushEntries(lua_State* L)
 	bool newIndicators = true;
 #endif
 	lua_createtable(L, 0, 3);
-		LuaPushNamedChar(L, "Color"          , static_cast<char>(newIndicators ? CglFont::ColorCodeIndicator : CglFont::OldColorCodeIndicator)  );
-		LuaPushNamedChar(L, "ColorAndOutline", static_cast<char>(newIndicators ? CglFont::ColorCodeIndicatorEx : CglFont::OldColorCodeIndicatorEx));
-		LuaPushNamedChar(L, "Reset"          , static_cast<char>(CglFont::ColorResetIndicator) );
+		LuaPushNamedChar(L, "Color"          , static_cast<char>(newIndicators ? ColorCodeIndicator : OldColorCodeIndicator)  );
+		LuaPushNamedChar(L, "ColorAndOutline", static_cast<char>(newIndicators ? ColorCodeIndicatorEx : OldColorCodeIndicatorEx));
+		LuaPushNamedChar(L, "Reset"          , static_cast<char>(ColorResetIndicator) );
 	lua_rawset(L, -3);
 
 	return true;
