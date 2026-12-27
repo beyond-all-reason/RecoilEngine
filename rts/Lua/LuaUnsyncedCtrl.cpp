@@ -11,6 +11,7 @@
 #include "LuaOpenGLUtils.h"
 #include "LuaParser.h"
 #include "LuaTextures.h"
+#include "LuaUI.h"
 #include "LuaUtils.h"
 
 #include "ExternalAI/EngineOutHandler.h"
@@ -267,6 +268,7 @@ bool LuaUnsyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(ForceLayoutUpdate);
 
 	REGISTER_LUA_CFUNC(SetMouseCursor);
+	REGISTER_LUA_CFUNC(SetDefaultCommandCursorEnabled);
 	REGISTER_LUA_CFUNC(WarpMouse);
 
 	REGISTER_LUA_CFUNC(SetClipboard);
@@ -3218,6 +3220,30 @@ int LuaUnsyncedCtrl::SetMouseCursor(lua_State* L)
 	const float cursorScale = luaL_optfloat(L, 2, 1.0f);
 
 	mouse->ChangeCursor(cursorName, cursorScale);
+
+	return 0;
+}
+
+
+/***
+ * Controls whether the engine looks up the default command to choose the hover cursor.
+ * When disabled, the engine uses the normal cursor unless Lua sets one, a command
+ * is active, or the engine is handling a right-click. Other default command lookups
+ * and order handling are unaffected. Reloading LuaUI restores the default.
+ *
+ * @function Spring.SetDefaultCommandCursorEnabled
+ * @param enabled boolean Defaults to true.
+ * @return nil
+ * @see Spring.GetDefaultCommandCursorEnabled
+ * @see Spring.SetMouseCursor
+ * @see Spring.GetDefaultCommand
+ */
+int LuaUnsyncedCtrl::SetDefaultCommandCursorEnabled(lua_State* L)
+{
+	const bool enabled = luaL_checkboolean(L, 1);
+	// FreeHandler clears luaUI before calling widgets' Shutdown functions.
+	if (luaUI != nullptr)
+		luaUI->SetDefaultCommandCursorEnabled(enabled);
 
 	return 0;
 }

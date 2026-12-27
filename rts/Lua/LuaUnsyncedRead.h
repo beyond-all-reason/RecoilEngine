@@ -160,6 +160,7 @@ class LuaUnsyncedRead {
 		static int GetMouseButtonsPressed(lua_State* L);
 		static int GetMouseState(lua_State* L);
 		static int GetMouseCursor(lua_State* L);
+		static int GetDefaultCommandCursorEnabled(lua_State* L);
 		static int GetMouseStartPosition(lua_State* L);
 
 		static int GetKeyFromScanSymbol(lua_State* L);

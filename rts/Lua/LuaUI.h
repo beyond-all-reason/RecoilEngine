@@ -55,6 +55,7 @@ public:
 
 	static void UpdateTeams();
 
+	void SetDefaultCommandCursorEnabled(bool enabled) { defaultCommandCursorEnabled = enabled; }
 	bool IsDefaultCommandCursorEnabled() const { return defaultCommandCursorEnabled; }
 
 public: // call-ins
@@ -105,7 +106,6 @@ private:
 	bool defaultCommandCursorEnabled = true;
 
 private: // call-outs
-	static int SetDefaultCommandCursorEnabled(lua_State* L);
 	static int SetShockFrontFactors(lua_State* L);
 };
 
