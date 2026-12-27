@@ -540,6 +540,14 @@ endif()
 	add_spring_test(${test_name} "${test_src}" "${test_libs}" "${test_flags}")
 
 ################################################################################
+### MapPosition
+	set(test_name MapPosition)
+	set(test_src "${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testMapPosition.cpp" ${test_Common_sources})
+	set(test_libs "")
+	set(test_flags "-DNOT_USING_CREG -DNOT_USING_STREFLOP -DBUILDING_AI")
+	add_spring_test(${test_name} "${test_src}" "${test_libs}" "${test_flags}")
+
+################################################################################
 ### QuadField
 	set(test_name QuadField)
 	set(test_src
