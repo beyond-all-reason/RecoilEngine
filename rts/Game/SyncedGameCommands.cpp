@@ -550,10 +550,11 @@ public:
 	}
 
 	bool Execute(const SyncedAction& action) const final {
-		if (action.GetArgs().find_first_of("start") == 0) {
+		if (action.GetArgs().starts_with("start ")) {
 			std::istringstream buf(action.GetArgs().substr(6));
 			int targetFrame;
-			buf >> targetFrame;
+			if (!(buf >> targetFrame))
+				return false;
 			game->StartSkip(targetFrame);
 			LOG("Skipping to frame %i", targetFrame);
 		}

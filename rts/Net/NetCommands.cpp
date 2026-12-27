@@ -185,6 +185,19 @@ void CGame::UpdateNumQueuedSimFrames()
 	//   only reason in that case is to handle NETMSG_GAME_FRAME_PROGRESS
 	const uint32_t numQueuedFrames = GetNumQueuedSimFrameMessages(-1u);
 
+	// Drain a large backlog at the client's simulation rate. Only count frames
+	// already queued here, not the server's advertised progress. Leave the
+	// usual jitter buffer and keep the backlog out of the smoothing history.
+	const float speed = std::max(1.0f, gs->speedFactor);
+	if (numQueuedFrames > 2 * GAME_SPEED * speed && !videoCapturing->AllowRecord()) {
+		const int bufferFrames = globalConfig.useNetMessageSmoothingBuffer ? int(math::ceil(2 * speed)) : 2;
+		catchUpToFrame = gs->frameNum + int(numQueuedFrames) - bufferFrames;
+		lastNumQueuedSimFrames = bufferFrames;
+		consumeSpeedMult = GAME_SPEED * gs->speedFactor;
+		lastUpdateTime = currTime;
+		return;
+	}
+
 	if (globalConfig.useNetMessageSmoothingBuffer) {
 		if (numQueuedFrames < lastNumQueuedSimFrames) {
 			// conservative policy: take minimum of current and previous queue size
@@ -217,6 +230,14 @@ void CGame::UpdateNumQueuedSimFrames()
 
 void CGame::UpdateNetMessageProcessingTimeLeft()
 {
+	// The wall-clock deadline in ClientReadNet still bounds each batch for
+	// rendering and input. Do not accumulate playback credit while catching up.
+	if (gs->frameNum < catchUpToFrame && !videoCapturing->AllowRecord()) {
+		lastReadNetTime = spring_gettime();
+		msgProcTimeLeft = std::min(catchUpToFrame - gs->frameNum, GAME_SPEED * 60) * 1000.0f;
+		return;
+	}
+
 	// compute new msgProcTimeLeft to "smooth" out SimFrame() calls
 	if (gameServer == nullptr) {
 		const spring_time currentReadNetTime = spring_gettime();

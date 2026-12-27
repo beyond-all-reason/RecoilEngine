@@ -162,6 +162,7 @@ CR_BIND(CGame, (std::string(""), std::string(""), nullptr))
 CR_REG_METADATA(CGame, (
 	CR_MEMBER(lastSimFrame),
 	CR_IGNORED(lastNumQueuedSimFrames),
+	CR_IGNORED(catchUpToFrame),
 	CR_IGNORED(numDrawFrames),
 
 	CR_IGNORED(frameStartTime),
@@ -1867,7 +1868,7 @@ void CGame::SimFrame() {
 	FrameMarkEnd(tracingSimFrameName);
 
 	#ifdef HEADLESS
-	{
+	if (gs->frameNum >= catchUpToFrame) {
 		const float msecMaxSimFrameTime = 1000.0f / (GAME_SPEED * gs->wantedSpeedFactor);
 		const float msecDifSimFrameTime = (lastSimFrameTime - lastFrameTime).toMilliSecsf();
 		// multiply by 0.5 to give unsynced code some execution time (50% of our sleep-budget)
@@ -2071,58 +2072,23 @@ void CGame::HandleChatMsg(const ChatMessage& msg)
 
 
 
-void CGame::StartSkip(int toFrame) {
+void CGame::StartSkip(int toFrame)
+{
 	RECOIL_DETAILED_TRACY_ZONE;
-	#if 0 // FIXME: desyncs
-	if (skipping)
-		LOG_L(L_ERROR, "skipping appears to be busted (%i)", skipping);
+	// The server queues the recorded frames between the two skip commands.
+	// Only change the client's processing budget, never the synced speed.
+	if (gameSetup->hostDemo && !videoCapturing->AllowRecord())
+		catchUpToFrame = toFrame;
+}
 
-	skipStartFrame = gs->frameNum;
-	skipEndFrame = toFrame;
-
-	if (skipEndFrame <= skipStartFrame) {
-		LOG_L(L_WARNING, "Already passed %i (%i)", skipEndFrame / GAME_SPEED, skipEndFrame);
-		return;
+void CGame::EndSkip()
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	if (gameSetup->hostDemo) {
+		catchUpToFrame = -1;
+		msgProcTimeLeft = 0.0f;
 	}
-
-	skipTotalFrames = skipEndFrame - skipStartFrame;
-	skipSeconds = skipTotalFrames * INV_GAME_SPEED;
-
-	skipSoundmute = sound->IsMuted();
-	if (!skipSoundmute)
-		sound->Mute(); // no sounds
-
-	//FIXME not smart to change SYNCED values in demo playbacks etc.
-	skipOldSpeed     = gs->speedFactor;
-	skipOldUserSpeed = gs->wantedSpeedFactor;
-	const float speed = 1.0f;
-	gs->speedFactor     = speed;
-	gs->wantedSpeedFactor = speed;
-
-	skipLastDrawTime = spring_gettime();
-
-	skipping = true;
-	#endif
 }
-
-void CGame::EndSkip() {
-	RECOIL_DETAILED_TRACY_ZONE;
-	#if 0 // FIXME
-	skipping = false;
-
-	gu->gameTime    += skipSeconds;
-	gu->modGameTime += skipSeconds;
-
-	gs->speedFactor     = skipOldSpeed;
-	gs->wantedSpeedFactor = skipOldUserSpeed;
-
-	if (!skipSoundmute)
-		sound->Mute(); // sounds back on
-
-	LOG("Skipped %.1f seconds", skipSeconds);
-	#endif
-}
-
 
 
 void CGame::DrawSkip(bool blackscreen) {
