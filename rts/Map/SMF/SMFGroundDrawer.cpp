@@ -74,7 +74,12 @@ CSMFGroundDrawer::CSMFGroundDrawer(CSMFReadMap* rm)
 	drawerMode = (configHandler->GetInt("ROAM") != 0)? SMF_MESHDRAWER_ROAM: SMF_MESHDRAWER_BASIC;
 	groundDetail = configHandler->GetInt("GroundDetail");
 
+#ifdef HEADLESS
+	// Keep the drawer and Lua map-square API available without reading the SMT tiles.
+	groundTextures = new CBaseGroundTextures();
+#else
 	groundTextures = new CSMFGroundTextures(smfMap);
+#endif
 	meshDrawer = SwitchMeshDrawer(drawerMode);
 
 	smfRenderStates = { nullptr };
