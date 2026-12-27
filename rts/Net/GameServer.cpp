@@ -167,11 +167,26 @@ void CGameServer::Initialize()
 	rng.Seed((myGameData->GetSetupText()).length());
 
 	// start network
-	if (!myGameSetup->onlyLocal)
-		udpListener.reset(new netcode::UDPListener(myClientSetup->hostPort, myClientSetup->hostIP));
+	int serverPort = myClientSetup->hostPort;
+
+	if (!myGameSetup->onlyLocal) {
+		try {
+			udpListener.reset(new netcode::UDPListener(myClientSetup->hostPort, myClientSetup->hostIP));
+		} catch (const port_in_use_error&) {
+			// a replay is watched through a local connection; only remote spectators need the
+			// configured port, so a port in use (e.g. by a running game) must not stop playback
+			if (!myGameSetup->hostDemo)
+				throw;
+
+			udpListener.reset(new netcode::UDPListener(0, myClientSetup->hostIP));
+			serverPort = udpListener->GetSocket()->local_endpoint().port();
+
+			LOG_L(L_WARNING, "port %d is in use; the replay server uses port %d instead", myClientSetup->hostPort, serverPort);
+		}
+	}
 
 	AddAutohostInterface(StringToLower(configHandler->GetString("AutohostIP")), configHandler->GetInt("AutohostPort"));
-	Message(spring::format(ServerStart, myClientSetup->hostPort), false);
+	Message(spring::format(ServerStart, serverPort), false);
 
 	// start script
 	maxUserSpeed = myGameSetup->maxSpeed;
@@ -296,6 +311,13 @@ void CGameServer::PostLoad(int newServerFrameNum)
 	for (GameParticipant& p: players) {
 		p.lastFrameResponse = newServerFrameNum;
 	}
+
+	// a loaded save starts paused; any later and frames past the saved one are sent
+	isPaused = true;
+
+	// a regular pause message, so every client and its GamePaused callin agree
+	if (HasLocalClient())
+		Broadcast(CBaseNetProtocol::Get().SendPause(localClientNumber, true));
 }
 
 
@@ -1268,7 +1290,10 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const 
 
 				if (noHelperAIs)
 					Message(spring::format(NoHelperAI, players[a].name.c_str(), a));
-				else if (demoReader == nullptr)
+				else
+				#ifndef ALLOW_DEMO_GODMODE
+				if (demoReader == nullptr)
+				#endif
 					Broadcast(packet); //forward data
 			} catch (const netcode::UnpackPacketException& ex) {
 				Message(spring::format("Player %s sent invalid AICommand: %s", players[a].name.c_str(), ex.what()));
@@ -1289,7 +1314,10 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const 
 
 				if (noHelperAIs)
 					Message(spring::format(NoHelperAI, players[a].name.c_str(), a));
-				else if (demoReader == nullptr)
+				else
+				#ifndef ALLOW_DEMO_GODMODE
+				if (demoReader == nullptr)
+				#endif
 					Broadcast(packet); //forward data
 			} catch (const netcode::UnpackPacketException& ex) {
 				Message(spring::format("Player %s sent invalid AICommands: %s", players[a].name.c_str(), ex.what()));
@@ -2798,9 +2826,16 @@ void CGameServer::UpdateLoop()
 
 		Broadcast(CBaseNetProtocol::Get().SendQuit("Server shutdown"));
 
+		// the sleeps give remote clients time to receive the quit messages; when reloading, or with
+		// only the local client (single player), there is nobody to wait for
+		bool remoteClients = false;
+		for (const GameParticipant& p: players) {
+			remoteClients |= (p.clientLink != nullptr && !p.isLocal);
+		}
+		const bool waitForClients = !reloadingServer && !myGameSetup->onlyLocal && remoteClients;
+
 		// this is to make sure the Flush has any effect at all (we don't want a forced flush)
-		// when reloading, we can assume there is only a local client and skip the sleep()'s
-		if (!reloadingServer && !myGameSetup->onlyLocal)
+		if (waitForClients)
 			spring_sleep(spring_msecs(500));
 
 		// flush the quit messages to reduce ugly network error messages on the client side
@@ -2810,7 +2845,7 @@ void CGameServer::UpdateLoop()
 		}
 
 		// now let clients close their connections
-		if (!reloadingServer && !myGameSetup->onlyLocal)
+		if (waitForClients)
 			spring_sleep(spring_msecs(1500));
 
 	} CATCH_SPRING_ERRORS
