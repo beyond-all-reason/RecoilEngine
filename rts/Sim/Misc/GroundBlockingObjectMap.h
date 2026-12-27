@@ -179,7 +179,6 @@ public:
 
 	// one bit per map-square, set iff the cell holds any object; lets scans
 	// over many cells skip the empty ones without touching the cells
-	bool CellIsEmpty(unsigned int mapSquare) const { return (((cellBits[mapSquare >> 5] >> (mapSquare & 31)) & 1u) == 0); }
 	const std::vector<uint32_t>& GetCellBits() const { return cellBits; }
 
 private:
