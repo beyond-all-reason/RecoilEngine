@@ -24,6 +24,7 @@ struct AtlasedTexture;
 class CGroundFlash;
 struct FlyingPiece;
 class LuaTable;
+class S3DModelVAO;
 
 
 class CProjectileDrawer: public CEventClient {
@@ -196,6 +197,8 @@ private:
 	int DrawOpaqueModelsInstanced(uint8_t thisPassMask);
 	/// same for the shadow pass, through the GL4 shadow-gen program
 	int DrawShadowOpaqueModelsInstanced();
+	/// the bin loop of both, returns the number of projectiles left for the legacy path
+	int SubmitInstancedModels(S3DModelVAO& smv, uint8_t thisPassMask) const;
 	/// whether any model type has flying pieces to draw (legacy path only)
 	bool HaveFlyingPieces() const;
 

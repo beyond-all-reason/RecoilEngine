@@ -488,7 +488,11 @@ static Transform GetInstancedProjectileTransform(const CProjectile* p)
 {
 	if (p->piece) {
 		const auto* pp = static_cast<const CPieceProjectile*>(p);
-		return Transform(pp->drawPos) * Transform(CQuaternion::MakeFrom(pp->GetDrawAngle() * math::DEG_TO_RAD, pp->spinVec)) * Transform(-pp->omp->bposeTransform.t);
+		// Spring.SetPieceProjectileParams can set any spin axis, glRotatef normalized it
+		float3 spinAxis = pp->spinVec;
+		spinAxis.SafeNormalize();
+		const CQuaternion spin = (spinAxis.SqLength() > 0.5f)? CQuaternion::MakeFrom(pp->GetDrawAngle() * math::DEG_TO_RAD, spinAxis): CQuaternion();
+		return Transform(pp->drawPos) * Transform(spin) * Transform(-pp->omp->bposeTransform.t);
 	}
 
 	const auto* wp = static_cast<const CWeaponProjectile*>(p);
@@ -595,6 +599,9 @@ void CProjectileDrawer::UpdateDrawFlags()
 				p->AddDrawFlag(DrawFlags::SO_SHTRAN_FLAG);
 		}
 	});
+
+	if (!globalRendering->haveGL4)
+		return;
 
 	// world transforms of the instanced projectile models; TransformsUploader::Update runs right
 	// after this (CGame), so they reach the GPU for this frame's draw passes
@@ -956,27 +963,8 @@ bool CProjectileDrawer::HaveFlyingPieces() const
 	return false;
 }
 
-int CProjectileDrawer::DrawOpaqueModelsInstanced(uint8_t thisPassMask)
+int CProjectileDrawer::SubmitInstancedModels(S3DModelVAO& smv, uint8_t thisPassMask) const
 {
-	ZoneScopedN("ProjectileDrawer::DrawOpaqueModelsInstanced");
-
-	if (instancedProjSlots.empty())
-		return 0;
-
-	// ask for the GL4 drawer; without it the legacy pass draws everything
-	ScopedModelDrawerImpl<CUnitDrawer> modern(false, true);
-	if (CUnitDrawer::IsLegacyImpl())
-		return -1;
-
-	unitDrawer->SetupOpaqueDrawing(false);
-
-	auto& smv = S3DModelVAO::GetInstance();
-	smv.Bind();
-
-	// each instance carries its own world transform slot and team palette index
-	const auto oldMM = CUnitDrawer::SetMatrixMode(ShaderMatrixModes::ARRAY_MATMODE);
-	CUnitDrawer::SetTeamColor(0, 1.0f);
-
 	int leftover = 0;
 
 	for (int modelType = MODELTYPE_3DO; modelType < MODELTYPE_CNT; modelType++) {
@@ -1019,6 +1007,32 @@ int CProjectileDrawer::DrawOpaqueModelsInstanced(uint8_t thisPassMask)
 
 		CModelDrawerHelper::PopModelRenderState(modelType);
 	}
+
+	return leftover;
+}
+
+int CProjectileDrawer::DrawOpaqueModelsInstanced(uint8_t thisPassMask)
+{
+	ZoneScopedN("ProjectileDrawer::DrawOpaqueModelsInstanced");
+
+	if (instancedProjSlots.empty())
+		return 0;
+
+	// ask for the GL4 drawer; without it the legacy pass draws everything
+	ScopedModelDrawerImpl<CUnitDrawer> modern(false, true);
+	if (CUnitDrawer::IsLegacyImpl())
+		return -1;
+
+	unitDrawer->SetupOpaqueDrawing(false);
+
+	auto& smv = S3DModelVAO::GetInstance();
+	smv.Bind();
+
+	// each instance carries its own world transform slot and team palette index
+	const auto oldMM = CUnitDrawer::SetMatrixMode(ShaderMatrixModes::ARRAY_MATMODE);
+	CUnitDrawer::SetTeamColor(0, 1.0f);
+
+	const int leftover = SubmitInstancedModels(smv, thisPassMask);
 
 	CUnitDrawer::SetMatrixMode(oldMM);
 	smv.Unbind();
@@ -1245,48 +1259,7 @@ int CProjectileDrawer::DrawShadowOpaqueModelsInstanced()
 	auto& smv = S3DModelVAO::GetInstance();
 	smv.Bind();
 
-	int leftover = 0;
-
-	for (int modelType = MODELTYPE_3DO; modelType < MODELTYPE_CNT; modelType++) {
-		const auto& mdlRenderer = modelRenderers[modelType];
-
-		if (mdlRenderer.empty())
-			continue;
-
-		CModelDrawerHelper::PushModelRenderState(modelType);
-
-		for (uint32_t i = 0, n = mdlRenderer.GetNumObjectBins(); i < n; i++) {
-			if (mdlRenderer.GetObjectBin(i).empty())
-				continue;
-
-			bool texBound = false;
-
-			for (const CProjectile* p : mdlRenderer.GetObjectBin(i)) {
-				if (!ShouldDrawProjectile(p, DrawFlags::SO_SHOPAQ_FLAG))
-					continue;
-
-				const auto it = IsInstancedModelProjectile(p) ? instancedProjSlots.find(p) : instancedProjSlots.end();
-				if (it == instancedProjSlots.end() || !projTransformSlots.Valid(it->second)) {
-					leftover += 1;
-					continue;
-				}
-
-				if (!texBound) {
-					CModelDrawerHelper::BindModelTypeTexture(modelType, mdlRenderer.GetObjectBinKey(i));
-					texBound = true;
-				}
-
-				AddInstancedProjectile(smv, p, projTransformSlots.Offset(it->second));
-			}
-
-			if (texBound) {
-				smv.Submit(GL_TRIANGLES, false);
-				CModelDrawerHelper::UnbindModelTypeTexture(modelType);
-			}
-		}
-
-		CModelDrawerHelper::PopModelRenderState(modelType);
-	}
+	const int leftover = SubmitInstancedModels(smv, DrawFlags::SO_SHOPAQ_FLAG);
 
 	smv.Unbind();
 	po->SetUniform("staticInstances", 0);
