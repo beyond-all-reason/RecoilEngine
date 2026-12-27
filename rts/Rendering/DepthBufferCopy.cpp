@@ -7,11 +7,13 @@
 #include "Rendering/GlobalRendering.h"
 #include "Rendering/GL/myGL.h"
 #include "Rendering/GL/FBO.h"
+#include "Rendering/GL/SceneTarget.h"
 
 std::unique_ptr<DepthBufferCopy> depthBufferCopy = nullptr;
 
 DepthBufferCopy::DepthBufferCopy()
 	: CEventClient("[DepthBufferCopy]", 012345, false)
+	, depthFormat(CGlobalRendering::DepthBitsToFormat(globalRendering->supportDepthBufferBitDepth))
 {
 	eventHandler.AddClient(this);
 	ViewResize();
@@ -67,8 +69,16 @@ bool DepthBufferCopy::IsValid(bool ms) const {
 	return depthFBO && depthFBO->IsValid() && depthTextures[ms] > 0;
 }
 
-void DepthBufferCopy::MakeDepthBufferCopy() const
+void DepthBufferCopy::MakeDepthBufferCopy()
 {
+	if (consumersCount[false] == 0 && consumersCount[true] == 0)
+		return;
+
+	if (const int32_t copyFormat = sceneTarget.GetDepthCopyFormat(); copyFormat != depthFormat) {
+		depthFormat = copyFormat;
+		ViewResize();
+	}
+
 	const std::array<int, 4> srcScreenRect = { globalRendering->viewPosX, globalRendering->viewPosY, globalRendering->viewPosX + globalRendering->viewSizeX, globalRendering->viewPosY + globalRendering->viewSizeY };
 	const std::array<int, 4> dstScreenRect = { 0, 0, globalRendering->viewSizeX, globalRendering->viewSizeY };
 
@@ -133,7 +143,6 @@ void DepthBufferCopy::CreateTextureAndFBO(bool ms)
 	glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 0);
 	glTexParameteri(target, GL_TEXTURE_COMPARE_MODE, GL_NONE);
 
-	GLint depthFormat = static_cast<GLint>(CGlobalRendering::DepthBitsToFormat(globalRendering->supportDepthBufferBitDepth));
 	if (target == GL_TEXTURE_2D)
 		glTexImage2D(target, 0, depthFormat, globalRendering->viewSizeX, globalRendering->viewSizeY, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
 	else
