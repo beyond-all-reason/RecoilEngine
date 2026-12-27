@@ -222,12 +222,12 @@ private:
 	void RemoveDeadGhost(GhostSolidObject* gso, std::vector<GhostSolidObject*>& dgb, int index);
 
 	// rebuilds the per-unit world transform slots for live ghost buildings of the local allyTeam.
-	// scan-based so it self-heals across savegame load, allyTeam/spectator changes and leavesGhost toggles.
+	// only runs after liveGhostsChanged was set or the allyTeam changed.
 	void UpdateLiveGhostTransforms();
 	// maps unit -> { RAII-owned world transform slot, last sweep stamp seen }
 	spring::unordered_map<const CUnit*, std::pair<ScopedTransformMemAlloc, int>> liveGhostTransforms;
 	int liveGhostSweepStamp = 0;
-	// set whenever liveGhostBuildings change; with the allyTeam the slots were made for, lets UpdateLiveGhostTransforms skip unchanged frames
+	// has to be set by everything that changes savedData.liveGhostBuildings
 	bool liveGhostsChanged = true;
 	int liveGhostsAllyTeam = -1;
 
