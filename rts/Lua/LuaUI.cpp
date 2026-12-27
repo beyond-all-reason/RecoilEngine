@@ -688,7 +688,8 @@ bool CLuaUI::GetLuaCmdDescList(lua_State* L, int index, vector<SCommandDescripti
  */
 int CLuaUI::SetDefaultCommandCursorEnabled(lua_State* L)
 {
-	luaUI->defaultCommandCursorEnabled = luaL_checkboolean(L, 1);
+	// FreeHandler clears the global luaUI before running LuaUI's Shutdown call-in.
+	static_cast<CLuaUI*>(GetHandle(L))->defaultCommandCursorEnabled = luaL_checkboolean(L, 1);
 	return 0;
 }
 
