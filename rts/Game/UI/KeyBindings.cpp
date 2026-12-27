@@ -9,6 +9,7 @@
 #include "KeySet.h"
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Units/UnitDefHandler.h"
+#include "System/EventHandler.h"
 #include "System/FileSystem/FileHandler.h"
 #include "System/FileSystem/SimpleParser.h"
 #include "System/Log/ILog.h"
@@ -250,7 +251,6 @@ static const DefaultBinding defaultBindings[] = {
 	{ "Ctrl+b",    "select AllMap+_Builder_Idle+_ClearSelection_SelectOne+"                            },
 	{ "Ctrl+c",    "select AllMap+_ManualFireUnit+_ClearSelection_SelectOne+"                          },
 	{ "Ctrl+r",    "select AllMap+_Radar+_ClearSelection_SelectAll+"                                   },
-	{ "Ctrl+v",    "select AllMap+_Not_Builder_Not_Commander_InPrevSel_Not_InHotkeyGroup+_SelectAll+"  },
 	{ "Ctrl+w",    "select AllMap+_Not_Aircraft_Weapons+_ClearSelection_SelectAll+"                    },
 	{ "Ctrl+x",    "select AllMap+_InPrevSel_Not_InHotkeyGroup+_SelectAll+"                            },
 	{ "Ctrl+z",    "select AllMap+_InPrevSel+_ClearSelection_SelectAll+"                               }
@@ -545,8 +545,21 @@ const CKeyBindings::HotkeyList& CKeyBindings::GetHotkeys(const std::string& acti
 	return it->second;
 }
 
+void CKeyBindings::Clear()
+{
+	codeBindings.clear();
+	scanBindings.clear();
+	keyCodes.Reset();
+	scanCodes.Reset();
+	bindingsCount = 0;
+	buildHotkeyMap = true;
+
+}
+
 
 /******************************************************************************/
+
+static constexpr char escapedComma = '\x01';
 
 static bool ParseSingleChain(const std::string& keystr, CKeyChain* kc)
 {
@@ -561,6 +574,7 @@ static bool ParseSingleChain(const std::string& keystr, CKeyChain* kc)
 		char kcstr[256];
 		ss.getline(kcstr, 256, ',');
 		std::string kstr(kcstr);
+		std::replace(kstr.begin(), kstr.end(), escapedComma, ',');
 
 		if (!ks.Parse(kstr, false))
 			return false;
@@ -576,9 +590,9 @@ static bool ParseKeyChain(std::string keystr, CKeyChain* kc, const size_t pos = 
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	// recursive function to allow "," as separator-char & as shortcut
-	// -> when parsing fails, this functions replaces one by one all "," by their hexcode
-	//    and tries then to reparse it
-	// -> i.e. ",,," will at the end parsed as "0x2c,0x2c"
+	// -> when parsing fails, this functions escapes one by one all "," so they are
+	//    kept as part of their key token and tries then to reparse it
+	// -> i.e. ",,," will at the end parsed as the chain "," then ","
 
 	const size_t cpos = keystr.rfind(',', pos);
 
@@ -594,7 +608,7 @@ static bool ParseKeyChain(std::string keystr, CKeyChain* kc, const size_t pos = 
 	if ((nextpos != std::string::npos) && ParseKeyChain(keystr, kc, nextpos))
 		return true;
 
-	keystr.replace(cpos, 1, IntToString(keyCodes.GetCode(","), "%#x"));
+	keystr[cpos] = escapedComma;
 	return ParseKeyChain(keystr, kc, cpos);
 }
 
@@ -673,23 +687,26 @@ bool CKeyBindings::UnBind(const std::string& keystr, const std::string& command)
 	if (debugEnabled)
 		LOG("[CKeyBindings::%s] keystr=%s command=%s", __func__, keystr.c_str(), command.c_str());
 
+	/* Bind does the same to the stored chain, so mirror it
+	 * here or a stateful bind can never be named exactly. */
+	if (statefulCommands.find(command) != statefulCommands.end())
+		kc.back().SetAnyBit();
+
 	const CKeySet& ks = kc.back();
 	KeyMap& bindings = ks.IsKeyCode() ? codeBindings : scanBindings;
 	const auto it = bindings.find(ks);
 
-	if (it == bindings.end())
-		return false;
+	if (it != bindings.end()) {
+		ActionList& al = it->second;
 
-	ActionList& al = it->second;
-	const bool success = RemoveCommandFromList(al, command);
+		if (RemoveCommandFromList(al, kc, command))
+			buildHotkeyMap = true;
 
-	if (al.empty())
-		bindings.erase(it);
+		if (al.empty())
+			bindings.erase(it);
+	}
 
-	if (success)
-		buildHotkeyMap = true;
-
-	return success;
+	return true;
 }
 
 
@@ -709,11 +726,11 @@ bool CKeyBindings::UnBindKeyset(const std::string& keystr)
 
 	const auto it = bindings.find(ks);
 
-	if (it == bindings.end())
-		return false;
+	if (it != bindings.end()) {
+		bindings.erase(it);
+		buildHotkeyMap = true;
+	}
 
-	bindings.erase(it);
-	buildHotkeyMap = true;
 	return true;
 }
 
@@ -725,10 +742,18 @@ bool CKeyBindings::RemoveActionFromKeyMap(const std::string& command, KeyMap& bi
 
 	auto it = bindings.begin();
 
+	/* unbindaction takes no keyset, so it is not the inverse of a bind:
+	 * naming an action without arguments clears every variant of it */
+	const Action target(command);
+
 	while (it != bindings.end()) {
 		ActionList& al = it->second;
 
-		if (RemoveCommandFromList(al, command))
+		const auto removedCount = std::erase_if(al, [&target](const auto& x) {
+			return x.command == target.command && (target.extra.empty() || x.extra == target.extra);
+		});
+
+		if (removedCount > 0)
 			success = true;
 
 		if (al.empty()) {
@@ -756,7 +781,7 @@ bool CKeyBindings::UnBindAction(const std::string& command)
 	if (changed)
 		buildHotkeyMap = true;
 
-	return changed;
+	return true;
 }
 
 
@@ -800,20 +825,34 @@ bool CKeyBindings::AddKeySymbol(const std::string& keysym, const std::string& co
 bool CKeyBindings::RemoveCommandFromList(ActionList& al, const std::string& command)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	bool success = false;
+	/* parse through Action so the name and the arguments get split and
+	 * normalized the same way Bind did when it stored them */
+	const Action target(command);
 
-	auto it = al.begin();
+	const auto removedCount = std::erase_if(al, [&target](const auto& x) {
+		/* unbind is the inverse of bind, so the arguments have to line up
+		 * too; naming none means the binding must not carry any either */
+		return x.command == target.command && x.extra == target.extra;
+	});
 
-	while (it != al.end()) {
-		if (it->command == command) {
-			it = al.erase(it);
-			success = true;
-		} else {
-			++it;
-		}
-	}
+	return removedCount > 0;
+}
 
-	return success;
+
+/* Chains are stored under their last keyset, so
+ * a bucket holds every chain ending in that key. */
+bool CKeyBindings::RemoveCommandFromList(ActionList& al, const CKeyChain& kc, const std::string& command)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+
+	const auto removedCount = std::erase_if(al, [&kc, &command] (const auto& x) {
+		/* exact compare, not .fit(): naming one modifier
+		 * combination must not remove a different one.
+		 * operator== also rejects differing chain lengths. */
+		return x.command == command && x.keyChain == kc;
+	});
+
+	return removedCount > 0;
 }
 
 
@@ -880,6 +919,9 @@ bool CKeyBindings::ExecuteCommandInternal(const std::string& line)
 
 	const std::string command = StringToLower(words[0]);
 
+	// emit even on a no-op command so clients can tell it ran; keydebug is logging-only, so skip it
+	bool emitEvent = true;
+
 	if (command == "keydebug") {
 		if (words.size() == 1) {
 			// toggle
@@ -888,6 +930,7 @@ bool CKeyBindings::ExecuteCommandInternal(const std::string& line)
 			// set
 			debugEnabled = atoi(words[1].c_str());
 		}
+		emitEvent = false;
 	}
 	else if (command == "keyload") {
 		const std::string& filename = words.size() > 1 ? words[1] : DEFAULT_FILENAME;
@@ -931,19 +974,23 @@ bool CKeyBindings::ExecuteCommandInternal(const std::string& line)
 		if (!UnBind(words[1], words[2])) { return false; }
 	}
 	else if ((command == "unbindaction") && (words.size() > 1)) {
-		if (!UnBindAction(words[1])) { return false; }
+		/* the action name lands in words[1] and its arguments in
+		 * words[2], so rejoin them to keep the arguments addressable */
+		if (!UnBindAction(words.size() > 2 ? (words[1] + " " + words[2]) : words[1])) { return false; }
 	}
 	else if ((command == "unbindkeyset") && (words.size() > 1)) {
 		if (!UnBindKeyset(words[1])) { return false; }
 	}
 	else if (command == "unbindall") {
-		codeBindings.clear();
-		scanBindings.clear();
-		keyCodes.Reset();
-		scanCodes.Reset();
-		bindingsCount = 0;
-		buildHotkeyMap = true;
-		Bind("enter", "chat"); // bare minimum
+		Clear();
+
+		Bind("enter", "chat"); // opens chat window
+		Bind("enter", "edit_return"); // confirms the input in chat window
+		Bind("escape", "edit_escape");
+		Bind("backspace", "edit_backspace");
+		Bind("delete", "edit_delete");
+		Bind("left", "edit_prev_char");
+		Bind("right", "edit_next_char");
 
 		if (debugEnabled)
 			LOG("[CKeyBindings::%s] line=%s", __func__, line.c_str());
@@ -952,15 +999,19 @@ bool CKeyBindings::ExecuteCommandInternal(const std::string& line)
 		return false;
 	}
 
-	return false;
+	return emitEvent;
 }
 
 
 bool CKeyBindings::ExecuteCommand(const std::string& line)
 {
-	const bool ret = ExecuteCommandInternal(line);
+	const bool emitEvent = ExecuteCommandInternal(line);
 	MaybeBuildHotkeyMap();
-	return ret;
+
+	if (emitEvent)
+		eventHandler.KeyBindingsChanged();
+
+	return emitEvent;
 }
 
 
@@ -1001,6 +1052,10 @@ bool CKeyBindings::Load(const std::string& filename)
 {
 	const bool ret = LoadInternal(filename);
 	MaybeBuildHotkeyMap();
+
+	if (ret)
+		eventHandler.KeyBindingsChanged();
+
 	return ret;
 }
 

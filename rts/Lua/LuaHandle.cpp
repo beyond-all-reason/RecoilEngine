@@ -32,6 +32,7 @@
 #include "Sim/Misc/GlobalSynced.h"
 #include "Sim/Misc/TeamHandler.h"
 #include "Sim/Projectiles/ExplosionGenerator.h"
+#include "Rendering/Env/NanoParticles/NanoParticleDefs.h"
 #include "Sim/Projectiles/Projectile.h"
 #include "Sim/Projectiles/WeaponProjectiles/WeaponProjectile.h"
 #include "Sim/Features/FeatureDef.h"
@@ -84,8 +85,6 @@ bool CLuaHandle::devMode = false;
 const int* CLuaHandle::currentCobArgs = nullptr;
 
 /***
- * @class Callins
- * 
  * Functions called by the Engine.
  *
  * To use these callins in a widget, prepend `widget:` and, for a gadget,
@@ -107,7 +106,9 @@ const int* CLuaHandle::currentCobArgs = nullptr;
  * **Attention:** Some callins will only work on the unsynced portion of the gadget.
  * Due to the type-unsafe nature of lua parsing, those callins not firing up
  * might be hard to trace.
- * 
+ *
+ * @class Callins
+ *
  * @see Gadget
  * @see Widget
  * @see Menu
@@ -766,6 +767,28 @@ void CLuaHandle::GameStart()
 }
 
 
+/*** Called once when a game finishes loading from a native save (`.ssf`), paused at the saved frame.
+ *
+ * Takes the place of `GameStart`. Not called for old style Lua saves, which use `GameStart` plus `Load`.
+ *
+ * @function Callins:GameLoaded
+ */
+void CLuaHandle::GameLoaded()
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	LUA_CALL_IN_CHECK(L);
+	luaL_checkstack(L, 3, __func__);
+
+	const LuaUtils::ScopedDebugTraceBack traceBack(L);
+
+	static const LuaHashString cmdStr(__func__);
+	if (!cmdStr.GetGlobalFunc(L))
+		return;
+
+	RunCallInTraceback(L, cmdStr, 0, 0, traceBack.GetErrFuncIdx(), false);
+}
+
+
 /*** Called when the game ends
  *
  * @function Callins:GameOver
@@ -1074,6 +1097,24 @@ inline void CLuaHandle::UnitCallIn(const LuaHashString& hs, const CUnit* unit)
 
 	// call the routine
 	RunCallInTraceback(L, hs, 3, 0, traceBack.GetErrFuncIdx(), false);
+}
+
+inline void CLuaHandle::UnitSelfDestructCallin(const LuaHashString& hs, const CUnit* unit, float remainingSeconds)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	LUA_CALL_IN_CHECK(L);
+	luaL_checkstack(L, 6, __func__);
+	const LuaUtils::ScopedDebugTraceBack traceBack(L);
+
+	if (!hs.GetGlobalFunc(L))
+		return;
+
+	lua_pushnumber(L, unit->id);
+	lua_pushnumber(L, unit->unitDef->id);
+	lua_pushnumber(L, unit->team);
+	lua_pushnumber(L, remainingSeconds);
+
+	RunCallInTraceback(L, hs, 4, 0, traceBack.GetErrFuncIdx(), false);
 }
 
 
@@ -1509,6 +1550,34 @@ void CLuaHandle::UnitHarvestStorageFull(const CUnit* unit)
 {
 	static const LuaHashString cmdStr(__func__);
 	UnitCallIn(cmdStr, unit);
+}
+
+/*** Called when a unit's self-destruct countdown starts.
+ *
+ * @function Callins:UnitSelfDestructStarted
+ * @param unitID integer
+ * @param unitDefID integer
+ * @param unitTeam integer
+ * @param remainingSeconds number
+ */
+void CLuaHandle::UnitSelfDestructStarted(const CUnit* unit, float remainingSeconds)
+{
+	static const LuaHashString cmdStr(__func__);
+	UnitSelfDestructCallin(cmdStr, unit, remainingSeconds);
+}
+
+/*** Called when a unit's self-destruct countdown is cancelled.
+ *
+ * @function Callins:UnitSelfDestructCancelled
+ * @param unitID integer
+ * @param unitDefID integer
+ * @param unitTeam integer
+ * @param remainingSeconds number
+ */
+void CLuaHandle::UnitSelfDestructCancelled(const CUnit* unit, float remainingSeconds)
+{
+	static const LuaHashString cmdStr(__func__);
+	UnitSelfDestructCallin(cmdStr, unit, remainingSeconds);
 }
 
 
@@ -2248,7 +2317,7 @@ void CLuaHandle::ProjectileDestroyed(const CProjectile* p)
 
 /******************************************************************************/
 
-/***
+/*
  * Helper to get Explosion visibility.
  */
 
@@ -2569,6 +2638,50 @@ void CLuaHandle::Update()
 }
 
 
+/*** Called each draw frame before the camera moves. A number returned replaces that value for this frame,
+ * nil keeps it. Each handle sees the values the one before it returned.
+ *
+ * @function Callins:UpdateTimeOffset
+ * @param timeOffset number the fraction of a sim frame units are drawn ahead of the last one, see `Spring.GetFrameTimeOffset`
+ * @param drawSimRatio number sim frames per draw frame, averaged (about 0.5 at 60 fps and 30 sim frames a second)
+ * @param presentedUpdateSeconds number see `Spring.GetPresentedUpdateSeconds`
+ * @return number? timeOffset clamped to [-0.5, 1.5] (half a sim frame back, for a draw shown late, to one and a half ahead)
+ * @return number? presentedUpdateSeconds clamped to [0, the larger of 4 display periods (0.25 s with no known period) and the engine's value]
+ */
+void CLuaHandle::UpdateTimeOffset(float& timeOffset, float drawSimRatio, float& presentedUpdateSecs)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	LUA_CALL_IN_CHECK(L);
+	luaL_checkstack(L, 5, __func__);
+	static const LuaHashString cmdStr(__func__);
+	if (!cmdStr.GetGlobalFunc(L))
+		return;
+
+	lua_pushnumber(L, timeOffset);
+	lua_pushnumber(L, drawSimRatio);
+	lua_pushnumber(L, presentedUpdateSecs);
+
+	if (!RunCallIn(L, cmdStr, 3, 2))
+		return;
+
+	// not lua_tofloat: its NaN check raises a Lua error outside the call
+	const auto ReadReturn = [&](int idx, float& value) {
+		if (!lua_isnumber(L, idx))
+			return;
+
+		const lua_Number n = lua_tonumber(L, idx);
+
+		if (std::isfinite(n))
+			value = static_cast<float>(n);
+	};
+
+	ReadReturn(-2, timeOffset);
+	ReadReturn(-1, presentedUpdateSecs);
+
+	lua_pop(L, 2);
+}
+
+
 /*** Called whenever the window is resized.
  *
  * @function Callins:ViewResize
@@ -2643,6 +2756,69 @@ void CLuaHandle::SunChanged()
 
 	// call the routine
 	RunCallIn(L, cmdStr, 0, 0);
+}
+
+/*** Batched nano particle lifecycle changes.
+ *
+ * Only sent while the `NanoParticlesGL4` and `NanoParticlesUpdateLuaUI`
+ * springsettings are both on, and only for the sampled fraction of particles
+ * set by `NanoParticlesUpdateLuaUISampleRate` - one event per particle per
+ * frame would overwhelm any consumer. Intended for deferred-lighting widgets.
+ *
+ * Events are passed as one flat numeric array to keep the marshalling cost
+ * down. Each event occupies 13 consecutive entries:
+ * `{operation, lightID, px, py, pz, vx, vy, vz, remainingLife, r, g, b, builderBuildSpeed}`.
+ *
+ * Operations are 1 = spawn, 2 = update, 3 = remove, 4 = reset.
+ *
+ * A particle's lifetime is fixed when it spawns, so `remainingLife` is exact and
+ * consumers are expected to expire their own state from it; operation 3 is
+ * reserved and currently never sent. A reset means every previously reported
+ * lightID is gone and any state keyed on them should be dropped; it is always
+ * the first event of its batch.
+ *
+ * Particles are not projectiles and have no projectile ID; `lightID` is unique,
+ * negative, and only valid until the particle expires or a reset arrives.
+ *
+ * @function Callins:NanoParticleUpdate
+ * @param events number[] Flat event records.
+ * @param eventCount integer Number of records in `events`.
+ * @param gameFrame integer Current simulation frame.
+ */
+void CLuaHandle::NanoParticleUpdate(const std::vector<NanoParticles::Event>& events)
+{
+	ZoneScopedN("NanoParticles::LuaUpdate:CallIn");
+	LUA_CALL_IN_CHECK(L);
+	luaL_checkstack(L, 5, __func__);
+	static const LuaHashString cmdStr(__func__);
+	if (!cmdStr.GetGlobalFunc(L))
+		return;
+
+	constexpr int EVENT_STRIDE = 13;
+
+	lua_createtable(L, static_cast<int>(events.size()) * EVENT_STRIDE, 0);
+
+	int tableIndex = 1;
+	for (const NanoParticles::Event& event: events) {
+		lua_pushinteger(L, static_cast<int>(event.type)); lua_rawseti(L, -2, tableIndex++);
+		lua_pushinteger(L, event.lightID);                lua_rawseti(L, -2, tableIndex++);
+		lua_pushnumber (L, event.pos.x);                  lua_rawseti(L, -2, tableIndex++);
+		lua_pushnumber (L, event.pos.y);                  lua_rawseti(L, -2, tableIndex++);
+		lua_pushnumber (L, event.pos.z);                  lua_rawseti(L, -2, tableIndex++);
+		lua_pushnumber (L, event.velocity.x);             lua_rawseti(L, -2, tableIndex++);
+		lua_pushnumber (L, event.velocity.y);             lua_rawseti(L, -2, tableIndex++);
+		lua_pushnumber (L, event.velocity.z);             lua_rawseti(L, -2, tableIndex++);
+		lua_pushnumber (L, event.remainingLife);          lua_rawseti(L, -2, tableIndex++);
+		lua_pushnumber (L, event.color.x);                lua_rawseti(L, -2, tableIndex++);
+		lua_pushnumber (L, event.color.y);                lua_rawseti(L, -2, tableIndex++);
+		lua_pushnumber (L, event.color.z);                lua_rawseti(L, -2, tableIndex++);
+		lua_pushnumber (L, event.builderBuildSpeed);      lua_rawseti(L, -2, tableIndex++);
+	}
+
+	lua_pushinteger(L, static_cast<int>(events.size()));
+	lua_pushinteger(L, gs->frameNum);
+
+	RunCallIn(L, cmdStr, 3, 0);
 }
 
 /*** Used to set the default command when a unit is selected.
@@ -2983,6 +3159,41 @@ void CLuaHandle::DrawScreenPost()
 }
 
 
+/*** Lets the game draw the display pass of the HDR scene target (`SceneTarget=hdr`) instead of the engine.
+ *
+ * Called once per frame at `DisplayBoundary`, with the window framebuffer bound and `$scene_color` and
+ * `$scene_tonemap_mask` readable as single-sample textures. Return true after writing every window pixel;
+ * the engine then skips its own display pass. The engine copies depth and stencil into the window afterwards.
+ *
+ * @function Callins:DrawSceneDisplay
+ * @param winSizeX integer
+ * @param winSizeY integer
+ * @return boolean drawn
+ */
+bool CLuaHandle::DrawSceneDisplay()
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	LUA_CALL_IN_CHECK(L, false);
+	luaL_checkstack(L, 4, __func__);
+	static const LuaHashString cmdStr(__func__);
+	if (!cmdStr.GetGlobalFunc(L))
+		return false;
+
+	lua_pushnumber(L, globalRendering->winSizeX);
+	lua_pushnumber(L, globalRendering->winSizeY);
+
+	LuaOpenGL::SetDrawingEnabled(L, true);
+	const bool ran = RunCallIn(L, cmdStr, 2, 1);
+	LuaOpenGL::SetDrawingEnabled(L, false);
+	if (!ran)
+		return false;
+
+	const bool drawn = luaL_optboolean(L, -1, false);
+	lua_pop(L, 1);
+	return drawn;
+}
+
+
 /***
  *
  * @function Callins:DrawInMiniMap
@@ -3127,6 +3338,31 @@ void CLuaHandle::Pong(uint8_t pingTag, const spring_time pktSendTime, const spri
 
 	// call the routine
 	RunCallIn(L, cmdStr, 3, 0);
+}
+
+/*** Called after a keybinding command runs.
+ *
+ * Called when:
+ *
+ * - A keybinding command runs, e.g. `bind k action`. This may fire even when nothing actually changed (e.g. a redundant bind), so treat it as "a binding command ran", not a guarantee that bindings differ. An operation covering multiple keybindings fires a single event at the end, e.g. `keyreload`.
+ * - Any operation that changes how actions are retrieved from input triggers happened, e.g. `fakemeta space`.
+ *
+ * Nothing is passed; call `Spring.GetKeyBindings` to read the current state.
+ *
+ * @function Callins:KeyBindingsChanged
+ */
+void CLuaHandle::KeyBindingsChanged()
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	LUA_CALL_IN_CHECK(L);
+	luaL_checkstack(L, 2, __func__);
+
+	static const LuaHashString cmdStr(__func__);
+
+	if (!cmdStr.GetGlobalFunc(L))
+		return;
+
+	RunCallIn(L, cmdStr, 0, 0);
 }
 
 
@@ -3667,14 +3903,14 @@ void CLuaHandle::MiniMapStateChanged(const bool isMinimized,
 /*** Called when the MiniMap Geometry changes
  * 
  * @function Callins:MiniMapGeometryChanged
- * @param newPosX integer in pixels
- * @param newPosY integer in pixels
- * @param newDimX integer in pixels
- * @param newDimY integer in pixels
- * @param oldPosX integer in pixels
- * @param oldPosY integer in pixels
- * @param oldDimX integer in pixels
- * @param oldDimY integer in pixels
+ * @param newPosX integer New x position in pixels.
+ * @param newPosY integer New y position in pixels.
+ * @param newDimX integer New width in pixels.
+ * @param newDimY integer New height in pixels.
+ * @param oldPosX integer Old x position in pixels.
+ * @param oldPosY integer Old y position in pixels.
+ * @param oldDimX integer Old width in pixels.
+ * @param oldDimY integer Old height in pixels.
  */
 void CLuaHandle::MiniMapGeometryChanged(const int2 newPos, const int2 newDim, const int2 oldPos, const int2 oldDim)
 {
@@ -3730,6 +3966,32 @@ bool CLuaHandle::CommandNotify(const Command& cmd)
 
 	// get the results
 	const bool retval = luaL_optboolean(L, -1, false);
+	lua_pop(L, 1);
+	return retval;
+}
+
+
+/*** Called when the window is about to be closed (close button, Alt+F4, or a quit request from the OS).
+ *
+ * Every unsynced handle is asked and one `false` is enough to keep the game running. `Spring.Quit` and `/quitforce` do not ask, so a game that vetoed can still quit later and the user can always force an exit. One click can trigger this twice, once per SDL event. Not asked while the game is still loading, so LuaIntro never receives it.
+ *
+ * @function Callins:AllowQuit
+ * @return boolean allow false keeps the game running
+ */
+bool CLuaHandle::AllowQuit()
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	LUA_CALL_IN_CHECK(L, true);
+	luaL_checkstack(L, 2, __func__);
+	static const LuaHashString cmdStr(__func__);
+
+	if (!cmdStr.GetGlobalFunc(L))
+		return true;
+
+	if (!RunCallIn(L, cmdStr, 0, 1))
+		return true;
+
+	const bool retval = luaL_optboolean(L, -1, true);
 	lua_pop(L, 1);
 	return retval;
 }
@@ -4419,7 +4681,7 @@ int CLuaHandle::CallOutIsEngineMinVersion(lua_State* L)
 /***
  * @function Script.DelayByFrames
  * @param frameDelay integer
- * @param fun(...) func
+ * @param func fun(...)
  */
 int CLuaHandle::CallOutDelayByFrames(lua_State* L)
 {

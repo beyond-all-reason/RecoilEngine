@@ -246,7 +246,7 @@ void CRoamMeshDrawer::Update()
 	if ((!forceNextTesselation[shadowPass]) &&
 		(cam->GetPos().distance(lastCamPos[shadowPass]) < CAMERA_CHANGE_TRESHOLD) &&
 		(cam->GetDir().distance(lastCamDir[shadowPass]) < CAMERA_CHANGE_TRESHOLD * 0.001f) &&
-		(heightMapChanged == false) &&
+		!heightMapChanged[shadowPass] &&
 		!gldUpdated) {
 		return;
 	}
@@ -493,7 +493,7 @@ void CRoamMeshDrawer::Update()
 	lastCamPos[shadowPass] = cam->GetPos();
 	lastCamDir[shadowPass] = cam->GetDir();
 	forceNextTesselation[shadowPass] = false;
-	heightMapChanged = false;
+	heightMapChanged[shadowPass] = false;
 }
 
 
@@ -743,7 +743,6 @@ void CRoamMeshDrawer::DrawShadowMeshBatched(const CCamera* cam)
 
 void CRoamMeshDrawer::DrawBorderMesh(const DrawPass::e& drawPass)
 {
-	RECOIL_DETAILED_TRACY_ZONE;
 	SCOPED_TIMER("Draw::World::Terrain::ROAM::DrawBorderMesh");
 	SCOPED_GL_DEBUGGROUP("Draw::World::Terrain::ROAM::DrawBorderMesh");
 	for (const Patch* p: borderPatches[drawPass == DrawPass::Shadow]) {
@@ -871,6 +870,6 @@ void CRoamMeshDrawer::UnsyncedHeightMapUpdate(const SRectangle& rect)
 			}
 		}
 	}
-	heightMapChanged = true;
+	heightMapChanged.fill(true);
 }
 

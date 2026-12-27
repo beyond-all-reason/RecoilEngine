@@ -131,6 +131,7 @@ CR_REG_METADATA(CGroundMoveType, (
 	CR_MEMBER(wantedSpeed),
 	CR_MEMBER(currentSpeed),
 	CR_MEMBER(deltaSpeed),
+	CR_MEMBER(terrainSpeedMod),
 
 	CR_MEMBER(currWayPointDist),
 	CR_MEMBER(prevWayPointDist),
@@ -449,11 +450,12 @@ static float3 CalcSpeedVectorExclGravity(const CUnit* owner, const CGroundMoveTy
 	else {
 		float vel = owner->speed.w;
 		float maxSpeed = owner->moveType->GetMaxSpeed();
-		if (vel > maxSpeed) {
+		const float effectiveMaxSpeed = maxSpeed * mt->GetTerrainSpeedMod();
+		if (vel > effectiveMaxSpeed) {
 			// Once a unit is travelling faster than their maximum speed, their engine power is no longer sufficient to counteract
 			// the drag from air and rolling resistance. So reduce their velocity by these forces until a return to maximum speed.
 			float rollingResistanceCoeff = owner->unitDef->rollingResistanceCoefficient;
-			vel = std::max(maxSpeed,
+			vel = std::max(effectiveMaxSpeed,
 				(owner->speed +
 				owner->GetDragAccelerationVec(
 					mapInfo->atmosphere.fluidDensity,
@@ -1305,16 +1307,20 @@ void CGroundMoveType::ChangeSpeed(float newWantedSpeed, bool wantReverse, bool f
 			const UnitDef* ud = owner->unitDef;
 			const MoveDef* md = owner->moveDef;
 
+			const float3 flatMoveDir = reversing? -flatFrontDir : flatFrontDir;
+
 			// the pathfinders do NOT check the entire footprint to determine
 			// passability wrt. terrain (only wrt. structures), so we look at
 			// the center square ONLY for our current speedmod
-			float groundSpeedMod = CMoveMath::GetPosSpeedMod(*md, owner->pos, flatFrontDir);
+			float groundSpeedMod = CMoveMath::GetPosSpeedMod(*md, owner->pos, flatMoveDir);
 
 			// the pathfinders don't check the speedmod of the square our unit is currently on
 			// so if we got stuck on a nonpassable square and can't move try to see if we're
 			// trying to release ourselves towards a passable square
 			if (groundSpeedMod == 0.0f)
-				groundSpeedMod = CMoveMath::GetPosSpeedMod(*md, owner->pos + flatFrontDir * SQUARE_SIZE, flatFrontDir);
+				groundSpeedMod = CMoveMath::GetPosSpeedMod(*md, owner->pos + flatMoveDir * SQUARE_SIZE, flatMoveDir);
+
+			terrainSpeedMod = groundSpeedMod;
 
 			const float curGoalDistSq = (owner->pos - goalPos).SqLength2D();
 			const float minGoalDistSq = Square(BrakingDistance(currentSpeed, decRate));
@@ -3318,8 +3324,9 @@ bool CGroundMoveType::UpdateDirectControl()
 		ChangeSpeed(0.0f, false, true);
 	}
 
-	if (unitCon.left ) { ChangeHeading(owner->heading + turnRate); turnSign =  1.0f; }
-	if (unitCon.right) { ChangeHeading(owner->heading - turnRate); turnSign = -1.0f; }
+	const short unitTurnRate = FloatToHeading(turnRate);
+	if (unitCon.left ) { ChangeHeading(owner->heading + unitTurnRate); turnSign =  1.0f; }
+	if (unitCon.right) { ChangeHeading(owner->heading - unitTurnRate); turnSign = -1.0f; }
 
 	// local client is controlling us
 	if (selfCon.GetControllee() == owner)
