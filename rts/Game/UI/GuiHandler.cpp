@@ -1141,7 +1141,7 @@ void CGuiHandler::SetCursorIcon() const
 
 		if (mouse->buttons[SDL_BUTTON_RIGHT].pressed && ((activeReceiver == this) || (minimap->ProxyMode()))) {
 			defcmd = defaultCmdMemory;
-		} else if (luaUI == nullptr || luaUI->IsDefaultCommandCursorEnabled()) {
+		} else if (defaultCommandCursorEnabled) {
 			defcmd = GetDefaultCommand(mouse->lastx, mouse->lasty);
 		}
 

@@ -11,7 +11,6 @@
 #include "LuaOpenGLUtils.h"
 #include "LuaParser.h"
 #include "LuaTextures.h"
-#include "LuaUI.h"
 #include "LuaUtils.h"
 
 #include "ExternalAI/EngineOutHandler.h"
@@ -3241,9 +3240,8 @@ int LuaUnsyncedCtrl::SetMouseCursor(lua_State* L)
 int LuaUnsyncedCtrl::SetDefaultCommandCursorEnabled(lua_State* L)
 {
 	const bool enabled = luaL_checkboolean(L, 1);
-	// FreeHandler clears luaUI before calling widgets' Shutdown functions.
-	if (luaUI != nullptr)
-		luaUI->SetDefaultCommandCursorEnabled(enabled);
+	if (guihandler != nullptr)
+		guihandler->SetDefaultCommandCursorEnabled(enabled);
 
 	return 0;
 }

@@ -88,6 +88,9 @@ public:
 	bool GetGatherMode() const { return gatherMode; }
 	void SetGatherMode(bool value) { gatherMode = value; }
 
+	bool GetDefaultCommandCursorEnabled() const { return defaultCommandCursorEnabled; }
+	void SetDefaultCommandCursorEnabled(bool enabled) { defaultCommandCursorEnabled = enabled; }
+
 	bool GetOutlineFonts() const { return outlineFonts; }
 
 	int  GetDefaultCommand(int x, int y) const
@@ -232,6 +235,7 @@ private:
 	bool selectThrough = false;
 	bool outlineFonts = false;
 	bool drawSelectionInfo = true;
+	bool defaultCommandCursorEnabled = true;
 
 	bool gatherMode = false;
 	bool miniMapMarker = true;

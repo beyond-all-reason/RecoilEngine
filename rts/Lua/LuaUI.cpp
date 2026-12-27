@@ -30,6 +30,7 @@
 #include "LuaZip.h"
 #include "Game/Camera.h"
 #include "Game/GlobalUnsynced.h"
+#include "Game/UI/GuiHandler.h"
 #include "Sim/Misc/GlobalSynced.h"
 #include "Sim/Misc/LosHandler.h"
 #include "Sim/Units/CommandAI/CommandDescription.h"
@@ -173,6 +174,10 @@ CLuaUI::CLuaUI()
 
 CLuaUI::~CLuaUI()
 {
+	// The GUI handler survives LuaUI reloads, even when widget cleanup fails.
+	if (guihandler != nullptr)
+		guihandler->SetDefaultCommandCursorEnabled(true);
+
 	luaUI = nullptr;
 }
 

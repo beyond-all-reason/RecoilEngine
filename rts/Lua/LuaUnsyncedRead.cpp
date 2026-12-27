@@ -8,7 +8,6 @@
 #include "LuaHashString.h"
 #include "LuaUtils.h"
 #include "LuaRules.h"
-#include "LuaUI.h"
 #include "Game/Camera.h"
 #include "Game/CameraHandler.h"
 #include "Game/Game.h"
@@ -4134,12 +4133,12 @@ int LuaUnsyncedRead::GetMouseCursor(lua_State* L)
  * Returns whether the engine looks up the default command for the hover cursor.
  *
  * @function Spring.GetDefaultCommandCursorEnabled
- * @return boolean enabled True by default and when LuaUI is absent.
+ * @return boolean enabled True by default and after LuaUI unloads.
  * @see Spring.SetDefaultCommandCursorEnabled
  */
 int LuaUnsyncedRead::GetDefaultCommandCursorEnabled(lua_State* L)
 {
-	lua_pushboolean(L, luaUI == nullptr || luaUI->IsDefaultCommandCursorEnabled());
+	lua_pushboolean(L, guihandler == nullptr || guihandler->GetDefaultCommandCursorEnabled());
 	return 1;
 }
 

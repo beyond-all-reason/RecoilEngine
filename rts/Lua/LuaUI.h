@@ -55,9 +55,6 @@ public:
 
 	static void UpdateTeams();
 
-	void SetDefaultCommandCursorEnabled(bool enabled) { defaultCommandCursorEnabled = enabled; }
-	bool IsDefaultCommandCursorEnabled() const { return defaultCommandCursorEnabled; }
-
 public: // call-ins
 	bool HasCallIn(lua_State* L, const string& name) const;
 
@@ -101,9 +98,6 @@ protected:
 	float shockFrontMinArea;
 	float shockFrontMinPower;
 	float shockFrontDistAdj;
-
-private:
-	bool defaultCommandCursorEnabled = true;
 
 private: // call-outs
 	static int SetShockFrontFactors(lua_State* L);
