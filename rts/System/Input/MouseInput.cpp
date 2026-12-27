@@ -30,6 +30,7 @@
 #include <SDL_events.h>
 #include <SDL_hints.h>
 #include <SDL_syswm.h>
+#include <SDL_version.h>
 
 
 IMouseInput* mouseInput = nullptr;
@@ -88,8 +89,13 @@ bool IMouseInput::HandleSDLMouseEvent(const SDL_Event& event)
 
 		} break;
 		case SDL_MOUSEWHEEL: {
-			if (mouse != nullptr)
-				mouse->MouseWheel(event.wheel.y);
+			float delta = event.wheel.y;
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+			if (event.wheel.preciseY != 0.0f)
+				delta = event.wheel.preciseY;
+#endif
+			if (mouse != nullptr && delta != 0.0f)
+				mouse->MouseWheel(delta);
 
 		} break;
 		case SDL_WINDOWEVENT: {

@@ -3,7 +3,6 @@
 #include <assert.h>
 #include <algorithm>
 #include "Builder.h"
-#include "Building.h"
 #include "Game/GameHelper.h"
 #include "Game/GlobalUnsynced.h"
 #include "Map/Ground.h"
@@ -122,7 +121,7 @@ void CBuilder::PreInit(const UnitLoadParams& params)
 bool CBuilder::CanAssistUnit(const CUnit* u, const UnitDef* def) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (!unitDef->canAssist)
+	if (!canAssist)
 		return false;
 
 	return ((def == nullptr || u->unitDef == def) && u->beingBuilt && (u->buildProgress < 1.0f) && (u->soloBuilder == nullptr || u->soloBuilder == this));
@@ -132,7 +131,7 @@ bool CBuilder::CanAssistUnit(const CUnit* u, const UnitDef* def) const
 bool CBuilder::CanRepairUnit(const CUnit* u) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (!unitDef->canRepair)
+	if (!canRepair)
 		return false;
 	if (u->beingBuilt)
 		return false;
@@ -616,12 +615,12 @@ void CBuilder::SetReclaimTarget(CSolidObject* target)
 	if (target->detached)
 		return;
 
-	if (dynamic_cast<CFeature*>(target) != nullptr && !static_cast<CFeature*>(target)->def->reclaimable)
+	if (dynamic_cast<CFeature*>(target) != nullptr && !static_cast<CFeature*>(target)->isReclaimable)
 		return;
 
 	CUnit* recUnit = dynamic_cast<CUnit*>(target);
 
-	if (recUnit != nullptr && !recUnit->unitDef->reclaimable)
+	if (recUnit != nullptr && !recUnit->isReclaimable)
 		return;
 
 	if (curReclaim == target || this == target)
