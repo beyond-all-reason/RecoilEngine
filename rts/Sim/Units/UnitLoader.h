@@ -46,7 +46,7 @@ public:
 	void FlattenGround(const CUnit* unit);
 	void RestoreGround(const CUnit* unit);
 private:
-	void GiveUnits(const std::string& objectName, float3 pos, int amount, int team, int allyTeamFeatures);
+	void GiveUnits(const std::string& objectName, float3 pos, int amount, int team);
 };
 
 #define unitLoader (CUnitLoader::GetInstance())
