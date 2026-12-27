@@ -8,7 +8,7 @@
 // Movement and build queries can legitimately extend beyond the map edges.
 inline bool IsSafeMapPosition(const float3& pos)
 {
-	constexpr float limit = 1e6f;
-	return pos.x > -limit && pos.x < limit &&
-	       pos.z > -limit && pos.z < limit;
+	constexpr float LIMIT = 1e6f;
+	return pos.x > -LIMIT && pos.x < LIMIT &&
+	       pos.z > -LIMIT && pos.z < LIMIT;
 }
