@@ -259,8 +259,8 @@ void CProjectileDrawer::Init() {
 		}
 	}
 
-	// Shield texture
-	textureAtlas->AddTex("perlintex", perlinTexSize, perlinTexSize, CTextureAtlas::RGBA32, 70);
+	static constexpr uint8_t PERLIN_FILL = 70; // Initial value for each shield texture channel.
+	textureAtlas->AddTex("perlintex", perlinTexSize, perlinTexSize, CTextureAtlas::RGBA32, PERLIN_FILL);
 	blockedTexNames.insert("perlintex");
 
 	blockedTexNames.insert("flare");
