@@ -328,7 +328,7 @@ void CUnitHandler::UpdateUnitMoveTypes()
 void CUnitHandler::UpdateUnitLosStates()
 {
 	ZoneScopedC(tracy::Color::Goldenrod);
-	static std::array<uint8_t, MAX_UNITS> losStatusChanged;
+	static std::array<uint8_t, MAX_UNITS> losStatusChanged; // by index in activeUnits
 
 	const int numAllyTeams = teamHandler.ActiveAllyTeams();
 	const size_t numUnits = activeUnits.size();
