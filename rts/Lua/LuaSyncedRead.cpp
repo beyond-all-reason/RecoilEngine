@@ -24,6 +24,7 @@
 #include "Map/MapDamage.h"
 #include "Map/MapInfo.h"
 #include "Map/MapParser.h"
+#include "Map/MapPosition.h"
 #include "Map/ReadMap.h"
 #include "Rendering/Env/GrassDrawer.h"
 #include "Rendering/Models/IModelParser.h"
@@ -8214,6 +8215,10 @@ int LuaSyncedRead::TestMoveOrder(lua_State* L)
 	const bool testTerrain = luaL_optboolean(L, 8, true);
 	const bool testObjects = luaL_optboolean(L, 9, true);
 	const bool centerOnly = luaL_optboolean(L, 10, false);
+	if (!IsSafeMapPosition(pos)) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
 
 	bool los = false;
 	bool ret = false;
@@ -8265,6 +8270,10 @@ int LuaSyncedRead::TestBuildOrder(lua_State* L)
 	bi.buildFacing = LuaUtils::ParseFacing(L, __func__, 5);
 	bi.def = unitDef;
 	bi.pos = {luaL_checkfloat(L, 2), luaL_checkfloat(L, 3), luaL_checkfloat(L, 4)};
+	if (!IsSafeMapPosition(bi.pos)) {
+		lua_pushnumber(L, CGameHelper::BUILDSQUARE_BLOCKED);
+		return 1;
+	}
 	bi.pos = CGameHelper::Pos2BuildPos(bi, CLuaHandle::GetHandleSynced(L));
 	CFeature* feature;
 
