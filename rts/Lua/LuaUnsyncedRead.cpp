@@ -4133,7 +4133,7 @@ int LuaUnsyncedRead::GetMouseCursor(lua_State* L)
  * Returns whether the engine looks up the default command for the hover cursor.
  *
  * @function Spring.GetDefaultCommandCursorEnabled
- * @return boolean enabled True by default and after LuaUI unloads.
+ * @return boolean enabled True by default.
  * @see Spring.SetDefaultCommandCursorEnabled
  */
 int LuaUnsyncedRead::GetDefaultCommandCursorEnabled(lua_State* L)

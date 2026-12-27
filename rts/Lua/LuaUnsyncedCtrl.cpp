@@ -3228,7 +3228,7 @@ int LuaUnsyncedCtrl::SetMouseCursor(lua_State* L)
  * Controls whether the engine looks up the default command to choose the hover cursor.
  * When disabled, the engine uses the normal cursor unless Lua sets one, a command
  * is active, or the engine is handling a right-click. Other default command lookups
- * and order handling are unaffected. Reloading LuaUI restores the default.
+ * and order handling are unaffected.
  *
  * @function Spring.SetDefaultCommandCursorEnabled
  * @param enabled boolean Defaults to true.
