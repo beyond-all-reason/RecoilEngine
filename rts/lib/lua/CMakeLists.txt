@@ -41,6 +41,8 @@ SET(luaSources
 	)
 
 ADD_LIBRARY(lua STATIC EXCLUDE_FROM_ALL ${luaSources})
+# Keep string.format integer fields 64-bit on both LLP64 and LP64.
+target_compile_definitions(lua PRIVATE LUA_USELONGLONG)
 
 if (ENABLE_STREFLOP)
 TARGET_LINK_LIBRARIES(lua streflop)

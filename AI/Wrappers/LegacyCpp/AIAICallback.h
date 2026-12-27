@@ -98,6 +98,7 @@ public:
 	bool IsUnitCloaked(int unitid);
 	bool IsUnitParalyzed(int unitid);
 	bool IsUnitNeutral(int unitid);
+	bool IsUnitReclaimable(int unitid);
 	bool GetUnitResourceInfo(int unitid, UnitResourceInfo* resourceInfo);
 
 	const UnitDef* GetUnitDef(const char* unitName);
@@ -223,6 +224,7 @@ public:
 	const FeatureDef* GetFeatureDefById(int featureDefId);
 	float GetFeatureHealth(int feature);
 	float GetFeatureReclaimLeft(int feature);
+	bool IsFeatureReclaimable(int feature);
 	float3 GetFeaturePos(int feature);
 
 	int GetNumUnitDefs();
