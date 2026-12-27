@@ -19,6 +19,7 @@
 #include "System/SafeUtil.h"
 
 CONFIG(int, SourcePort).defaultValue(0);
+CONFIG(bool, UseMidgameSnapshots).defaultValue(false).description("Opt in to midgame snapshot join as a joining client and snapshot provider (server must also enable AllowMidgameSnapshots).");
 
 
 CNetProtocol* clientNet = nullptr;
@@ -53,13 +54,27 @@ void CNetProtocol::InitClient(std::shared_ptr<ClientSetup> clientSetup, const st
 {
 	userName = clientSetup->myPlayerName;
 	userPasswd = clientSetup->myPasswd;
+	httpHost = clientSetup->hostIP;
+	httpPort = clientSetup->hostPort;
 
 	serverConnPtr = new (serverConnMem) netcode::UDPConnection(configHandler->GetInt("SourcePort"), clientSetup->hostIP, clientSetup->hostPort);
 	serverConnPtr->Unmute();
-	serverConnPtr->SendData(CBaseNetProtocol::Get().SendAttemptConnect(userName, userPasswd, clientVersion, clientPlatform, globalConfig.networkLossFactor));
+	serverConnPtr->SendData(CBaseNetProtocol::Get().SendAttemptConnect(userName, userPasswd, clientVersion, clientPlatform, globalConfig.networkLossFactor, false, configHandler->GetBool("UseMidgameSnapshots")));
 	serverConnPtr->Flush(true);
 
 	LOG("[NetProto::%s] connecting to IP %s on port %i using name %s", __func__, clientSetup->hostIP.c_str(), clientSetup->hostPort, userName.c_str());
+}
+
+void CNetProtocol::InitLocalClient(const std::string& hostIP, int hostPort, const std::string& userName_, const std::string& userPasswd_)
+{
+	httpHost = hostIP;
+	httpPort = hostPort;
+	userName = userName_;
+	userPasswd = userPasswd_;
+	serverConnPtr = new (serverConnMem) netcode::CLocalConnection();
+	serverConnPtr->Flush();
+
+	LOG("[NetProto::%s] connecting to local server", __func__);
 }
 
 void CNetProtocol::InitLocalClient()
@@ -67,7 +82,7 @@ void CNetProtocol::InitLocalClient()
 	serverConnPtr = new (serverConnMem) netcode::CLocalConnection();
 	serverConnPtr->Flush();
 
-	LOG("[NetProto::%s] connecting to local server", __func__);
+	LOG("[NetProto::%s] reconnecting to local server", __func__);
 }
 
 
@@ -76,7 +91,7 @@ void CNetProtocol::AttemptReconnect(const std::string& myVersion, const std::str
 	netcode::UDPConnection conn(*serverConnPtr);
 
 	conn.Unmute();
-	conn.SendData(CBaseNetProtocol::Get().SendAttemptConnect(userName, userPasswd, myVersion, myPlatform, globalConfig.networkLossFactor, true));
+	conn.SendData(CBaseNetProtocol::Get().SendAttemptConnect(userName, userPasswd, myVersion, myPlatform, globalConfig.networkLossFactor, true, configHandler->GetBool("UseMidgameSnapshots")));
 	conn.Flush(true);
 
 	LOG("[NetProto::%s] reconnecting to server... %ds", __func__, dynamic_cast<decltype(conn)*>(serverConnPtr)->GetReconnectSecs());

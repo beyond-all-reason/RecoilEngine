@@ -130,6 +130,7 @@ namespace QTPFS {
 		int GetPathType() const { return pathType; }
 
 		void SetGoalDistance(float dist) { goalDistance = dist; }
+		float GetGoalDistance() const { return goalDistance; }
 
 		const CSolidObject* Getowner() const { return pathOwner; }
 

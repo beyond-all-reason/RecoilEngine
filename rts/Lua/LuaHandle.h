@@ -86,6 +86,8 @@ class CLuaHandle : public CEventClient
 
 		bool IsRunning() const { return IsHandleRunning(L); }
 		bool IsValid() const { return (L != nullptr); }
+		void SetValidateLoadedCode(bool value) { validateLoadedCode = value; }
+		bool GetValidateLoadedCode() const { return validateLoadedCode; }
 
 		// virtual bool PersistOnReload() const { return (GetName() == "LuaMenu"); }
 		virtual bool PersistOnReload() const { return false; }
@@ -365,6 +367,7 @@ class CLuaHandle : public CEventClient
 		bool rmlui = false;
 		bool userMode = false;
 		bool killMe = false; // set for handles that fail to RunCallIn
+		bool validateLoadedCode = false; // restored synced state: only allow local trusted chunks
 
 		int callinErrors = 0;
 

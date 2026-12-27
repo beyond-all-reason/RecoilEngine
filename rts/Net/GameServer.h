@@ -8,6 +8,8 @@
 #include <atomic>
 #include <memory>
 #include <string>
+
+#include "Net/Protocol/SnapshotHttpServer.h"
 #include <array>
 #include <deque>
 #include <map>
@@ -85,7 +87,7 @@ public:
 	 * @brief Set frame after loading
 	 * WARNING! No checks are done, so be careful
 	 */
-	void PostLoad(int serverFrameNum);
+	void PostLoad(int serverFrameNum, bool pauseSavedGame = true, bool restoredPaused = false);
 
 	void CreateNewFrame(bool fromServerThread, bool fixedFrameTime);
 
@@ -152,7 +154,8 @@ private:
 		const std::string& clientPlatform,
 		bool isLocal,
 		bool reconnect = false,
-		int netloss = 0
+		int netloss = 0,
+		bool midgameSnapshots = false
 	);
 
 	void CheckForGameStart(bool forced = false);
@@ -198,6 +201,12 @@ private:
 
 	uint8_t ReserveSkirmishAIId();
 
+	// midgame join snapshots (state via HTTP, control via UDP)
+	int SelectSnapshotProvider(int joinerPlayerNum) const;
+	void StartMidgameTransfer(int joinerPlayerNum);
+	void CompleteMidgameTransfer(int joinerPlayerNum, int32_t snapshotFrame);
+	void AbortMidgameTransfer(const char* reason);
+
 private:
 	/////////////////// game settings ///////////////////
 	std::shared_ptr<const ClientSetup> myClientSetup;
@@ -226,6 +235,32 @@ private:
 	std::pair<std::string, std::string> refClientVersion;
 
 	std::deque< std::shared_ptr<const netcode::RawPacket> > packetCache;
+	// frameToCacheIndex[f] = packetCache index of the NEWFRAME/KEYFRAME packet
+	// broadcast when serverFrameNum reached f (== client frame f), so the
+	// catchup tail of a midgame joiner can start right after it
+	std::vector<uint32_t> frameToCacheIndex;
+
+	// in-flight midgame join snapshot transfer (one at a time). The bulky game
+	// state moves from the elected provider to the joiner over HTTP (served by
+	// the host), the UDP game stream only carries the election request, the
+	// "snapshot ready" notification and the apply confirmation.
+	struct SavegameTransfer {
+		bool active = false;
+		int joiner = -1;
+		int provider = -1;
+		int32_t snapshotFrame = -1; // client frame number the snapshot holds the state after
+		spring_time started = spring_notime;
+	};
+	SavegameTransfer savegameTransfer;
+
+	// midgame snapshot join is opt-in on both server and clients, and limited
+	// to at most one transfer per interval (default 2 minutes)
+	bool allowMidgameSnapshots = false;
+	int midgameSnapshotIntervalSecs = 120;
+	spring_time lastMidgameSnapshotStart = spring_notime;
+
+	// host-side HTTP server serving the midgame join snapshot transport
+	std::unique_ptr<SnapshotHttpServer> snapshotHttpServer;
 
 	/////////////////// sync stuff ///////////////////
 #ifdef SYNCCHECK

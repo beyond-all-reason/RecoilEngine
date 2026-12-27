@@ -41,6 +41,10 @@ CONFIG(int, LogFlushLevel)
 	.defaultValue(LOG_LEVEL_ERROR)
 	.description("Flush the logfile when a message's level exceeds this value. ERROR is flushed by default, WARNING is not.");
 
+CONFIG(std::string, SpringLogPath)
+	.defaultValue("")
+	.description("Path of the logfile written by the engine. Empty uses \"infolog.txt\" in the process' working directory; an absolute path is used verbatim, a relative one is resolved against the working directory. Useful when running several instances from the same directory.");
+
 CONFIG(int, LogRepeatLimit)
 	.defaultValue(0)
 	.description("Allow at most this many consecutive identical messages to be logged. Set to 0 to disable the limit.");
@@ -134,6 +138,8 @@ void CLogOutput::SetFileName(std::string fname)
 
 std::string CLogOutput::CreateFilePath(const std::string& fileName)
 {
+	if (FileSystem::IsAbsolutePath(fileName))
+		return fileName;
 	return (FileSystem::EnsurePathSepAtEnd(FileSystem::GetCwd()) + fileName);
 }
 
@@ -167,6 +173,12 @@ void CLogOutput::Initialize()
 
 	if (IsInitialized())
 		return;
+
+	// allow a dedicated/headless instance to write its logfile somewhere
+	// unique (e.g. when several instances share one working directory)
+	const std::string logPathOverride = configHandler->GetString("SpringLogPath");
+	if (!logPathOverride.empty())
+		SetFileName(logPathOverride);
 
 	filePath = CreateFilePath(fileName);
 

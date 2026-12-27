@@ -14,7 +14,7 @@ ILoadSaveHandler* ILoadSaveHandler::CreateHandler(const std::string& saveFile)
 {
 	const std::string& ext = FileSystem::GetExtensionLowerCase(saveFile);
 
-	if (ext == "ssf")
+	if (ext == "ssf" || ext == "mgss")
 		return (new CCregLoadSaveHandler());
 	if (ext == "slsf")
 		return (new CLuaLoadSaveHandler());

@@ -4,6 +4,8 @@
 #define QTPFS_PATH_H_
 
 #include <algorithm>
+#include <istream>
+#include <ostream>
 #include <vector>
 #include <bit>
 
@@ -349,6 +351,9 @@ namespace QTPFS {
 
 		bool IsRawPath() const { return isRawPath; }
 		void SetIsRawPath(bool enable) { isRawPath = enable; }
+
+		void SerializeState(std::ostream& os) const;
+		void DeserializeState(std::istream& is);
 
 	private:
 		unsigned int pathID = 0;

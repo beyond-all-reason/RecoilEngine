@@ -54,6 +54,10 @@ namespace QTPFS {
 		std::int64_t Finalize() override;
 		std::int64_t PostFinalizeRefresh() override;
 
+		void SerializeMidgameState(std::ostream& os) override;
+		void DeserializeMidgameState(std::istream& is) override;
+		void DumpStateChecksums(std::ostream& os) override;
+
 		bool PathUpdated(unsigned int pathID) override;
 		void ClearPathUpdated(unsigned int pathID) override;
 

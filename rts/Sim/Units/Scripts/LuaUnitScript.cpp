@@ -4,6 +4,8 @@
 
 #include "LuaUnitScript.h"
 
+#include <algorithm>
+
 #include "CobDefines.h"
 #include "CobInstance.h"
 #include "LuaInclude.h"
@@ -21,6 +23,7 @@
 #include "Sim/Units/Unit.h"
 #include "Sim/Weapons/PlasmaRepulser.h"
 #include "System/ContainerUtil.h"
+#include "System/Exceptions.h"
 #include "System/SafeUtil.h"
 #include "System/StringUtil.h"
 #include "Rendering/Models/3DModelPiece.hpp"
@@ -46,6 +49,47 @@ void CLuaUnitScript::PostLoad()
 	if (unit == nullptr)
 		return;
 
+	if (handle == nullptr || handle->GetLuaState() == nullptr)
+		throw content_error("[CLuaUnitScript::PostLoad] unit script has no restored Lua handle");
+
+	L = handle->GetLuaState();
+
+	// Validate every registry reference restored from the snapshot. Unit script
+	// callins live in the synced Lua registry, so a malicious snapshot could
+	// otherwise point scriptIndex/scriptNames at arbitrary registry values.
+	auto validateRef = [this](int ref, const char* what) {
+		if (ref <= 0)
+			throw content_error(std::string("[CLuaUnitScript::PostLoad] invalid ") + what + " registry ref " + IntToString(ref));
+
+		lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+		const int type = lua_type(L, -1);
+		lua_pop(L, 1);
+		if (type != LUA_TFUNCTION && type != LUA_TNIL)
+			throw content_error(std::string("[CLuaUnitScript::PostLoad] ") + what + " registry ref " + IntToString(ref) + " is not a function");
+	};
+
+	for (const auto& pair: scriptNames) {
+		if (pair.second <= 0)
+			throw content_error("[CLuaUnitScript::PostLoad] invalid scriptNames registry ref " + IntToString(pair.second));
+		lua_rawgeti(L, LUA_REGISTRYINDEX, pair.second);
+		const int type = lua_type(L, -1);
+		lua_pop(L, 1);
+		if (type != LUA_TFUNCTION)
+			throw content_error("[CLuaUnitScript::PostLoad] scriptNames registry ref " + IntToString(pair.second) + " is not a function");
+	}
+
+	for (int fn = 0; fn < int(scriptIndex.size()); ++fn) {
+		const int ref = scriptIndex[fn];
+		if (ref == LUA_NOREF)
+			continue;
+		if (ref <= 0)
+			throw content_error("[CLuaUnitScript::PostLoad] invalid scriptIndex ref " + IntToString(ref));
+		const auto it = std::find_if(scriptNames.begin(), scriptNames.end(), [ref](const auto& pair) { return pair.second == ref; });
+		if (it == scriptNames.end())
+			throw content_error("[CLuaUnitScript::PostLoad] scriptIndex ref " + IntToString(ref) + " is not in scriptNames");
+		validateRef(ref, "scriptIndex");
+	}
+
 	pieces.reserve(unit->localModel.pieces.size());
 
 	for (auto& p: unit->localModel.pieces) {
@@ -53,9 +97,8 @@ void CLuaUnitScript::PostLoad()
 		if (!p.parent)
 			rootPiece = &p;
 	}
-	assert(rootPiece);
-
-	L = handle->GetLuaState();
+	if (rootPiece == nullptr)
+		throw content_error("[CLuaUnitScript::PostLoad] unit script has no root piece");
 
 	hasSetSFXOccupy  = scriptIndex[LUAFN_SetSFXOccupy ] != LUA_NOREF;
 	hasRockUnit      = scriptIndex[LUAFN_RockUnit     ] != LUA_NOREF;
@@ -65,16 +108,18 @@ void CLuaUnitScript::PostLoad()
 
 void CLuaUnitScript::Serialize(creg::ISerializer* s) {
 	RECOIL_DETAILED_TRACY_ZONE;
-	bool isLuaGaia;
+	bool isLuaGaia = false;
 	if (s->IsWriting()) {
 		isLuaGaia = luaGaia != nullptr && handle == &luaGaia->syncedLuaHandle;
 		const bool isLuaRules = luaRules != nullptr && handle == &luaRules->syncedLuaHandle;
-		assert(isLuaGaia || isLuaRules);
+		if (!isLuaGaia && !isLuaRules)
+			throw content_error("[CLuaUnitScript::Serialize] unit script has no Lua handle");
 	}
 	s->SerializeInt(&isLuaGaia, sizeof(isLuaGaia));
 	if (!s->IsWriting()) {
 		CSplitLuaHandle* slh = isLuaGaia ? (CSplitLuaHandle*) luaGaia : (CSplitLuaHandle*) luaRules;
-		assert(slh != nullptr);
+		if (slh == nullptr)
+			throw content_error("[CLuaUnitScript::Serialize] restored unit script references missing Lua handle");
 		handle = &slh->syncedLuaHandle;
 		L = handle->GetLuaState();
 	}

@@ -479,6 +479,8 @@ void CInputStreamSerializer::SerializeObjectPtr(void** ptr, creg::Class* cls)
 		throw content_error("Save corrupted: object reference " + IntToString(id) + " out of range (" + IntToString(objects.size()) + " objects)");
 	if (id) {
 		StoredObject& o = objects [id];
+		if (cls != nullptr && !classRefs[o.classRef]->IsSubclassOf(cls))
+			throw content_error(std::string("Save incompatible: object reference has class ") + classRefs[o.classRef]->name + " where " + cls->name + " was expected");
 		if (o.obj) *ptr = o.obj;
 		else {
 			// The object is not yet available, so it needs fixing afterwards
@@ -513,7 +515,10 @@ void CInputStreamSerializer::SerializeObjectInstance(void* inst, creg::Class* cl
 	assert(o.isEmbedded);
 
 	o.obj = inst;
+	const size_t prevSize = currentObjectSize;
+	currentObjectSize = o.size;
 	SerializeObject(cls, inst);
+	currentObjectSize = prevSize;
 }
 
 void CInputStreamSerializer::AddPostLoadCallback(void (*cb)(void*), void* ud)
@@ -546,6 +551,8 @@ void CInputStreamSerializer::LoadPackage(std::istream* s, void*& root, creg::Cla
 
 	if (memcmp(ph.magic, CREG_PACKAGE_FILE_ID, 4) != 0)
 		throw content_error("Incorrect object package file ID");
+	if (ph.numObjClassRefs < 0 || ph.numObjClassRefs > 100000 || ph.numObjects < 0 || ph.numObjects > 10000000)
+		throw content_error("Save corrupted: invalid package object/class counts");
 
 	// Load references
 	classRefs.resize(ph.numObjClassRefs);
@@ -588,21 +595,29 @@ void CInputStreamSerializer::LoadPackage(std::istream* s, void*& root, creg::Cla
 
 		ReadVarSizeUInt(stream, &classRefIndex);
 		stream->read((char*)&isEmbedded, sizeof(char));
+		if (classRefIndex >= classRefs.size())
+			throw content_error("Save corrupted: class reference out of range");
+		if (isEmbedded != 0 && isEmbedded != 1)
+			throw content_error("Save corrupted: invalid embedded flag");
 		Class* c = classRefs[classRefIndex];
 
 		objects[a].obj = nullptr;
 
+		size_t size = c->size;
 		if (!isEmbedded) {
-			size_t size = c->size;
-
 			if (c->HasGetSize())
 				ReadVarSizeUInt(stream, &size);
+
+			if (size > (size_t(256) << 20))
+				throw content_error("Save corrupted: object allocation size too large");
 
 			if (c->HasPrealloc()) {
 				PreallocObj po;
 				po.size = size;
 				ReadVarSizeUInt(stream, &po.contID);
 				ReadVarSizeUInt(stream, &po.offset);
+				if (po.contID >= size_t(ph.numObjects))
+					throw content_error("Save corrupted: prealloc container id out of range");
 				// Postpone objects with placement-new
 				preallocObjs[a] = po;
 			} else {
@@ -613,6 +628,7 @@ void CInputStreamSerializer::LoadPackage(std::istream* s, void*& root, creg::Cla
 
 		objects[a].isEmbedded = !!isEmbedded;
 		objects[a].classRef = classRefIndex;
+		objects[a].size = size;
 	}
 
 	size_t numPreallocs = 0;  // in case of nested preallocation containers
@@ -643,7 +659,10 @@ void CInputStreamSerializer::LoadPackage(std::istream* s, void*& root, creg::Cla
 			continue;
 
 		creg::Class* cls = classRefs[object.classRef];
+		const size_t prevSize = currentObjectSize;
+		currentObjectSize = object.size;
 		SerializeObject(cls, object.obj);
+		currentObjectSize = prevSize;
 		if (stream->fail())
 			throw content_error(std::string("Save corrupted: stream exhausted while reading ") + cls->name);
 		LOG_SL(LOG_SECTION_CREG_SERIALIZER, L_DEBUG, "Deserialized %s size:%i", cls->name, cls->size);

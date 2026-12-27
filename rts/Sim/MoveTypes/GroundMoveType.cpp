@@ -574,6 +574,13 @@ void CGroundMoveType::PostLoad()
 	if (pathID == 0)
 		return;
 
+	// During midgame-snapshot loading creg has already restored pathIDs;
+	// requesting new paths would clobber them and cause post-snapshot
+	// pathfinder state divergence (the restored creg pathID points into
+	// the serialized QTPFS path objects we are about to restore).
+	if (IPathManager::midgameSnapshotLoading)
+		return;
+
 	// There isn't a path to clear (we've just loaded a saved game), so we must now clear pathID
 	// before requesting our new path; otherwise, a valid path for another unit could be deleted.
 	pathID = 0;

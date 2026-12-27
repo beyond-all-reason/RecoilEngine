@@ -30,6 +30,15 @@ struct UnitTrapCheck {
     int id;
 };
 
+constexpr size_t UNIT_EVENT_VECTOR_RESERVE = 4;
+
+ALIAS_COMPONENT_LIST_RESERVE(FeatureCollisionEvents, std::vector<FeatureCollisionEvent>, UNIT_EVENT_VECTOR_RESERVE);
+ALIAS_COMPONENT_LIST_RESERVE(UnitCollisionEvents, std::vector<UnitCollisionEvent>, UNIT_EVENT_VECTOR_RESERVE);
+ALIAS_COMPONENT_LIST_RESERVE(FeatureCrushEvents, std::vector<FeatureCrushEvent>, UNIT_EVENT_VECTOR_RESERVE);
+ALIAS_COMPONENT_LIST_RESERVE(UnitCrushEvents, std::vector<UnitCrushEvent>, UNIT_EVENT_VECTOR_RESERVE);
+ALIAS_COMPONENT_LIST_RESERVE(FeatureMoveEvents, std::vector<FeatureMoveEvent>, UNIT_EVENT_VECTOR_RESERVE);
+
+
 template<class Archive>
 void serialize(Archive &ar, UnitTrapCheck &c) { ar(c.type, c.id); }
 
@@ -38,7 +47,15 @@ void serializeComponents(Archive &archive, Snapshot &snapshot) {
     snapshot
         .template get<GeneralMoveType>(archive)
         .template get<GroundMoveType>(archive)
-        .template get<UnitTrapCheck>(archive);
+        .template get<UnitTrapCheck>(archive)
+        .template get<ChangeHeadingEvent>(archive)
+        .template get<ChangeMainHeadingEvent>(archive)
+        .template get<UnitMovedEvent>(archive)
+        .template get<FeatureCollisionEvents>(archive)
+        .template get<UnitCollisionEvents>(archive)
+        .template get<FeatureCrushEvents>(archive)
+        .template get<UnitCrushEvents>(archive)
+        .template get<FeatureMoveEvents>(archive);
 }
 
 struct YardmapTrapCheckSystemComponent {
@@ -47,14 +64,6 @@ struct YardmapTrapCheckSystemComponent {
 
 	std::array<std::vector<CUnit*>, ThreadPool::MAX_THREADS> trappedUnitLists;
 };
-
-constexpr size_t UNIT_EVENT_VECTOR_RESERVE = 4;
-
-ALIAS_COMPONENT_LIST_RESERVE(FeatureCollisionEvents, std::vector<FeatureCollisionEvent>, UNIT_EVENT_VECTOR_RESERVE);
-ALIAS_COMPONENT_LIST_RESERVE(UnitCollisionEvents, std::vector<UnitCollisionEvent>, UNIT_EVENT_VECTOR_RESERVE);
-ALIAS_COMPONENT_LIST_RESERVE(FeatureCrushEvents, std::vector<FeatureCrushEvent>, UNIT_EVENT_VECTOR_RESERVE);
-ALIAS_COMPONENT_LIST_RESERVE(UnitCrushEvents, std::vector<UnitCrushEvent>, UNIT_EVENT_VECTOR_RESERVE);
-ALIAS_COMPONENT_LIST_RESERVE(FeatureMoveEvents, std::vector<FeatureMoveEvent>, UNIT_EVENT_VECTOR_RESERVE);
 
 }
 

@@ -5,7 +5,9 @@
 
 #include <array>
 #include <cinttypes>
+#include <istream>
 #include <limits>
+#include <ostream>
 #include <variant>
 #include <vector>
 #include <nowide/fstream.hpp>
@@ -86,6 +88,9 @@ namespace QTPFS {
 		void PreTesselate(NodeLayer& nl, const SRectangle& r, SRectangle& ur, unsigned int depth, const UpdateThreadData* threadData);
 		void Tesselate(NodeLayer& nl, const SRectangle& r, unsigned int depth, const UpdateThreadData* threadData);
 		void Serialize(nowide::fstream& fStream, NodeLayer& nodeLayer, unsigned int* streamSize, unsigned int depth, bool readMode);
+
+		void SerializeState(std::ostream& os) const;
+		void DeserializeState(std::istream& is);
 
 		bool IsLeaf() const { return (childBaseIndex == -1u); }
 		bool CanSplit(unsigned int depth, bool forced) const;

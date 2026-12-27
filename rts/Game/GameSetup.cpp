@@ -35,6 +35,7 @@ CR_REG_METADATA(CGameSetup, (
 	CR_IGNORED(disableMapDamage),
 
 	CR_IGNORED(onlyLocal),
+	CR_IGNORED(allowSpectatorJoin),
 	CR_IGNORED(hostDemo),
 	CR_IGNORED(recordDemo),
 
@@ -188,6 +189,7 @@ void CGameSetup::ResetState()
 	disableMapDamage = false;
 
 	onlyLocal = false;
+	allowSpectatorJoin = false;
 	hostDemo = false;
 	recordDemo = true;
 
@@ -675,6 +677,8 @@ bool CGameSetup::Init(const std::string& buf)
 
 	file.GetDef(onlyLocal, (archiveScanner->GetArchiveData(modName).GetOnlyLocal() ? "1" : "0"), "GAME\\OnlyLocal");
 	onlyLocal |= forceOnlyLocal;
+
+	file.GetValue(allowSpectatorJoin, "GAME\\AllowSpectatorJoin");
 
 	return true;
 }

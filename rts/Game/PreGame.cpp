@@ -90,7 +90,7 @@ CPreGame::CPreGame(std::shared_ptr<ClientSetup> setup)
 		clientNet->InitClient(clientSetup, SpringVersion::GetSync(), Platform::GetPlatformStr());
 	} else {
 		LOG("[%s] using server IP %s and port %i", __func__, clientSetup->hostIP.c_str(), clientSetup->hostPort);
-		clientNet->InitLocalClient();
+		clientNet->InitLocalClient(clientSetup->hostIP, clientSetup->hostPort, clientSetup->myPlayerName, clientSetup->myPasswd);
 	}
 }
 

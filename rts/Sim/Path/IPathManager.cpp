@@ -8,6 +8,8 @@
 IPathManager nullPathManager;
 IPathManager* pathManager = &nullPathManager;
 
+bool IPathManager::midgameSnapshotLoading = false;
+
 IPathManager* IPathManager::GetInstance(int type) {
 	if (pathManager == &nullPathManager) {
 		const char* fmtStr = "[IPathManager::%s] using %sPFS";

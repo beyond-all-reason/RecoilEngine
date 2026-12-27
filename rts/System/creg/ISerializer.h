@@ -3,6 +3,8 @@
 #ifndef SERIALIZE_IFACE_H
 #define SERIALIZE_IFACE_H
 
+#include <cstddef>
+
 namespace creg
 {
 	class Class;
@@ -33,6 +35,10 @@ namespace creg
 
 		// Add a callback that will be called after all serialization is done
 		virtual void AddPostLoadCallback(void (*cb)(void* userdata), void* userdata) = 0;
+
+		// The allocation size of the object currently being deserialized,
+		// or 0 when unavailable (writing / non-input serializers).
+		virtual size_t GetCurrentObjectSize() const { return 0; }
 	};
 
 }

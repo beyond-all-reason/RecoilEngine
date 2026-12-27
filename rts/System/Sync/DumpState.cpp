@@ -31,6 +31,7 @@
 #include "Sim/Misc/SmoothHeightMesh.h"
 #include "Sim/MoveTypes/MoveType.h"
 #include "Sim/MoveTypes/GroundMoveType.h"
+#include "Sim/Path/IPathManager.h"
 #include "Sim/Projectiles/Projectile.h"
 #include "Sim/Projectiles/ProjectileHandler.h"
 #include "Sim/Units/CommandAI/CommandAI.h"
@@ -259,6 +260,7 @@ void DumpState(int newMinFrameNum, int newMaxFrameNum, int newFramePeriod, std::
 	#define DUMP_HEIGHTMAP_CHECKSUM
 	//#define DUMP_SMOOTHMESH
 	#define DUMP_SMOOTHMESH_CHECKSUM
+	#define DUMP_QTPFS_STATE
 
 	if (!file.is_open()) {
 		gHistoryFrame = historyFrame.value_or(-1);
@@ -355,6 +357,11 @@ void DumpState(int newMinFrameNum, int newMaxFrameNum, int newFramePeriod, std::
 
 	file << "frame: " << gs->frameNum << ", seed: " << gsRNG.GetLastSeed() << "\n";
 	file << "genState: " << gsRNG.GetGenState() << "\n";
+
+#ifdef DUMP_QTPFS_STATE
+	if (pathManager != nullptr)
+		pathManager->DumpStateChecksums(file);
+#endif
 
 	// we only care about the synced projectile data here
 	const std::vector<CUnit*>& activeUnits = unitHandler.GetActiveUnits();

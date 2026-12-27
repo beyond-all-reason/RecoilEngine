@@ -3785,6 +3785,26 @@ private:
 
 
 
+class MidgameSaveActionExecutor : public IUnsyncedActionExecutor {
+public:
+	MidgameSaveActionExecutor() : IUnsyncedActionExecutor(
+		"MidgameSave",
+		"Serialize the current midgame snapshot to <filename> at the end of this frame"
+	) {}
+
+	bool Execute(const UnsyncedAction& action) const final {
+		std::vector<std::string> args = CSimpleParser::Tokenize(action.GetArgs());
+
+		if (args.size() != 1)
+			return false;
+
+		game->QueueMidgameSnapshotFile(args[0]);
+		return true;
+	}
+};
+
+
+
 class ReloadShadersActionExecutor : public IUnsyncedActionExecutor {
 public:
 	ReloadShadersActionExecutor() : IUnsyncedActionExecutor("ReloadShaders", "Reloads all engine shaders") {
@@ -4257,6 +4277,7 @@ void UnsyncedGameCommands::AddDefaultActionExecutors()
 	AddActionExecutor(AllocActionExecutor<DumpRNGActionExecutor>());
 	AddActionExecutor(AllocActionExecutor<SaveActionExecutor>(true));
 	AddActionExecutor(AllocActionExecutor<SaveActionExecutor>(false));
+	AddActionExecutor(AllocActionExecutor<MidgameSaveActionExecutor>());
 	AddActionExecutor(AllocActionExecutor<ReloadShadersActionExecutor>());
 	AddActionExecutor(AllocActionExecutor<ReloadTexturesActionExecutor>());
 	AddActionExecutor(AllocActionExecutor<DumpAtlasActionExecutor>());

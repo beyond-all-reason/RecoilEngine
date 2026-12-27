@@ -40,6 +40,7 @@ public:
 		disableMapDamage = gs.disableMapDamage;
 
 		onlyLocal = gs.onlyLocal;
+		allowSpectatorJoin = gs.allowSpectatorJoin;
 		hostDemo = gs.hostDemo;
 		recordDemo = gs.recordDemo;
 
@@ -190,6 +191,7 @@ public:
 
 	/** if true, this is a non-network game (one local client, eg. when watching a demo) */
 	bool onlyLocal;
+	bool allowSpectatorJoin;
 	bool hostDemo;
 	bool recordDemo;
 

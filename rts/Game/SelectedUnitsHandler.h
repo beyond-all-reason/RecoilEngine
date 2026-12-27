@@ -44,6 +44,15 @@ public:
 	void RemoveUnit(CUnit* unit);
 	void ClearSelected();
 
+	struct SelectionState {
+		std::vector<int> units;
+		int group = -1;
+		bool selectionChanged = false;
+		bool possibleCommandsChanged = false;
+	};
+	SelectionState SaveSelectionState() const;
+	void RestoreSelectionState(const SelectionState& state);
+
 	/// used by MouseHandler.cpp & MiniMap.cpp
 	void HandleUnitBoxSelection(const float4& planeRight, const float4& planeLeft, const float4& planeTop, const float4& planeBottom);
 	void HandleSingleUnitClickSelection(CUnit* unit, bool doInViewTest, bool selectType);

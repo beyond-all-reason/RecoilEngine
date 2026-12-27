@@ -85,6 +85,12 @@ public:
 	}
 
 	val_type state() const { return val; }
+	val_type get_seq() const { return seq; }
+
+	void RestoreState(const val_type _val, const val_type _seq) {
+		val = _val;
+		seq = _seq;
+	}
 
 public:
 	static constexpr res_type min_res = std::numeric_limits<res_type>::min();
@@ -131,6 +137,15 @@ public:
 	rng_val_type GetInitSeed() const { AssureSyncedness(); return initSeed; }
 	rng_val_type GetLastSeed() const { AssureSyncedness(); return lastSeed; }
 	rng_val_type GetGenState() const { AssureSyncedness(); return (gen.state()); }
+	rng_val_type GetGenSeq() const { AssureSyncedness(); return (gen.get_seq()); }
+
+	// full state restore, used when applying a midgame snapshot
+	void RestoreGenState(rng_val_type state, rng_val_type seq, rng_val_type _initSeed, rng_val_type _lastSeed) {
+		AssureSyncedness();
+		gen.RestoreState(state, seq);
+		initSeed = _initSeed;
+		lastSeed = _lastSeed;
+	}
 
 	// needed for std::{random_}shuffle
 	rng_res_type operator()(              ) { AssureSyncedness(); return (this->*gnext )( ); }

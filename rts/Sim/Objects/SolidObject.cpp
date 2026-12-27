@@ -51,6 +51,7 @@ CR_REG_METADATA(CSolidObject,
 
 	CR_MEMBER(team),
 	CR_MEMBER(allyteam),
+	CR_MEMBER(paletteIndex),
 
 	CR_MEMBER_UN(paletteIndex),
 
