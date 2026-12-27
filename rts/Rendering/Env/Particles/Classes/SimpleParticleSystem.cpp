@@ -226,7 +226,12 @@ void CSimpleParticleSystem::Init(const CUnit* owner, const float3& offset)
 		p.size = particleSize + guRNG.NextFloat() * particleSizeSpread;
 	}
 
-	drawRadius = (particleSpeed + particleSpeedSpread) * (particleLife + particleLifeSpread);
+	// distance travelled plus the largest quad
+	const float maxLife = particleLife + particleLifeSpread;
+	const float maxSize = math::fabs(particleSize) + math::fabs(particleSizeSpread) + math::fabs(sizeGrowth) * maxLife;
+	const float maxScale = (sizeMod > 1.0f)? math::pow(sizeMod, maxLife): 1.0f;
+
+	drawRadius = (particleSpeed + particleSpeedSpread) * maxLife + maxSize * maxScale;
 
 	validTextures[1] = IsValidTexture(texture);
 	validTextures[0] = validTextures[1];

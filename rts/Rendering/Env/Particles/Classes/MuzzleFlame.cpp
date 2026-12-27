@@ -39,6 +39,9 @@ CMuzzleFlame::CMuzzleFlame(const float3& pos, const float3& speed, const float3&
 	for (int a = 0; a < numSmoke; ++a) {
 		randSmokeDir[a] = dir + guRNG.NextFloat() * 0.4f;
 	}
+
+	// reach of the outermost quad at the end of its life, see Draw
+	drawRadius = math::sqrt(size * 30.0f + 8.0f) * (3.0f + (numSmoke + 1) * 0.7f);
 }
 
 

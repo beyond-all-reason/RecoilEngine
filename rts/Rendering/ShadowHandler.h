@@ -105,8 +105,6 @@ private:
 	bool InitFBOAndTextures();
 
 	void DrawShadowPasses();
-	void BeginGpuTimer();
-	void EndGpuTimer();
 	void LoadProjectionMatrix(const CCamera* shadowCam);
 	void LoadShadowGenShaders();
 
@@ -153,15 +151,6 @@ private:
 
 	uint32_t shadowDepthTexture;
 	uint32_t shadowColorTexture;
-
-	// GL_TIME_ELAPSED queries around the whole shadow pass, sampled only
-	// while the profiler is active (/debug) and read back a few frames
-	// later so they never stall; shows up as Draw::World::CreateShadows::GPU
-	static constexpr uint32_t NUM_GPU_TIME_QUERIES = 4;
-	std::array<uint32_t, NUM_GPU_TIME_QUERIES> gpuTimeQueries = {};
-	std::array<bool, NUM_GPU_TIME_QUERIES> gpuTimeQueryIssued = {};
-	uint32_t gpuTimeQueryIdx = 0;
-	bool gpuTimeQueryActive = false;
 
 	FBO smOpaqFBO;
 

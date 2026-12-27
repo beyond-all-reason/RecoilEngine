@@ -126,8 +126,6 @@ CRoamMeshDrawer::CRoamMeshDrawer(CSMFGroundDrawer* gd)
 		shadowIndxVBO = { GL_ELEMENT_ARRAY_BUFFER, false, false };
 	}
 
-	LOG("[%s] batched shadow pass: %s", __func__, batchedShadowPass ? "enabled" : "disabled");
-
 	for (unsigned int i = MESH_NORMAL; i < MESH_COUNT; i++) {
 		auto& patches = patchMeshGrid[i];
 

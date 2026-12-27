@@ -134,7 +134,8 @@ public:
 			drawBin.clear();
 
 			for (TObject* o : bin) {
-				if (o->drawFlag == DrawFlags::SO_NODRAW_FLAG)
+				// not visible, or only as an icon
+				if (o->drawFlag == DrawFlags::SO_NODRAW_FLAG || o->drawFlag == DrawFlags::SO_DRICON_FLAG)
 					continue;
 
 				drawBin.push_back(o);
@@ -148,6 +149,6 @@ public:
 	unsigned int GetObjectBinKey(unsigned int idx) const { return keys[idx]; }
 
 	const ObjectBin& GetObjectBin(unsigned int idx) const { return bins[idx]; }
-	// objects of bin idx that have a non-zero drawFlag (see UpdateDrawBins)
+	// objects of bin idx that some pass may draw as a model (see UpdateDrawBins)
 	const ObjectBin& GetDrawObjectBin(unsigned int idx) const { return drawBins[idx]; }
 };

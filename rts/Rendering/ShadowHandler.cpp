@@ -25,7 +25,6 @@
 #include "System/Matrix44f.h"
 #include "System/SpringMath.h"
 #include "System/StringUtil.h"
-#include "System/TimeProfiler.h"
 #include "System/Log/ILog.h"
 
 #include <fmt/format.h>
@@ -34,6 +33,7 @@ CONFIG(int, Shadows).defaultValue(2).headlessValue(-1).minimumValue(-1).safemode
 CONFIG(int, ShadowMapSize).defaultValue(CShadowHandler::DEF_SHADOWMAP_SIZE).minimumValue(32).description("Sets the resolution of shadows. Higher numbers increase quality at the cost of performance.");
 CONFIG(int, ShadowProjectionMode).defaultValue(CShadowHandler::SHADOWPROMODE_CAM_CENTER);
 CONFIG(bool, ShadowColorMode).defaultValue(true).description("Whether the colorbuffer of shadowmap FBO is RGB vs greyscale(to conserve some VRAM)");
+
 CShadowHandler shadowHandler;
 
 void CShadowHandler::Reload(const char* argv)
@@ -112,13 +112,6 @@ void CShadowHandler::Init()
 	if (tmpFirstInit)
 		shadowsSupported = true;
 
-	if (GLAD_GL_ARB_timer_query) {
-		glGenQueries(NUM_GPU_TIME_QUERIES, gpuTimeQueries.data());
-		gpuTimeQueryIssued.fill(false);
-		gpuTimeQueryIdx = 0;
-		gpuTimeQueryActive = false;
-	}
-
 	LoadProjectionMatrix(CCameraHandler::GetCamera(CCamera::CAMTYPE_SHADOW));
 
 	if (shadowConfig > 0)
@@ -127,11 +120,6 @@ void CShadowHandler::Init()
 
 void CShadowHandler::Kill()
 {
-	if (gpuTimeQueries[0] != 0) {
-		glDeleteQueries(NUM_GPU_TIME_QUERIES, gpuTimeQueries.data());
-		gpuTimeQueries.fill(0);
-	}
-
 	FreeFBOAndTextures();
 	shaderHandler->ReleaseProgramObjects("[ShadowHandler]");
 	shadowGenProgs.fill(nullptr);
@@ -445,44 +433,6 @@ bool CShadowHandler::InitFBOAndTextures()
 	return status;
 }
 
-void CShadowHandler::BeginGpuTimer()
-{
-	if (gpuTimeQueries[0] == 0 || !globalRendering->drawDebug)
-		return;
-
-	static TimerNameRegistrar tnr("Draw::World::CreateShadows::GPU");
-	constexpr auto nameHash = hashString("Draw::World::CreateShadows::GPU");
-
-	// the slot being reused was issued NUM_GPU_TIME_QUERIES frames ago;
-	// harvest it if the GPU is done, otherwise the sample is just dropped
-	const uint32_t query = gpuTimeQueries[gpuTimeQueryIdx];
-
-	if (gpuTimeQueryIssued[gpuTimeQueryIdx]) {
-		GLuint available = 0;
-		glGetQueryObjectuiv(query, GL_QUERY_RESULT_AVAILABLE, &available);
-
-		if (available != 0) {
-			GLuint64 elapsedNs = 0;
-			glGetQueryObjectui64v(query, GL_QUERY_RESULT, &elapsedNs);
-			CTimeProfiler::GetInstance().AddTime(nameHash, spring_gettime(), spring_time::fromNanoSecs(elapsedNs));
-		}
-	}
-
-	glBeginQuery(GL_TIME_ELAPSED, query);
-	gpuTimeQueryIssued[gpuTimeQueryIdx] = true;
-	gpuTimeQueryActive = true;
-}
-
-void CShadowHandler::EndGpuTimer()
-{
-	if (!gpuTimeQueryActive)
-		return;
-
-	glEndQuery(GL_TIME_ELAPSED);
-	gpuTimeQueryActive = false;
-	gpuTimeQueryIdx = (gpuTimeQueryIdx + 1) % NUM_GPU_TIME_QUERIES;
-}
-
 void CShadowHandler::DrawShadowPasses()
 {
 	inShadowPass = true;
@@ -493,17 +443,18 @@ void CShadowHandler::DrawShadowPasses()
 
 	if (eventHandler.HasDrawWorldShadowClients()) {
 		eventHandler.DrawWorldShadow();
+		// its color writes are discarded, the buffer only holds the transparent-shadow layer
+		shadowColorDirty = true;
+	}
 
-		// whatever the callin wrote to the color buffer is discarded, as it
-		// always was (the buffer only holds the transparent-shadow layer)
+	if (shadowColorDirty) {
 		EnableColorOutput(true);
 		glClearColor(1.0f, 1.0f, 1.0f, 0.0f);
 		glClear(GL_COLOR_BUFFER_BIT);
 		shadowColorDirty = false;
 	}
 
-	// depth-only until the transparent pass; the depth buffer (and, when
-	// needed, the color buffer) was cleared in CreateShadows already
+	// depth-only until the transparent pass
 	EnableColorOutput(false);
 
 	if ((shadowGenBits & SHADOWGEN_BIT_TREE) != 0) {
@@ -693,7 +644,6 @@ void CShadowHandler::CreateShadows()
 	//   context switches (which are one of the slowest OpenGL operations!)
 	//   together with VP restoration
 	smOpaqFBO.Bind();
-	BeginGpuTimer();
 
 	glDisable(GL_BLEND);
 	glDisable(GL_LIGHTING);
@@ -705,24 +655,9 @@ void CShadowHandler::CreateShadows()
 	glDepthMask(GL_TRUE);
 	glEnable(GL_DEPTH_TEST);
 
-	{
-		// single combined clear; the color buffer only holds transparent
-		// shadows and stays all-white unless something drew into it last
-		// pass, so skip touching it (and its bandwidth) when it is clean
-		// (with DrawWorldShadow listeners it is cleared after that callin
-		// instead, see DrawShadowPasses)
-		GLbitfield clearBits = GL_DEPTH_BUFFER_BIT;
-
-		if (shadowColorDirty && !eventHandler.HasDrawWorldShadowClients()) {
-			EnableColorOutput(true);
-			glClearColor(1.0f, 1.0f, 1.0f, 0.0f);
-			clearBits |= GL_COLOR_BUFFER_BIT;
-			shadowColorDirty = false;
-		}
-
-		glClear(clearBits);
-		EnableColorOutput(false);
-	}
+	// the color buffer is cleared in DrawShadowPasses, when needed
+	glClear(GL_DEPTH_BUFFER_BIT);
+	EnableColorOutput(false);
 
 
 	//flickers without it. Why?
@@ -743,8 +678,6 @@ void CShadowHandler::CreateShadows()
 
 	//revert to default, EnableColorOutput(true) is not enough
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-
-	EndGpuTimer();
 }
 
 void CShadowHandler::EnableColorOutput(bool enable) const

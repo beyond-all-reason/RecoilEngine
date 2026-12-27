@@ -557,9 +557,7 @@ void CProjectileDrawer::UpdateDrawFlags()
 		if (drawShadowPass && p->castShadow && camShadow->InView(p->drawPos, drawRadius)) {
 			p->SetSortDist(CCamera::CAMTYPE_SHADOW, camShadow->ProjectedDistance(p->drawPos));
 
-			// a particle's shadow can only be as large on screen as the particle
-			// itself would be at its distance from the viewer; below a few pixels
-			// it is invisible but still costs a full quad-generation + draw
+			// skip the shadows of particles that are only a few pixels large at their distance from the viewer
 			const bool shadowVisible = hasModel || (shadowMinPixels <= 0.0f) ||
 				(drawRadius >= shadowMinPixels * std::max(1.0f, camPlayer->ProjectedDistance(p->drawPos)) * playerLPPScale);
 
@@ -569,7 +567,7 @@ void CProjectileDrawer::UpdateDrawFlags()
 				p->AddDrawFlag(DrawFlags::SO_SHTRAN_FLAG);
 
 			// Special case of piece projectile, since it has a model and fire particle
-			if (p->piece && shadowVisible)
+			if (p->piece)
 				p->AddDrawFlag(DrawFlags::SO_SHTRAN_FLAG);
 
 			if (p->HasDrawFlag(DrawFlags::SO_SHTRAN_FLAG))
