@@ -11,6 +11,7 @@
 #include "Sim/Units/UnitHandler.h"
 #include "Sim/Units/UnitLoader.h"
 #include "Sim/Features/Feature.h"
+#include "Sim/Features/FeatureHandler.h"
 #include "Sim/Misc/GlobalSynced.h"
 #include "Sim/Misc/TeamHandler.h"
 #include "Net/GameServer.h"
@@ -327,6 +328,26 @@ bool CAICheats::IsUnitParalyzed(int unitId) const
 
 	if (unit != nullptr)
 		return unit->IsStunned();
+
+	return false;
+}
+
+bool CAICheats::IsUnitReclaimable(int unitId) const
+{
+	const CUnit* unit = GetUnit(unitId);
+
+	if (unit != nullptr)
+		return unit->isReclaimable;
+
+	return false;
+}
+
+bool CAICheats::IsFeatureReclaimable(int featureId) const
+{
+	const CFeature* feature = featureHandler.GetFeature(featureId);
+
+	if (feature != nullptr)
+		return feature->isReclaimable;
 
 	return false;
 }
