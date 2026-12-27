@@ -102,7 +102,7 @@ void CSpringController::FreezeCamHeight() {
 	camPos.y = std::max(camPos.y, CGround::GetHeightReal(camPos.x, camPos.z, false) + 5.0f);
 
 	// raycast to ground to simulate camera movement and find new point of focus
-	const float distToGround = CGround::LineGroundCol(camPos, camPos + dir * 150000.0f, false);
+	const float distToGround = CGround::LineGroundCol(camPos, camPos + dir * CCamera::maxGroundDistance, false);
 	// FIXME camera focus is now first ground intersection which is not what we want
 	// when there's a hill blocking the view
 	const float3 newGroundPos = camPos + dir * distToGround;
