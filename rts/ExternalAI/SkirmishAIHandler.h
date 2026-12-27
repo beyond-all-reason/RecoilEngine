@@ -100,7 +100,7 @@ public:
 	 */
 	bool RemoveSkirmishAI(const size_t skirmishAIId);
 
-	bool HasSkirmishAIsInTeam(const int teamId, const int hostPlayerId = -1) const;
+	bool HasSkirmishAIsInTeam(const int teamId) const { return (numTeamSkirmishAIs[teamId] > 0); }
 
 	size_t GetNumSkirmishAIs() const { return numSkirmishAIs; }
 	// size_t GetNumSkirmishAIsInTeam(const int teamId, const int hostPlayerId = -1) const { ... }
@@ -201,6 +201,8 @@ private:
 	// the current local AI ID that is executing, MAX_AIS if none (e.g. LuaUI)
 	uint8_t currentAIId = MAX_AIS;
 	uint8_t numSkirmishAIs = 0;
+	/// number of active Skirmish AIs per team
+	std::array<uint8_t, MAX_TEAMS> numTeamSkirmishAIs = {};
 
 	bool gameInitialized = false;
 };
