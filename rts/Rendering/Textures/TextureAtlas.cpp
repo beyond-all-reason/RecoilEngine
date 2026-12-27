@@ -118,6 +118,10 @@ size_t CTextureAtlas::AddTexFromFile(std::string texName, const std::string& fil
 		return (it->second);
 	}
 
+#ifdef HEADLESS
+	// Projectiles still look up atlas entries by name, including aliases for the same file.
+	return (files[lcFile] = AddTex(std::move(texName), 2, 2, RGBA32));
+#else
 	CBitmap bitmap;
 	if (!bitmap.Load(file)) {
 		bitmap.Alloc(2, 2, 4);
@@ -129,6 +133,7 @@ size_t CTextureAtlas::AddTexFromFile(std::string texName, const std::string& fil
 		throw content_error("Unsupported bitmap format in file " + file);
 
 	return (files[lcFile] = AddTexFromMem(std::move(texName), bitmap.xsize, bitmap.ysize, RGBA32, bitmap.GetRawMem()));
+#endif
 }
 
 
