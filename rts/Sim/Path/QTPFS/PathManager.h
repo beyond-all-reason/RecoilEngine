@@ -3,6 +3,7 @@
 #ifndef QTPFS_PATHMANAGER_HDR
 #define QTPFS_PATHMANAGER_HDR
 
+#include <string>
 #include <vector>
 
 #include "Sim/Misc/ModInfo.h"
@@ -50,6 +51,8 @@ namespace QTPFS {
 
 		std::int32_t GetPathFinderType() const override { return QTPFS_TYPE; }
 		std::uint32_t GetPathCheckSum() const override { return pfsCheckSum; }
+
+		void RemoveCacheFiles() override;
 
 		std::int64_t Finalize() override;
 		std::int64_t PostFinalizeRefresh() override;
@@ -183,6 +186,7 @@ namespace QTPFS {
 
 	private:
 		PathCache pathCache;
+		std::string initialCacheFile;
 
 		// per thread data
 		std::vector<SearchThreadData> searchThreadData;
