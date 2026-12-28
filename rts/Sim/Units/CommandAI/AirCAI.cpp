@@ -17,6 +17,7 @@
 #include "Sim/Weapons/WeaponDefHandler.h"
 #include "System/EventHandler.h"
 #include "System/SpringMath.h"
+#include "System/SafeUtil.h"
 #include "System/Log/ILog.h"
 #include "System/StringUtil.h"
 
@@ -397,7 +398,7 @@ void CAirCAI::ExecuteAttack(Command& c)
 	}
 
 	if (inCommand == CMD_ATTACK) {
-		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(int(c.GetParam(0))) == 0)) {
+		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(spring::SyncedFloatToInt(c.GetParam(0))) == 0)) {
 			StopMoveAndFinishCommand();
 			return;
 		}
