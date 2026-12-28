@@ -562,6 +562,14 @@ endif()
 	add_spring_test(${test_name} "${test_src}" "${test_libs}" "${test_flags}")
 
 ################################################################################
+### SaturatingArithmetic
+	set(test_name SaturatingArithmetic)
+	set(test_src "${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testSaturatingArithmetic.cpp" ${test_Common_sources})
+	set(test_libs "")
+	set(test_flags "-DNOT_USING_CREG -DNOT_USING_STREFLOP -DBUILDING_AI")
+	add_spring_test(${test_name} "${test_src}" "${test_libs}" "${test_flags}")
+
+################################################################################
 ### SQRT
 	set(test_name SQRT)
 	set(test_src
@@ -576,6 +584,18 @@ endif()
 			${WINMM_LIBRARY}
 		)
 	set(test_flags "-DNOT_USING_CREG -DBUILDING_AI")
+	add_spring_test(${test_name} "${test_src}" "${test_libs}" "${test_flags}")
+
+################################################################################
+### SafeUtil
+	set(test_name SafeUtil)
+	set(test_src
+			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testSafeUtil.cpp"
+			"${CMAKE_CURRENT_SOURCE_DIR}/other/benchmarkSafeUtil.cpp"
+			${test_Common_sources}
+		)
+	set(test_libs "")
+	set(test_flags "-DNOT_USING_CREG -DNOT_USING_STREFLOP -DBUILDING_AI")
 	add_spring_test(${test_name} "${test_src}" "${test_libs}" "${test_flags}")
 
 ################################################################################
