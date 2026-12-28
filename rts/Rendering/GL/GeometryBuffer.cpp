@@ -28,6 +28,8 @@ void GL::GeometryBuffer::Init(bool ctor) {
 	bound = false;
 	msaa |= configHandler->GetBool("AllowMultiSampledFrameBuffers");
 	msaa &= globalRendering->supportMSAAFrameBuffer;
+	// composite passes sample the color attachment with a plain sampler2D
+	hasColorTex &= !msaa;
 }
 
 void GL::GeometryBuffer::Kill(bool dtor) {
@@ -76,6 +78,9 @@ void GL::GeometryBuffer::DetachTextures(const bool init) {
 
 	// detach only actually attached textures, ATI drivers might crash
 	for (unsigned int i = 0; i < (ATTACHMENT_COUNT - 1); ++i) {
+		if (bufferTextureIDs[i] == 0)
+			continue;
+
 		buffer.Detach(GL_COLOR_ATTACHMENT0_EXT + i);
 	}
 
@@ -117,8 +122,12 @@ void GL::GeometryBuffer::DrawDebug(const unsigned int texID, const float2 texMin
 bool GL::GeometryBuffer::Create(const int2 size) {
 	RECOIL_DETAILED_TRACY_ZONE;
 	const unsigned int texTarget = GetTextureTarget();
+	createdEmitFormat = emitFormat;
 
 	for (unsigned int n = 0; n < ATTACHMENT_COUNT; n++) {
+		if (n == ATTACHMENT_COLORTEX && !hasColorTex)
+			continue;
+
 		glGenTextures(1, &bufferTextureIDs[n]);
 		glBindTexture(texTarget, bufferTextureIDs[n]);
 
@@ -137,10 +146,12 @@ bool GL::GeometryBuffer::Create(const int2 size) {
 
 			bufferAttachments[n] = GL_DEPTH_ATTACHMENT_EXT;
 		} else {
+			const GLenum format = (n == ATTACHMENT_EMITTEX)? emitFormat: GL_RGBA8;
+
 			if (texTarget == GL_TEXTURE_2D)
-				glTexImage2D(texTarget, 0, GL_RGBA, size.x, size.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+				glTexImage2D(texTarget, 0, format, size.x, size.y, 0, GL_RGBA, (format == GL_RGBA16F)? GL_HALF_FLOAT: GL_UNSIGNED_BYTE, nullptr);
 			else
-				glTexImage2DMultisample(texTarget, globalRendering->msaaLevel, GL_RGBA8, size.x, size.y, GL_TRUE);
+				glTexImage2DMultisample(texTarget, globalRendering->msaaLevel, format, size.x, size.y, GL_TRUE);
 
 			bufferAttachments[n] = GL_COLOR_ATTACHMENT0_EXT + n;
 		}
@@ -153,7 +164,8 @@ bool GL::GeometryBuffer::Create(const int2 size) {
 	glBindTexture(GetTextureTarget(), 0);
 	// define the attachments we are going to draw into
 	// note: the depth-texture attachment does not count
-	// here and will be GL_NONE implicitly!
+	// here and will be GL_NONE implicitly, same as any
+	// skipped attachment slot!
 	glDrawBuffers(ATTACHMENT_COUNT - 1, &bufferAttachments[0]);
 
 	// FBO must have been valid from point of construction
@@ -187,7 +199,7 @@ bool GL::GeometryBuffer::Update(const bool init) {
 		// FBO was already initialized (during init or from Lua)
 		// so it will have attachments -> check if they need to
 		// be regenerated, eg. if a window resize event happened
-		if (prevBufferSize == currBufferSize)
+		if (prevBufferSize == currBufferSize && createdEmitFormat == emitFormat)
 			return true;
 
 		DetachTextures(init);

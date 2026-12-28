@@ -3,6 +3,7 @@
 #include "MoveDefHandler.h"
 #include "Lua/LuaParser.h"
 #include "Map/MapInfo.h"
+#include "Map/MapPosition.h"
 #include "MoveMath/MoveMath.h"
 #include "Sim/Misc/YardmapStatusEffectsMap.h"
 #include "Sim/Misc/GlobalConstants.h"
@@ -51,7 +52,7 @@ CR_REG_METADATA(MoveDef, (
 
 	CR_MEMBER(followGround),
 	CR_MEMBER(isSubmarine),
-	CR_MEMBER(isSubmersible),
+	CR_MEMBER(hasUnderwaterCollision),
 
 	CR_MEMBER(overrideUnitWaterline),
 
@@ -343,7 +344,7 @@ MoveDef::MoveDef(const LuaTable& moveDefTable): MoveDef() {
 	}
 
 	height = std::max(1, moveDefTable.GetInt("height", defaultHeight));
-	isSubmersible = (isSubmarine || (followGround && depth > height));
+	hasUnderwaterCollision = (isSubmarine || (followGround && depth > height) || (waterline > 0 && maxWaterDepth > waterline));
 	allowDirectionalPathing = moveDefTable.GetBool("allowDirectionalPathing", allowDirectionalPathing);
 	preferShortestPath = moveDefTable.GetBool("preferShortestPath", preferShortestPath);
 }
@@ -635,6 +636,8 @@ bool MoveDef::TestMoveSquareRange(
 ) const {
 	RECOIL_DETAILED_TRACY_ZONE;
 	assert(testTerrain || testObjects);
+	if (!IsSafeMapPosition(rangeMins))
+		return false;
 
 	const int xmid = int(rangeMins.x / SQUARE_SIZE);
 	const int zmid = int(rangeMins.z / SQUARE_SIZE);
@@ -689,6 +692,8 @@ bool MoveDef::TestMovePositionForObjects(
 	int thread
 ) const {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (!IsSafeMapPosition(testMovePos))
+		return false;
 	const int xmid = int(testMovePos.x / SQUARE_SIZE);
 	const int zmid = int(testMovePos.z / SQUARE_SIZE);
 
@@ -716,6 +721,8 @@ bool MoveDef::TestMovePositionForObjects(
 }
 
 bool MoveDef::IsInExitOnly(const float3 testMovePos) const {
+	if (!IsSafeMapPosition(testMovePos))
+		return false;
 	const int xmid = int(testMovePos.x / SQUARE_SIZE);
 	const int zmid = int(testMovePos.z / SQUARE_SIZE);
 

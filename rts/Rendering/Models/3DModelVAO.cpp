@@ -12,8 +12,31 @@
 #include "Sim/Units/Unit.h"
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Features/Feature.h"
+#include "System/Exceptions.h"
+#include "System/Log/ILog.h"
 
 #include "System/Misc/TracyDefs.h"
+
+#include <fmt/format.h>
+
+namespace {
+	// The VAO attribute pointers are offsets into the GL buffers, so the model VAO cannot use
+	// the main-memory copy that a VBO falls back to when its GL allocation fails. Without this
+	// check, loading continues and the first model draw crashes inside the GL driver.
+	void CheckGPUAllocation(const VBO& vbo, size_t reqSize, const char* dataName)
+	{
+		// headless builds support no buffer type, there every VBO uses main memory by design
+		if (!vbo.IsSupported() || !vbo.IsSysMemFallback())
+			return;
+
+		if (vbo.bound)
+			vbo.Unbind();
+
+		const std::string msg = fmt::format("Out of GPU memory: could not allocate {:.1f} MB for model {} data", reqSize / (1024.0 * 1024.0), dataName);
+		LOG_L(L_ERROR, "[S3DModelVAO::UploadVBOs] %s", msg.c_str());
+		throw content_error(msg);
+	}
+}
 
 
 void S3DModelVAO::EnableAttribs(bool inst) const
@@ -31,6 +54,11 @@ void S3DModelVAO::EnableAttribs(bool inst) const
 		glVertexAttribPointer (3, 3, GL_FLOAT       , false, sizeof(SVertexData), (const void*)offsetof(SVertexData, tTangent    ));
 		glVertexAttribPointer (4, 4, GL_FLOAT       , false, sizeof(SVertexData), (const void*)offsetof(SVertexData, texCoords[0]));
 		glVertexAttribIPointer(5, 3, GL_UNSIGNED_INT,        sizeof(SVertexData), (const void*)offsetof(SVertexData, boneIDsLow  ));
+
+		// last guaranteed slot, Lua VAOs on this buffer put their instance attribs from 6 up
+		glEnableVertexAttribArray(15);
+		glVertexAttribDivisor(15, 0);
+		glVertexAttribPointer (15, 4, GL_UNSIGNED_BYTE, true , sizeof(SVertexData), (const void*)offsetof(SVertexData, color       ));
 	}
 	else {
 		for (int i = 6; i <= 6; ++i) {
@@ -50,6 +78,8 @@ void S3DModelVAO::DisableAttribs() const
 		glDisableVertexAttribArray(i);
 		glVertexAttribDivisor(i, 0);
 	}
+
+	glDisableVertexAttribArray(15);
 }
 
 S3DModelVAO::S3DModelVAO()
@@ -165,12 +195,16 @@ void S3DModelVAO::UploadVBOs()
 	static constexpr size_t MEM_STEP = 8 * 1024 * 1024;
 	bool reinitVAO = (vao.GetIdRaw() == 0);
 
+	// allocated by the constructor, checked here so that a failure stops the load at the same point
+	CheckGPUAllocation(instVBO, instVBO.GetSize(), "instance");
+
 	if (vertData.size() > vertUploadIndex) {
 		assert(!safeToDeleteVectors);
 		vertVBO.Bind();
 		const size_t reqSize = AlignUp(std::max(vertData.size(), S3DModelVAO::VERT_SIZE0) * sizeof(SVertexData), MEM_STEP);
 		reinitVAO |= (reqSize > vertVBO.GetSize());
 		vertVBO.Resize(reqSize, GL_STATIC_DRAW); //noop if size hasn't changed, will copy data if changed
+		CheckGPUAllocation(vertVBO, reqSize, "vertex");
 		vertVBO.SetBufferSubData(vertUploadIndex * sizeof(SVertexData), (vertData.size() - vertUploadIndex) * sizeof(SVertexData), vertData.data() + vertUploadIndex);
 		vertVBO.Unbind();
 		vertUploadIndex = vertData.size();
@@ -183,6 +217,7 @@ void S3DModelVAO::UploadVBOs()
 		const size_t reqSize = AlignUp(std::max(indxData.size(), S3DModelVAO::INDX_SIZE0) * sizeof(   uint32_t), MEM_STEP);
 		reinitVAO |= (reqSize > indxVBO.GetSize());
 		indxVBO.Resize(reqSize, GL_STATIC_DRAW); //noop if size hasn't changed, will copy data if changed
+		CheckGPUAllocation(indxVBO, reqSize, "index");
 		indxVBO.SetBufferSubData(indxUploadIndex * sizeof(   uint32_t), (indxData.size() - indxUploadIndex) * sizeof(   uint32_t), indxData.data() + indxUploadIndex);
 		indxVBO.Unbind();
 		indxUploadIndex = indxData.size();
@@ -286,14 +321,28 @@ void S3DModelVAO::DrawElements(GLenum prim, uint32_t vboIndxStart, uint32_t vboI
 	glDrawElements(prim, vboIndxCount, GL_UNSIGNED_INT, indxVBO.GetPtr(vboIndxStart * sizeof(uint32_t)));
 }
 
+bool S3DModelVAO::EmplaceInstance(uint32_t indexStart, uint32_t indexCount, uint32_t traIndex, uint16_t paletteIndex, uint16_t numPieces, uint32_t uniIndex, uint32_t bposeIndex)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	if (traIndex == TransformsMemStorage::INVALID_INDEX || bposeIndex == TransformsMemStorage::INVALID_INDEX)
+		return false;
+
+	modelDataToInstance[SIndexAndCount{ indexStart, indexCount }].emplace_back(SInstanceData(
+		traIndex,
+		paletteIndex,
+		numPieces,
+		uniIndex,
+		bposeIndex
+	));
+
+	return true;
+}
+
 template<typename TObj>
 bool S3DModelVAO::AddToSubmissionImpl(const TObj* obj, uint32_t indexStart, uint32_t indexCount, uint16_t paletteIndex)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	const auto traIndex = transformsUploader.GetElemOffset(obj);
-	if (traIndex == TransformsMemStorage::INVALID_INDEX)
-		return false;
-
 	const auto uniIndex = modelUniformsStorage.GetObjOffset(obj); //doesn't need to exist for defs and models. Don't check for validity
 
 	uint16_t numPieces = 0;
@@ -307,19 +356,14 @@ bool S3DModelVAO::AddToSubmissionImpl(const TObj* obj, uint32_t indexStart, uint
 		bposeIndex = transformsUploader.GetElemOffset(obj->model);
 	}
 
-	if (bposeIndex == TransformsMemStorage::INVALID_INDEX)
-		return false;
-
-	auto& modelInstanceData = modelDataToInstance[SIndexAndCount{ indexStart, indexCount }];
-	modelInstanceData.emplace_back(SInstanceData(
+	return EmplaceInstance(
+		indexStart, indexCount,
 		static_cast<uint32_t>(traIndex),
 		paletteIndex,
 		numPieces,
 		static_cast<uint32_t>(uniIndex),
 		static_cast<uint32_t>(bposeIndex)
-	));
-
-	return true;
+	);
 }
 
 bool S3DModelVAO::AddToSubmission(const S3DModel* model, uint16_t paletteIndex)
@@ -361,6 +405,22 @@ bool S3DModelVAO::AddToSubmission(const UnitDef* unitDef, uint16_t paletteIndex)
 	assert(model);
 
 	return AddToSubmissionImpl(unitDef, model->indxStart, model->indxCount, paletteIndex);
+}
+
+bool S3DModelVAO::AddStaticInstance(const S3DModel* model, uint32_t worldTransformOffset, uint16_t paletteIndex)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	assert(model);
+
+	// the world transform is the caller-supplied slot; pieces are read from the model bind pose
+	return EmplaceInstance(
+		model->indxStart, model->indxCount,
+		worldTransformOffset,
+		paletteIndex,
+		static_cast<uint16_t>(model->numPieces),
+		static_cast<uint32_t>(modelUniformsStorage.GetObjOffset(model)),
+		static_cast<uint32_t>(transformsUploader.GetElemOffset(model))
+	);
 }
 
 

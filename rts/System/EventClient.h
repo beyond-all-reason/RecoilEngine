@@ -38,6 +38,7 @@ struct FeatureDef;
 class LuaMaterial;
 struct WeaponDef;
 struct SResourcePack;
+namespace NanoParticles { struct Event; }
 
 // The distinct layouts a build-drag can produce, as answered to the GetBuildShape
 // event. A shape is described purely by its geometry; how one gets picked
@@ -129,6 +130,7 @@ class CEventClient
 
 		virtual void GamePreload() {}
 		virtual void GameStart() {}
+		virtual void GameLoaded() {}
 		virtual void GameOver(const std::vector<unsigned char>& winningAllyTeams) {}
 		virtual void GamePaused(int playerID, bool paused) {}
 		virtual void GameFrame(int gameFrame) {}
@@ -151,6 +153,9 @@ class CEventClient
 		virtual void UnitDestroyed(const CUnit* unit, const CUnit* attacker, int weaponDefID) {}
 		virtual void UnitTaken(const CUnit* unit, int oldTeam, int newTeam) {}
 		virtual void UnitGiven(const CUnit* unit, int oldTeam, int newTeam) {}
+
+		virtual void UnitSelfDestructStarted(const CUnit* unit, float remainingSeconds) {}
+		virtual void UnitSelfDestructCancelled(const CUnit* unit, float remainingSeconds) {}
 
 		virtual void UnitIdle(const CUnit* unit) {}
 		virtual void UnitCommand(const CUnit* unit, const Command& command, int playerNum, bool fromSynced, bool fromLua) {}
@@ -298,8 +303,11 @@ class CEventClient
 		virtual void Save(zipFile archive);
 
 		virtual void Update();
+		virtual void UpdateTimeOffset(float& timeOffset, float drawSimRatio, float& presentedUpdateSecs);
+		virtual void NanoParticleUpdate(const std::vector<NanoParticles::Event>& events) {}
 		virtual void UnsyncedHeightMapUpdate(const SRectangle& rect);
 
+		virtual void KeyBindingsChanged();
 		virtual bool KeyMapChanged();
 		virtual bool KeyPress(int keyCode, int scanCode, bool isRepeat);
 		virtual bool KeyRelease(int keyCode, int scanCode);
@@ -328,6 +336,7 @@ class CEventClient
 		virtual void MiniMapStateChanged(const bool isMinimized, const bool isMaximized, const bool isSlaved);
 		virtual void MiniMapGeometryChanged(const int2 newPos, const int2 newDim, const int2 oldPos, const int2 oldDim);
 		virtual bool CommandNotify(const Command& cmd);
+		virtual bool AllowQuit();
 
 		virtual bool AddConsoleLine(const std::string& msg, const std::string& section, int level);
 
@@ -383,6 +392,7 @@ class CEventClient
 		virtual bool DrawShield(const CUnit* unit, const CWeapon* weapon) { return false; }
 		virtual bool DrawProjectile(const CProjectile* projectile) { return false; }
 		virtual bool DrawMaterial(const LuaMaterial* material) { return false; }
+		virtual bool DrawSceneDisplay() { return false; }
 
 		virtual void DrawOpaqueUnitsLua(bool deferredPass, bool drawReflection, bool drawRefraction) {}
 		virtual void DrawOpaqueFeaturesLua(bool deferredPass, bool drawReflection, bool drawRefraction) {}
