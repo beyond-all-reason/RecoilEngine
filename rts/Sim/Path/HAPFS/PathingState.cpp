@@ -27,6 +27,7 @@
 #include "System/FileSystem/FileSystem.h"
 #include "System/FileSystem/FileQueryFlags.h"
 #include "System/Platform/Threading.h"
+#include "System/SafeUtil.h"
 #include "System/StringUtil.h"
 #include "System/Threading/ThreadPool.h" // for_mt
 
@@ -924,10 +925,16 @@ void PathingState::PromotePathForCurrentFrame(
 	)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	int2 strtBlock = {int(startPosition.x / BLOCK_PIXEL_SIZE), int(startPosition.z / BLOCK_PIXEL_SIZE)};;
-	int2 goalBlock = {int(goalPosition.x / BLOCK_PIXEL_SIZE), int(goalPosition.z / BLOCK_PIXEL_SIZE)};
+	const int2 startBlock = {
+		spring::SyncedFloatToInt(startPosition.x / BLOCK_PIXEL_SIZE),
+		spring::SyncedFloatToInt(startPosition.z / BLOCK_PIXEL_SIZE)
+	};
+	const int2 goalBlock = {
+		spring::SyncedFloatToInt(goalPosition.x / BLOCK_PIXEL_SIZE),
+		spring::SyncedFloatToInt(goalPosition.z / BLOCK_PIXEL_SIZE)
+	};
 
-	pathCache[synced]->AddPath(path, result, strtBlock, goalBlock, goalRadius, pathType);
+	pathCache[synced]->AddPath(path, result, startBlock, goalBlock, goalRadius, pathType);
 }
 
 std::uint32_t PathingState::CalcHash(const char* caller) const
