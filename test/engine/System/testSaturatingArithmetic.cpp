@@ -25,22 +25,22 @@ static_assert(spring::SaturatingMultiply<std::uint8_t>(16, 16) == 255);
 TEMPLATE_TEST_CASE("Saturating integer arithmetic", "", int, std::int64_t, unsigned, std::uint64_t)
 {
 	using T = TestType;
-	constexpr T max = std::numeric_limits<T>::max();
+	constexpr T MAX_VALUE = std::numeric_limits<T>::max();
 	CHECK(spring::SaturatingAdd(T(100), T(25)) == 125);
-	CHECK(spring::SaturatingAdd(max, T(0)) == max);
-	CHECK(spring::SaturatingAdd(max, T(1)) == max);
-	CHECK(spring::SaturatingMultiply(max, T(0)) == 0);
-	CHECK(spring::SaturatingMultiply(max, T(1)) == max);
-	CHECK(spring::SaturatingMultiply(max, T(2)) == max);
+	CHECK(spring::SaturatingAdd(MAX_VALUE, T(0)) == MAX_VALUE);
+	CHECK(spring::SaturatingAdd(MAX_VALUE, T(1)) == MAX_VALUE);
+	CHECK(spring::SaturatingMultiply(MAX_VALUE, T(0)) == 0);
+	CHECK(spring::SaturatingMultiply(MAX_VALUE, T(1)) == MAX_VALUE);
+	CHECK(spring::SaturatingMultiply(MAX_VALUE, T(2)) == MAX_VALUE);
 
 	if constexpr (std::signed_integral<T>) {
-		constexpr T min = std::numeric_limits<T>::min();
-		CHECK(spring::SaturatingAdd(min, T(-1)) == min);
-		CHECK(spring::SaturatingAdd(min, max) == -1);
-		CHECK(spring::SaturatingMultiply(min, T(-1)) == max);
-		CHECK(spring::SaturatingMultiply(T(-1), min) == max);
-		CHECK(spring::SaturatingMultiply(min, T(2)) == min);
-		CHECK(spring::SaturatingMultiply(T(2), min) == min);
+		constexpr T MIN_VALUE = std::numeric_limits<T>::min();
+		CHECK(spring::SaturatingAdd(MIN_VALUE, T(-1)) == MIN_VALUE);
+		CHECK(spring::SaturatingAdd(MIN_VALUE, MAX_VALUE) == -1);
+		CHECK(spring::SaturatingMultiply(MIN_VALUE, T(-1)) == MAX_VALUE);
+		CHECK(spring::SaturatingMultiply(T(-1), MIN_VALUE) == MAX_VALUE);
+		CHECK(spring::SaturatingMultiply(MIN_VALUE, T(2)) == MIN_VALUE);
+		CHECK(spring::SaturatingMultiply(T(2), MIN_VALUE) == MIN_VALUE);
 		CHECK(spring::SaturatingMultiply(T(-2), T(-3)) == 6);
 	}
 }

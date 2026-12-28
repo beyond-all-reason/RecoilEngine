@@ -20,12 +20,12 @@ namespace spring {
 #if defined(__cpp_lib_saturation_arithmetic) && __cpp_lib_saturation_arithmetic >= 202603L
 		return std::saturating_add(lhs, rhs);
 #else
-		constexpr T max = std::numeric_limits<T>::max();
-		constexpr T min = std::numeric_limits<T>::min();
-		if (rhs > 0 && lhs > max - rhs)
-			return max;
-		if (rhs < 0 && lhs < min - rhs)
-			return min;
+		constexpr T MAX_VALUE = std::numeric_limits<T>::max();
+		constexpr T MIN_VALUE = std::numeric_limits<T>::min();
+		if (rhs > 0 && lhs > MAX_VALUE - rhs)
+			return MAX_VALUE;
+		if (rhs < 0 && lhs < MIN_VALUE - rhs)
+			return MIN_VALUE;
 		return lhs + rhs;
 #endif
 	}
@@ -36,19 +36,19 @@ namespace spring {
 #if defined(__cpp_lib_saturation_arithmetic) && __cpp_lib_saturation_arithmetic >= 202603L
 		return std::saturating_mul(lhs, rhs);
 #else
-		constexpr T max = std::numeric_limits<T>::max();
-		constexpr T min = std::numeric_limits<T>::min();
-		// Divide min only by positive operands to avoid min / -1.
+		constexpr T MAX_VALUE = std::numeric_limits<T>::max();
+		constexpr T MIN_VALUE = std::numeric_limits<T>::min();
+		// Divide MIN_VALUE only by positive operands to avoid MIN_VALUE / -1.
 		if (rhs > 0) {
-			if (lhs > max / rhs)
-				return max;
-			if (lhs < min / rhs)
-				return min;
+			if (lhs > MAX_VALUE / rhs)
+				return MAX_VALUE;
+			if (lhs < MIN_VALUE / rhs)
+				return MIN_VALUE;
 		} else if (rhs < 0) {
-			if (lhs < max / rhs)
-				return max;
-			if (lhs > 0 && rhs < min / lhs)
-				return min;
+			if (lhs < MAX_VALUE / rhs)
+				return MAX_VALUE;
+			if (lhs > 0 && rhs < MIN_VALUE / lhs)
+				return MIN_VALUE;
 		}
 		return lhs * rhs;
 #endif
