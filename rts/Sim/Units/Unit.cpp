@@ -1,5 +1,7 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
+#include <limits>
+
 #include "System/RangesCompat.h"
 #include "UnitDef.h"
 #include "Unit.h"
@@ -632,8 +634,16 @@ void CUnit::UpdatePosErrorParams(bool updateError, bool updateDelta)
 	if (!updateDelta)
 		return;
 
-	if ((--nextPosErrorUpdate) > 0)
+	// Lua's math.huge converts to INT_MIN; x86 decremented it to INT_MAX.
+	if (nextPosErrorUpdate == std::numeric_limits<int>::min()) {
+		nextPosErrorUpdate = std::numeric_limits<int>::max();
 		return;
+	}
+
+	if (nextPosErrorUpdate > 1) {
+		--nextPosErrorUpdate;
+		return;
+	}
 
 	constexpr float errorScale = 1.0f / 256.0f;
 	constexpr float errorMults[] = {1.0f, -1.0f};

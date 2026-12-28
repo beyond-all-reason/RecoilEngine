@@ -593,6 +593,12 @@
 
 	#endif
 
+#elif defined(LUA_CORE)
+	// Lua bit operations depend on the low bits of INT_MIN on overflow.
+	#include "System/SafeUtil.h"
+	#define lua_number2int(i, d)        ((i) = spring::X86FloatToInt(d))
+	#define lua_number2integer(i, d)    lua_number2int(i, d)
+
 /* this option always works, but may be slow */
 #else
 	#define lua_number2int(i, d)        ((i) = (int)(d))

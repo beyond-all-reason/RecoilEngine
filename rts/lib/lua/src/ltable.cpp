@@ -434,9 +434,8 @@ static TValue *newkey (lua_State *L, Table *t, const TValue *key) {
 ** search function for integers
 */
 const TValue *luaH_getnum (Table *t, int key) {
-  /* (1 <= key && key <= t->sizearray) */
-  if (lua_cast(unsigned int, key-1) < lua_cast(unsigned int, t->sizearray))
-    return &t->array[key-1];
+  if (key >= 1 && key <= t->sizearray)
+    return &t->array[key - 1];
   else {
     lua_Number nk = cast_num(key);
     Node *n = hashnum(t, nk);
