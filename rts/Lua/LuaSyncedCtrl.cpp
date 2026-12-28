@@ -77,6 +77,7 @@
 #include "System/EventHandler.h"
 #include "System/ObjectDependenceTypes.h"
 #include "System/Log/ILog.h"
+#include "System/SafeUtil.h"
 
 using std::max;
 
@@ -6375,10 +6376,10 @@ static void ParseParams(lua_State* L, const char* caller, float& factor,
 	}
 
 	// quantize and clamp
-	x1 = std::clamp((int)(fx1 / resolution), 0, maxX);
-	x2 = std::clamp((int)(fx2 / resolution), 0, maxX);
-	z1 = std::clamp((int)(fz1 / resolution), 0, maxZ);
-	z2 = std::clamp((int)(fz2 / resolution), 0, maxZ);
+	x1 = spring::ClampFloatToInt(fx1 / resolution, 0, maxX);
+	x2 = spring::ClampFloatToInt(fx2 / resolution, 0, maxX);
+	z1 = spring::ClampFloatToInt(fz1 / resolution, 0, maxZ);
+	z2 = spring::ClampFloatToInt(fz2 / resolution, 0, maxZ);
 
 }
 
@@ -6551,8 +6552,8 @@ int LuaSyncedCtrl::AddHeightMap(lua_State* L)
 	const float h  = luaL_checkfloat(L, 3);
 
 	// quantize
-	const int x = (int)(xl / SQUARE_SIZE);
-	const int z = (int)(zl / SQUARE_SIZE);
+	const int x = spring::SyncedFloatToInt(xl / SQUARE_SIZE);
+	const int z = spring::SyncedFloatToInt(zl / SQUARE_SIZE);
 
 	// discard invalid coordinates
 	if ((x < 0) || (x > mapDims.mapx) ||
@@ -6601,8 +6602,8 @@ int LuaSyncedCtrl::SetHeightMap(lua_State* L)
 	const float h  = luaL_checkfloat(L, 3);
 
 	// quantize
-	const int x = (int)(xl / SQUARE_SIZE);
-	const int z = (int)(zl / SQUARE_SIZE);
+	const int x = spring::SyncedFloatToInt(xl / SQUARE_SIZE);
+	const int z = spring::SyncedFloatToInt(zl / SQUARE_SIZE);
 
 	// discard invalid coordinates
 	if ((x < 0) || (x > mapDims.mapx) ||
@@ -6853,8 +6854,8 @@ int LuaSyncedCtrl::AddOriginalHeightMap(lua_State* L)
 	const float h  = luaL_checkfloat(L, 3);
 
 	// quantize
-	const int x = (int)(xl / SQUARE_SIZE);
-	const int z = (int)(zl / SQUARE_SIZE);
+	const int x = spring::SyncedFloatToInt(xl / SQUARE_SIZE);
+	const int z = spring::SyncedFloatToInt(zl / SQUARE_SIZE);
 
 	// discard invalid coordinates
 	if ((x < 0) || (x > mapDims.mapx) ||
@@ -6896,8 +6897,8 @@ int LuaSyncedCtrl::SetOriginalHeightMap(lua_State* L)
 	const float h  = luaL_checkfloat(L, 3);
 
 	// quantize
-	const int x = (int)(xl / SQUARE_SIZE);
-	const int z = (int)(zl / SQUARE_SIZE);
+	const int x = spring::SyncedFloatToInt(xl / SQUARE_SIZE);
+	const int z = spring::SyncedFloatToInt(zl / SQUARE_SIZE);
 
 	// discard invalid coordinates
 	if ((x < 0) || (x > mapDims.mapx) ||
@@ -7120,8 +7121,8 @@ int LuaSyncedCtrl::AddSmoothMesh(lua_State* L)
 	const float h  = luaL_checkfloat(L, 3);
 
 	// quantize
-	const int x = (int)(xl / smoothGround.GetResolution());
-	const int z = (int)(zl / smoothGround.GetResolution());
+	const int x = spring::SyncedFloatToInt(xl / smoothGround.GetResolution());
+	const int z = spring::SyncedFloatToInt(zl / smoothGround.GetResolution());
 
 	// discard invalid coordinates
 	if ((x < 0) || (x > smoothGround.GetMaxX() - 1) ||
@@ -7159,8 +7160,8 @@ int LuaSyncedCtrl::SetSmoothMesh(lua_State* L)
 	const float h  = luaL_checkfloat(L, 3);
 
 	// quantize
-	const int x = (int)(xl / smoothGround.GetResolution());
-	const int z = (int)(zl / smoothGround.GetResolution());
+	const int x = spring::SyncedFloatToInt(xl / smoothGround.GetResolution());
+	const int z = spring::SyncedFloatToInt(zl / smoothGround.GetResolution());
 
 	// discard invalid coordinates
 	if ((x < 0) || (x > smoothGround.GetMaxX() - 1) ||
@@ -7237,8 +7238,8 @@ int LuaSyncedCtrl::SetSmoothMeshFunc(lua_State* L)
  */
 int LuaSyncedCtrl::SetMapSquareTerrainType(lua_State* L)
 {
-	const int hx = int(luaL_checkfloat(L, 1) / SQUARE_SIZE);
-	const int hz = int(luaL_checkfloat(L, 2) / SQUARE_SIZE);
+	const int hx = spring::SyncedFloatToInt(luaL_checkfloat(L, 1) / SQUARE_SIZE);
+	const int hz = spring::SyncedFloatToInt(luaL_checkfloat(L, 2) / SQUARE_SIZE);
 
 	if ((hx < 0) || (hx >= mapDims.mapx) || (hz < 0) || (hz >= mapDims.mapy)) {
 		luaL_error(L, "Out of range: x = %d z = %d!", hx, hz);

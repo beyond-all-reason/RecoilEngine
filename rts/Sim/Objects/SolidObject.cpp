@@ -9,6 +9,7 @@
 #include "Sim/Misc/GroundBlockingObjectMap.h"
 #include "Sim/MoveTypes/MoveDefHandler.h"
 #include "Game/GameHelper.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 #include "System/Quaternion.h"
 
@@ -259,10 +260,10 @@ bool CSolidObject::FootPrintOnGround() const {
 
 	const auto fpr = CGameHelper::BuildPosToRect(pos, buildFacing, xsize, zsize);
 	SRectangle hmFpr = {
-		std::clamp(int(fpr.x) / SQUARE_SIZE, 0, mapDims.mapxm1),
-		std::clamp(int(fpr.y) / SQUARE_SIZE, 0, mapDims.mapxm1),
-		std::clamp(int(fpr.z) / SQUARE_SIZE, 0, mapDims.mapym1),
-		std::clamp(int(fpr.w) / SQUARE_SIZE, 0, mapDims.mapym1)
+		spring::ClampFloatToInt(fpr.x / SQUARE_SIZE, 0, mapDims.mapxm1),
+		spring::ClampFloatToInt(fpr.y / SQUARE_SIZE, 0, mapDims.mapxm1),
+		spring::ClampFloatToInt(fpr.z / SQUARE_SIZE, 0, mapDims.mapym1),
+		spring::ClampFloatToInt(fpr.w / SQUARE_SIZE, 0, mapDims.mapym1)
 	};
 
 	for (int z = hmFpr.z1; z <= hmFpr.z2; ++z) {
@@ -324,8 +325,8 @@ int2 CSolidObject::GetMapPosStatic(const float3& position, int xsize, int zsize)
 	RECOIL_DETAILED_TRACY_ZONE;
 	int2 mp;
 
-	mp.x = (int(position.x /*+ SQUARE_SIZE / 2*/) / SQUARE_SIZE) - (xsize / 2);
-	mp.y = (int(position.z /*+ SQUARE_SIZE / 2*/) / SQUARE_SIZE) - (zsize / 2);
+	mp.x = spring::ClampFloatToInt(position.x / SQUARE_SIZE, 0, mapDims.mapx) - (xsize / 2);
+	mp.y = spring::ClampFloatToInt(position.z / SQUARE_SIZE, 0, mapDims.mapy) - (zsize / 2);
 	mp.x = std::clamp(mp.x, 0, mapDims.mapx - xsize);
 	mp.y = std::clamp(mp.y, 0, mapDims.mapy - zsize);
 

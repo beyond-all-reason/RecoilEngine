@@ -39,6 +39,7 @@
 #include "Sim/Weapons/WeaponDefHandler.h"
 #include "Sim/Weapons/Weapon.h"
 #include "System/EventHandler.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 #include "System/Sound/ISoundChannels.h"
 
@@ -1095,8 +1096,7 @@ float3 CGameHelper::ClosestBuildPos(
 	CFeature* feature = nullptr;
 
 	const int allyTeam = teamHandler.AllyTeam(team);
-	const int rawRadius = static_cast<int>(searchRadius / BUILD_SQUARE_SIZE);
-	const int maxRadius = std::clamp(rawRadius, 1, 128);
+	const int maxRadius = spring::ClampFloatToInt(searchRadius / BUILD_SQUARE_SIZE, 1, 128);
 
 	const auto& offsets = GetSearchOffsetTable(maxRadius);
 

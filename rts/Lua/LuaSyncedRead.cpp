@@ -1,6 +1,7 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "LuaSyncedRead.h"
+#include "System/SafeUtil.h"
 
 #include "LuaInclude.h"
 
@@ -8037,10 +8038,10 @@ static void ParseMapCoords(lua_State* L, const char* caller,
 	}
 
 	// quantize and clamp
-	tx1 = std::clamp((int)(fx1 / SQUARE_SIZE), 0, mapDims.mapxm1);
-	tx2 = std::clamp((int)(fx2 / SQUARE_SIZE), 0, mapDims.mapxm1);
-	tz1 = std::clamp((int)(fz1 / SQUARE_SIZE), 0, mapDims.mapym1);
-	tz2 = std::clamp((int)(fz2 / SQUARE_SIZE), 0, mapDims.mapym1);
+	tx1 = spring::ClampFloatToInt(fx1 / SQUARE_SIZE, 0, mapDims.mapxm1);
+	tx2 = spring::ClampFloatToInt(fx2 / SQUARE_SIZE, 0, mapDims.mapxm1);
+	tz1 = spring::ClampFloatToInt(fz1 / SQUARE_SIZE, 0, mapDims.mapym1);
+	tz2 = spring::ClampFloatToInt(fz2 / SQUARE_SIZE, 0, mapDims.mapym1);
 }
 
 
@@ -8413,7 +8414,8 @@ int LuaSyncedRead::ClosestBuildPos(lua_State* L)
 
 	const float searchRadius = luaL_checkfloat(L, 6);
 
-	const int minDistance = luaL_checkfloat(L, 7);
+	const int maxDistance = std::max(mapDims.mapx, mapDims.mapy);
+	const int minDistance = spring::ClampFloatToInt(luaL_checkfloat(L, 7), -maxDistance, maxDistance);
 	const int buildFacing = luaL_checkint(L, 8);
 
 	const float3 worldPos = {luaL_checkfloat(L, 3), luaL_checkfloat(L, 4), luaL_checkfloat(L, 5)};
