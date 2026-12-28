@@ -977,6 +977,14 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		return 0;
 	}
 
+	// COB weapon numbers start at 1. Only the read/write properties use negative numbers to set values.
+	const auto GetWeapon = [this](int weaponNumber) -> CWeapon* {
+		if (weaponNumber <= 0 || static_cast<size_t>(weaponNumber) > unit->weapons.size())
+			return nullptr;
+
+		return unit->weapons[weaponNumber - 1];
+	};
+
 	switch (val) {
 	case ACTIVATION:
 		return (unit->activated);
@@ -1170,8 +1178,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		return -1;
 	} break;
 	case TARGET_ID: {
-		if (size_t(p1 - 1) < unit->weapons.size()) {
-			const CWeapon* w = unit->weapons[p1 - 1];
+		if (const CWeapon* w = GetWeapon(p1)) {
 			const auto curTarget = w->GetCurrentTarget();
 			switch (curTarget.type) {
 				case Target_Unit:      return curTarget.unit->id;
@@ -1306,17 +1313,12 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	} break;
 
 	case SET_WEAPON_UNIT_TARGET: {
-		const unsigned int weaponID = p1 - 1;
-		const unsigned int targetID = p2;
-		const bool userTarget = !!p3;
-
-		if (weaponID >= unit->weapons.size())
-			return 0;
-
-		CWeapon* weapon = unit->weapons[weaponID];
-
+		CWeapon* weapon = GetWeapon(p1);
 		if (weapon == nullptr)
 			return 0;
+
+		const unsigned int targetID = p2;
+		const bool userTarget = !!p3;
 
 		// if targetID is 0, just sets weapon->haveUserTarget
 		// to false (and targetType to None) without attacking
@@ -1325,20 +1327,14 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	} break;
 
 	case SET_WEAPON_GROUND_TARGET: {
-		const unsigned int weaponID = p1 - 1;
+		CWeapon* weapon = GetWeapon(p1);
+		if (weapon == nullptr)
+			return 0;
 
 		const float3 pos = float3(float(UNPACKX(p2)),
 		                          float(p3) / float(COBSCALE),
 		                          float(UNPACKZ(p2)));
 		const bool userTarget = !!p4;
-
-		if (weaponID >= unit->weapons.size())
-			return 0;
-
-		CWeapon* weapon = unit->weapons[weaponID];
-
-		if (weapon == nullptr)
-			return 0;
 
 		return weapon->Attack(SWeaponTarget(pos, userTarget)) ? 1 : 0;
 	} break;
@@ -1348,7 +1344,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	case COB_MAX:
 		return std::max(p1, p2);
 	case ABS:
-		return std::abs(p1);
+		return spring::abs(p1);
 	case KSIN:
 		return int(1024 * math::sinf(TAANG2RAD * static_cast<float>(p1)));
 	case KCOS:
@@ -1409,107 +1405,76 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 
 
 	case WEAPON_RELOADSTATE: {
-		const int np1 = -p1;
+		CWeapon* w = GetWeapon(spring::abs(p1));
+		if (w == nullptr)
+			return -1;
 
-		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
-			return unit->weapons[p1 - 1]->reloadStatus;
-
-		if (np1 > 0 && static_cast<size_t>(np1) <= unit->weapons.size()) {
-			CWeapon* w = unit->weapons[np1 - 1];
-			const int old = w->reloadStatus;
+		const int old = w->reloadStatus;
+		if (p1 < 0)
 			w->reloadStatus = p2;
-			return old;
-		}
 
-		return -1;
+		return old;
 	} break;
 
 	case WEAPON_RELOADTIME: {
-		const int np1 = -p1;
+		CWeapon* w = GetWeapon(spring::abs(p1));
+		if (w == nullptr)
+			return -1;
 
-		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
-			return unit->weapons[p1 - 1]->reloadTime;
-
-		if (np1 > 0 && static_cast<size_t>(np1) <= unit->weapons.size()) {
-			CWeapon* w = unit->weapons[np1 - 1];
-			const int old = w->reloadTime;
+		const int old = w->reloadTime;
+		if (p1 < 0)
 			w->reloadTime = p2;
-			return old;
-		}
 
-		return -1;
+		return old;
 	} break;
 
 	case WEAPON_ACCURACY: {
-		const int np1 = -p1;
+		CWeapon* w = GetWeapon(spring::abs(p1));
+		if (w == nullptr)
+			return -1;
 
-		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
-			return int(unit->weapons[p1 - 1]->accuracyError * COBSCALE);
-
-		if (np1 > 0 && static_cast<size_t>(np1) <= unit->weapons.size()) {
-			CWeapon* w = unit->weapons[np1 - 1];
-			const int old = w->accuracyError * COBSCALE;
+		const int old = w->accuracyError * COBSCALE;
+		if (p1 < 0)
 			w->accuracyError = float(p2) / COBSCALE;
-			return old;
-		}
 
-		return -1;
+		return old;
 	} break;
 
 	case WEAPON_SPRAY: {
-		const int np1 = -p1;
+		CWeapon* w = GetWeapon(spring::abs(p1));
+		if (w == nullptr)
+			return -1;
 
-		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
-			return int(unit->weapons[p1 - 1]->sprayAngle * COBSCALE);
-
-		if (np1 > 0 && static_cast<size_t>(np1) <= unit->weapons.size()) {
-			CWeapon* w = unit->weapons[np1 - 1];
-			const int old = w->sprayAngle * COBSCALE;
+		const int old = w->sprayAngle * COBSCALE;
+		if (p1 < 0)
 			w->sprayAngle = float(p2) / COBSCALE;
-			return old;
-		}
 
-		return -1;
+		return old;
 	} break;
 
 	case WEAPON_RANGE: {
-		// get (+)
-		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
-			return int(unit->weapons[p1 - 1]->range * COBSCALE);
+		CWeapon* w = GetWeapon(spring::abs(p1));
+		if (w == nullptr)
+			return -1;
 
-		// set (-)
-		if (-p1 > 0 && static_cast<size_t>(-p1) <= unit->weapons.size()) {
-			CWeapon* w = unit->weapons[-p1 - 1];
+		const int old = w->range * COBSCALE;
+		if (p1 < 0)
+			w->UpdateRange(float(p2) / COBSCALE);
 
-			const float  wr = w->range * COBSCALE;
-			const float nwr = float(p2) / COBSCALE;
-
-			w->UpdateRange(nwr);
-			return int(wr);
-		}
-
-		return -1;
+		return old;
 	} break;
 
 	case WEAPON_PROJECTILE_SPEED: {
-		// get (+)
-		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
-			return int(unit->weapons[p1 - 1]->projectileSpeed * COBSCALE);
+		CWeapon* w = GetWeapon(spring::abs(p1));
+		if (w == nullptr)
+			return -1;
 
-		// set (-)
-		if (-p1 > 0 && static_cast<size_t>(-p1) <= unit->weapons.size()) {
-			CWeapon* w = unit->weapons[-p1 - 1];
+		const int old = w->projectileSpeed * COBSCALE;
+		if (p1 < 0)
+			w->UpdateProjectileSpeed(float(p2) / COBSCALE);
 
-			const float  wps = w->projectileSpeed * COBSCALE;
-			const float nwps = float(p2) / COBSCALE;
-
-			w->UpdateProjectileSpeed(nwps);
-			return int(wps);
-		}
-
-		return -1;
+		return old;
 	} break;
-
 
 	case GAME_FRAME: {
 		return gs->frameNum;
