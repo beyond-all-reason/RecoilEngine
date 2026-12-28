@@ -3,6 +3,8 @@
 #ifndef SAFE_UTIL_H
 #define SAFE_UTIL_H
 
+#include <algorithm>
+#include <cmath>
 #include <concepts>
 #include <limits>
 #include <cstring>
@@ -56,26 +58,25 @@ namespace spring {
 		return (value < 0 && value != std::numeric_limits<T>::min()) ? -value : value;
 	}
 
-	// Clamp before converting so out-of-range values never enter an undefined float-to-int cast.
-	// Compare in double so integer bounds beyond 2^24 stay exact.
+	// INT_MAX rounds up to this first positive float outside the int range.
+	inline constexpr float FLOAT_TO_INT_EXCLUSIVE_LIMIT = 0x1p31f;
+
 	constexpr int ClampFloatToInt(float value, int minValue, int maxValue)
 	{
-		if (static_cast<double>(value) >= maxValue)
-			return maxValue;
-		// This also maps NaN to the lower bound.
-		if (!(static_cast<double>(value) > minValue))
-			return minValue;
-		return static_cast<int>(value);
+		// Clamp as integers so bounds beyond 2^24 stay exact.
+		if (std::abs(value) < FLOAT_TO_INT_EXCLUSIVE_LIMIT)
+			return std::clamp(static_cast<int>(value), minValue, maxValue);
+
+		// NaN and negative overflow both map to the lower bound.
+		return (value > 0.0f) ? maxValue : minValue;
 	}
 
-	// Match x86 CVTTSS2SI for synced code. Out-of-range casts (including NaN)
-	// are undefined in C++, and ARM64 would saturate positive overflow to INT_MAX.
+	// Match x86 CVTTSS2SI. The fallback also gives the correct result for INT_MIN.
 	constexpr int SyncedFloatToInt(float value)
 	{
-		constexpr int minInt = std::numeric_limits<int>::min();
-		// INT_MAX rounds up to 2^31 as a float, so the upper bound is exclusive.
-		constexpr float limit = -static_cast<float>(minInt);
-		return (value >= -limit && value < limit) ? static_cast<int>(value) : minInt;
+		return (std::abs(value) < FLOAT_TO_INT_EXCLUSIVE_LIMIT)
+			? static_cast<int>(value)
+			: std::numeric_limits<int>::min();
 	}
 
 	constexpr short SyncedFloatToShort(float value)
