@@ -6,6 +6,7 @@
 #include "lib/xxhash/xxh3.h"
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <memory>
 #include <bit>
@@ -48,7 +49,7 @@ namespace spring {
 	template<>
 	struct synced_hash<std::string> {
 	public:
-		uint32_t operator()(const std::string& s) const
+		uint32_t operator()(std::string_view s) const
 		{
 			return LiteHash(s.data(), static_cast<uint32_t>(s.size()), 0);
 		}

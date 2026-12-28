@@ -1562,7 +1562,7 @@ void SetRulesParam(lua_State* L, const char* caller, int offset,
 	const int valIndex = offset + 2;
 	const int losIndex = offset + 3; // table
 
-	const std::string& key = luaL_checkstring(L, index);
+	const std::string_view key = luaL_checkstring(L, index);
 
 	LuaRulesParams::Param& param = params[key];
 

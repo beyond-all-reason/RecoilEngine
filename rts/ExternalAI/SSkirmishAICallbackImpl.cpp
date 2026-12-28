@@ -206,8 +206,7 @@ static float getRulesParamFloatValueByName(
 	const char* rulesParamName,
 	float defaultValue
 ) {
-	const std::string key(rulesParamName);
-	const auto it = params.find(key);
+	const auto it = params.find(rulesParamName);
 	if (it == params.end())
 		return defaultValue;
 
@@ -229,8 +228,7 @@ static const char* getRulesParamStringValueByName(
 	const char* rulesParamName,
 	const char* defaultValue
 ) {
-	const std::string key(rulesParamName);
-	const auto it = params.find(key);
+	const auto it = params.find(rulesParamName);
 	if (it == params.end())
 		return defaultValue;
 
