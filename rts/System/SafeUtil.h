@@ -3,6 +3,7 @@
 #ifndef SAFE_UTIL_H
 #define SAFE_UTIL_H
 
+#include <concepts>
 #include <limits>
 #include <cstring>
 #include <type_traits>
@@ -46,6 +47,40 @@ namespace spring {
 			return a;
 
 		return (a / b);
+	}
+
+	// Keep the signed minimum unchanged: its magnitude cannot be represented in T.
+	template<std::signed_integral T>
+	constexpr T abs(T value)
+	{
+		return (value < 0 && value != std::numeric_limits<T>::min()) ? -value : value;
+	}
+
+	// Clamp before converting so out-of-range values never enter an undefined float-to-int cast.
+	// Compare in double so integer bounds beyond 2^24 stay exact.
+	constexpr int ClampFloatToInt(float value, int minValue, int maxValue)
+	{
+		if (static_cast<double>(value) >= maxValue)
+			return maxValue;
+		// This also maps NaN to the lower bound.
+		if (!(static_cast<double>(value) > minValue))
+			return minValue;
+		return static_cast<int>(value);
+	}
+
+	// Match x86 CVTTSS2SI for synced code. Out-of-range casts (including NaN)
+	// are undefined in C++, and ARM64 would saturate positive overflow to INT_MAX.
+	constexpr int SyncedFloatToInt(float value)
+	{
+		constexpr int minInt = std::numeric_limits<int>::min();
+		// INT_MAX rounds up to 2^31 as a float, so the upper bound is exclusive.
+		constexpr float limit = -static_cast<float>(minInt);
+		return (value >= -limit && value < limit) ? static_cast<int>(value) : minInt;
+	}
+
+	constexpr short SyncedFloatToShort(float value)
+	{
+		return static_cast<short>(SyncedFloatToInt(value));
 	}
 
 	// Updated version of https://stackoverflow.com/questions/49658182/does-c-have-an-equivalent-boostnumeric-castdesttypesourcetype
