@@ -589,7 +589,11 @@ endif()
 ################################################################################
 ### SafeUtil
 	set(test_name SafeUtil)
-	set(test_src "${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testSafeUtil.cpp" ${test_Common_sources})
+	set(test_src
+			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testSafeUtil.cpp"
+			"${CMAKE_CURRENT_SOURCE_DIR}/other/benchmarkSafeUtil.cpp"
+			${test_Common_sources}
+		)
 	set(test_libs "")
 	set(test_flags "-DNOT_USING_CREG -DNOT_USING_STREFLOP -DBUILDING_AI")
 	add_spring_test(${test_name} "${test_src}" "${test_libs}" "${test_flags}")
