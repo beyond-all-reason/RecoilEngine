@@ -80,7 +80,8 @@ CBeamLaserProjectile::CBeamLaserProjectile(const ProjectileParams& params): CWea
 void CBeamLaserProjectile::Update()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if ((--ttl) <= 0) {
+	DecrementTimeToLive();
+	if (ttl <= 0) {
 		deleteMe = true;
 	} else {
 		for (int i = 0; i < 3; i++) {

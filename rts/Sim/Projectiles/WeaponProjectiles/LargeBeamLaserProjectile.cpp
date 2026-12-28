@@ -71,7 +71,8 @@ CLargeBeamLaserProjectile::CLargeBeamLaserProjectile(const ProjectileParams& par
 void CLargeBeamLaserProjectile::Update()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if ((--ttl) <= 0) {
+	DecrementTimeToLive();
+	if (ttl <= 0) {
 		deleteMe = true;
 	} else {
 		for (int i = 0; i < 3; i++) {
