@@ -726,13 +726,14 @@ namespace Shader {
 			}
 		}
 
-		// FIXME: fails on ATI, see https://springrts.com/mantis/view.php?id=4715
-		if (validate && (!globalRendering->haveAMD && !globalRendering->haveIntel))
-			Validate();
-
 		// copy full program state from old to new program (uniforms etc.)
 		if (IsValid())
 			GLSLCopyState(objID, oldValid ? oldProgID : 0, &uniformStates);
+
+		// sampler units must be restored first, they all default to 0 after linking
+		// FIXME: fails on ATI, see https://springrts.com/mantis/view.php?id=4715
+		if (validate && (!globalRendering->haveAMD && !globalRendering->haveIntel))
+			Validate();
 
 		// delete old program when not further used
 		if (deleteOldShader)
