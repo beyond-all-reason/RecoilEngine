@@ -12,6 +12,7 @@
 #include "Sim/Projectiles/WeaponProjectiles/WeaponProjectileTypes.h"
 #include "Sim/Units/Scripts/CobInstance.h" // TAANG2RAD
 #include "System/SpringMath.h"
+#include "System/SafeUtil.h"
 #include "System/Log/ILog.h"
 #include "System/StringHash.h"
 #include "System/StringUtil.h"
@@ -340,11 +341,11 @@ WeaponDef::WeaponDef(const LuaTable& wdTable, const std::string& name_, int id_)
 	if (wdTable.KeyExists("isShield"))
 		LOG_L(L_WARNING, "WeaponDef (%s) The \"isShield\" tag has been removed. Use the weaponType=\"Shield\" tag instead!", name.c_str());
 
-	shieldRechargeDelay = int(wdTable.GetFloat("rechargeDelay", 0) * GAME_SPEED);
+	shieldRechargeDelay = spring::SyncedFloatToInt(wdTable.GetFloat("rechargeDelay", 0) * GAME_SPEED);
 	shieldArmorType = damageArrayHandler.GetTypeFromName(shieldArmorTypeName);
-	flighttime = int(wdTable.GetFloat("flighttime", 0.0f) * GAME_SPEED);
+	flighttime = spring::SyncedFloatToInt(wdTable.GetFloat("flighttime", 0.0f) * GAME_SPEED);
 	maxFireAngle = math::cos(wdTable.GetFloat("firetolerance", 3640.0f) * TAANG2RAD);
-	salvoWindup = std::max(0, int(wdTable.GetFloat("windup", 0.0f) * GAME_SPEED));
+	salvoWindup = std::max(0, spring::SyncedFloatToInt(wdTable.GetFloat("windup", 0.0f) * GAME_SPEED));
 
 	collisionFlags = 0;
 	collisionFlags |= (Collision::NOENEMIES    * (!wdTable.GetBool("collideEnemy",      true)));

@@ -2,6 +2,7 @@
 
 #include <vector>
 #include <cctype>
+#include <limits>
 
 #include "LuaSyncedCtrl.h"
 
@@ -77,6 +78,7 @@
 #include "System/EventHandler.h"
 #include "System/ObjectDependenceTypes.h"
 #include "System/Log/ILog.h"
+#include "System/SafeUtil.h"
 
 using std::max;
 
@@ -2491,7 +2493,7 @@ static bool SetSingleUnitWeaponState(lua_State* L, CWeapon* weapon, int index)
 		} break;
 
 		case hashString("reloadTime"): {
-			weapon->reloadTime = std::max(1, (int) (lua_tofloat(L, index + 1) * GAME_SPEED));
+			weapon->reloadTime = spring::ClampFloatToInt(lua_tofloat(L, index + 1) * GAME_SPEED, 1, std::numeric_limits<int>::max());
 		} break;
 		case hashString("reaimTime"): {
 			weapon->reaimTime = std::max(1, lua_toint(L, index + 1));

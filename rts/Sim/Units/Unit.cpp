@@ -782,7 +782,7 @@ unsigned int CUnit::UpdateState()
 	if (IsStunned()) {
 		// paralyzed weapons shouldn't reload
 		for (CWeapon* w: weapons) {
-			++(w->reloadStatus);
+			w->reloadStatus = spring::SaturatingAdd(w->reloadStatus, 1);
 		}
 
 		return eventBits;

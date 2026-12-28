@@ -1,6 +1,9 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "BombDropper.h"
+
+#include <cstdint>
+
 #include "WeaponDef.h"
 #include "Game/GameHelper.h"
 #include "Sim/Misc/GlobalSynced.h"
@@ -98,7 +101,8 @@ bool CBombDropper::TestRange(const float3& tgtPos, const SWeaponTarget& trg) con
 		return false;
 
 	const float fallTime = GetPredictedImpactTime(tgtPos);
-	const float dropDist = std::max(1, salvoSize - 1) * salvoDelay * owner->speed.Length2D() * 0.5f;
+	const auto salvoFrames = std::max<std::int64_t>(1, std::int64_t{salvoSize} - 1) * salvoDelay;
+	const float dropDist = salvoFrames * owner->speed.Length2D() * 0.5f;
 
 	// torpedoes especially should not be dropped if the
 	// target position is already behind owner's position

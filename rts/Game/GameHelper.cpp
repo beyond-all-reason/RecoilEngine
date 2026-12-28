@@ -39,6 +39,7 @@
 #include "Sim/Weapons/WeaponDefHandler.h"
 #include "Sim/Weapons/Weapon.h"
 #include "System/EventHandler.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 #include "System/Sound/ISoundChannels.h"
 
@@ -168,8 +169,13 @@ void CGameHelper::DoExplosionDamage(
 		// damage directly
 		unit->DoDamage(expDamages, expImpulse, owner, weaponDefID, projectileID);
 	} else {
-		// damage later
-		waitingDamages[(gs->frameNum + int(expDist / expSpeed) - (DIRECT_EXPLOSION_DAMAGE_SPEED_SCALE - 1)) & (waitingDamages.size() - 1)].emplace_back(std::move(expDamages), expImpulse, ((owner != nullptr)? owner->id: -1), unit->id, weaponDefID, projectileID);
+		const int delay = (expSpeed == 0.0f)
+			? 0
+			: spring::X86FloatToInt(expDist / expSpeed);
+
+		// Preserve the low bits of the delay on overflow before masking the ring buffer index.
+		const unsigned int frame = static_cast<unsigned int>(gs->frameNum) + delay - (DIRECT_EXPLOSION_DAMAGE_SPEED_SCALE - 1);
+		waitingDamages[frame & (waitingDamages.size() - 1)].emplace_back(std::move(expDamages), expImpulse, ((owner != nullptr)? owner->id: -1), unit->id, weaponDefID, projectileID);
 	}
 }
 
