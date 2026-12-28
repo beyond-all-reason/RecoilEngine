@@ -175,10 +175,10 @@ void CGameHelper::DoExplosionDamage(
 		unit->DoDamage(expDamages, expImpulse, owner, weaponDefID, projectileID);
 	} else {
 		// Match x86 float-to-int conversion for out-of-range values and NaN.
-		constexpr int minInt = std::numeric_limits<int>::min();
-		constexpr float limit = -static_cast<float>(minInt);
+		constexpr int MIN_INT = std::numeric_limits<int>::min();
+		constexpr float LIMIT = -static_cast<float>(MIN_INT);
 		const float travelTime = (expSpeed == 0.0f) ? 0.0f : expDist / expSpeed;
-		const int delay = (travelTime >= -limit && travelTime < limit) ? static_cast<int>(travelTime) : minInt;
+		const int delay = (travelTime >= -LIMIT && travelTime < LIMIT) ? static_cast<int>(travelTime) : MIN_INT;
 
 		// Wrap in unsigned arithmetic before masking the ring buffer index.
 		const unsigned int damageFrame = static_cast<unsigned int>(gs->frameNum) + delay - (DIRECT_EXPLOSION_DAMAGE_SPEED_SCALE - 1);
