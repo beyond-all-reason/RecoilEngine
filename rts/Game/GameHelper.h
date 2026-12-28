@@ -6,6 +6,7 @@
 #include "Sim/Projectiles/ExplosionListener.h"
 #include "Sim/Units/CommandAI/Command.h"
 #include "Sim/Misc/GlobalConstants.h"
+#include "System/Ecs/EcsMain.h"
 #include "System/TemplateUtils.hpp"
 #include "System/EventClient.h"
 #include "System/float3.h"
@@ -252,16 +253,9 @@ public:
 
 private:
 	struct WaitingDamage {
-		WaitingDamage(const DamageArray& _damage, const float3& _impulse, int _attackerID, int _targetID, int _weaponID, int _projectileID)
-		: attackerID(_attackerID)
-		, targetID(_targetID)
-		, weaponID(_weaponID)
-		, projectileID(_projectileID)
-		, damage(_damage)
-		, impulse(_impulse)
-		{}
-
 		int attackerID;
+		entt::entity attackerEntity;
+		float3 attackerPos;
 		int targetID;
 		int weaponID;
 		int projectileID;

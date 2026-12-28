@@ -86,6 +86,7 @@ public:
 	const SolidObjectDef* GetDef() const override { return ((const SolidObjectDef*) unitDef); }
 
 	void DoDamage(const DamageArray& damages, const float3& impulse, CUnit* attacker, int weaponDefID, int projectileID) override;
+	void DoDamage(const DamageArray& damages, const float3& impulse, CUnit* attacker, int weaponDefID, int projectileID, const float3* fallbackAttackerPos);
 	virtual void DoWaterDamage();
 	virtual void FinishedBuilding(bool postInit);
 

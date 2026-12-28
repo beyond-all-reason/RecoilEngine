@@ -1395,12 +1395,18 @@ void CUnit::ApplyDamage(CUnit* attacker, const DamageArray& damages, float& base
 	recentDamage += baseDamage;
 }
 
+void CUnit::DoDamage(const DamageArray& damages, const float3& impulse, CUnit* attacker, int weaponDefID, int projectileID)
+{
+	DoDamage(damages, impulse, attacker, weaponDefID, projectileID, nullptr);
+}
+
 void CUnit::DoDamage(
 	const DamageArray& damages,
 	const float3& impulse,
 	CUnit* attacker,
 	int weaponDefID,
-	int projectileID
+	int projectileID,
+	const float3* fallbackAttackerPos
 ) {
 	if (isDead)
 		return;
@@ -1415,12 +1421,12 @@ void CUnit::DoDamage(
 	const bool isParalyzer = (damages.paralyzeDamageTime != 0);
 
 	if (!isCollision && baseDamage > 0.0f) {
-		if (attacker != nullptr && attacker != this) {
+		if (attacker != nullptr && attacker != this)
 			SetLastAttacker(attacker);
 
-			// FIXME -- not the impulse direction?
-			baseDamage *= GetFlankingDamageBonus((attacker->pos - pos).SafeNormalize());
-		}
+		const float3* attackerPos = attacker != nullptr ? &attacker->pos : fallbackAttackerPos;
+		if (attackerPos != nullptr && attacker != this)
+			baseDamage *= GetFlankingDamageBonus((*attackerPos - pos).SafeNormalize());
 
 		baseDamage *= curArmorMultiple;
 		restTime = 0; // bleeding != resting
