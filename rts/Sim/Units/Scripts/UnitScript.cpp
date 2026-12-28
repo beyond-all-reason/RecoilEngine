@@ -9,8 +9,6 @@
 #include "System/SafeUtil.h"
 #include "UnitScriptEngine.h"
 
-#ifndef _CONSOLE
-
 #include "Game/GameHelper.h"
 #include "Game/GlobalUnsynced.h"
 #include "Map/Ground.h"
@@ -50,8 +48,6 @@
 #include "System/Sound/ISoundChannels.h"
 
 #include "System/Misc/TracyDefs.h"
-
-#endif
 
 CR_BIND_INTERFACE(CUnitScript)
 
@@ -597,7 +593,6 @@ void CUnitScript::SetVisibility(int piece, bool visible)
 bool CUnitScript::EmitSfx(int sfxType, int sfxPiece)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-#ifndef _CONSOLE
 	auto* p = SafeGetPiece(sfxPiece);
 	if (!p) {
 		ShowUnitScriptError("[US::EmitSFX] invalid script piece index");
@@ -613,7 +608,6 @@ bool CUnitScript::EmitSfx(int sfxType, int sfxPiece)
 	}
 
 	return (EmitRelSFX(sfxType, relPos, relDir.SafeNormalize()));
-#endif
 }
 
 bool CUnitScript::EmitRelSFX(int sfxType, const float3& relPos, const float3& relDir)
@@ -834,28 +828,24 @@ void CUnitScript::AttachUnit(int piece, int u)
 		return;
 	}
 
-#ifndef _CONSOLE
 	CUnit* tgtUnit = unitHandler.GetUnit(u);
 
 	if (tgtUnit == nullptr || !unit->unitDef->IsTransportUnit())
 		return;
 
 	unit->AttachUnit(tgtUnit, piece);
-#endif
 }
 
 
 void CUnitScript::DropUnit(int u)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-#ifndef _CONSOLE
 	CUnit* tgtUnit = unitHandler.GetUnit(u);
 
 	if (tgtUnit == nullptr || !unit->unitDef->IsTransportUnit())
 		return;
 
 	unit->DetachUnit(tgtUnit);
-#endif
 }
 
 
@@ -898,7 +888,6 @@ void CUnitScript::Explode(int piece, int flags)
 		return;
 	}
 
-#ifndef _CONSOLE
 	const float3 relPos = GetPiecePos(piece);
 	const float3 absPos = unit->GetObjectSpacePos(relPos);
 
@@ -944,7 +933,6 @@ void CUnitScript::Explode(int piece, int flags)
 	newFlags |= (PF_Recursive  *  ((flags & PF_Recursive ) != 0)                    );
 
 	projMemPool.alloc<CPieceProjectile>(unit, pieces[piece], absPos, explSpeed + baseSpeed, newFlags, 0.5f);
-#endif
 }
 
 
@@ -972,12 +960,11 @@ void CUnitScript::ShowFlare(int piece)
 		ShowUnitScriptError("[US::ShowFlare] invalid script piece index");
 		return;
 	}
-#ifndef _CONSOLE
+
 	const float3 relPos = GetPiecePos(piece);
 	const float3 absPos = unit->GetObjectSpacePos(relPos);
 
 	projMemPool.alloc<CMuzzleFlame>(absPos, unit->speed, unit->lastMuzzleFlameDir, unit->lastMuzzleFlameSize);
-#endif
 }
 
 /******************************************************************************/
@@ -990,7 +977,6 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		return 0;
 	}
 
-#ifndef _CONSOLE
 	switch (val) {
 	case ACTIVATION:
 		return (unit->activated);
@@ -1532,7 +1518,6 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	default:
 		ShowUnitScriptError("[US::GetUnitVal] unknown get-constant " + IntToString(val) + " (params = " + IntToString(p1) + " " + IntToString(p2) + " " + IntToString(p3) + " " + IntToString(p4) + ")");
 	}
-#endif
 
 	return 0;
 }
@@ -1547,7 +1532,6 @@ void CUnitScript::SetUnitVal(int val, int param)
 		return;
 	}
 
-#ifndef _CONSOLE
 	switch (val) {
 		case ACTIVATION: {
 			if (unit->unitDef->onoffable) {
@@ -1775,7 +1759,6 @@ void CUnitScript::SetUnitVal(int val, int param)
 			ShowUnitScriptError("[US::SetUnitVal] unknown set-constant " + IntToString(val));
 		}
 	}
-#endif
 }
 
 /******************************************************************************/
