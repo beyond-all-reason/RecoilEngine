@@ -3366,7 +3366,7 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
 		virtualObject.DisableHeightChecks();
 
 	auto toMapSquare = [](float3 pos) {
-		return int2({spring::SyncedFloatToInt(pos.x / SQUARE_SIZE), spring::SyncedFloatToInt(pos.z / SQUARE_SIZE)});
+		return int2({spring::X86FloatToInt(pos.x / SQUARE_SIZE), spring::X86FloatToInt(pos.z / SQUARE_SIZE)});
 	};
 
 	auto toSquareId = [](int2 square) {

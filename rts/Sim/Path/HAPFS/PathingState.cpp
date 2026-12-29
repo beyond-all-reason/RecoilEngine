@@ -926,12 +926,12 @@ void PathingState::PromotePathForCurrentFrame(
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	const int2 startBlock = {
-		spring::SyncedFloatToInt(startPosition.x / BLOCK_PIXEL_SIZE),
-		spring::SyncedFloatToInt(startPosition.z / BLOCK_PIXEL_SIZE)
+		spring::X86FloatToInt(startPosition.x / BLOCK_PIXEL_SIZE),
+		spring::X86FloatToInt(startPosition.z / BLOCK_PIXEL_SIZE)
 	};
 	const int2 goalBlock = {
-		spring::SyncedFloatToInt(goalPosition.x / BLOCK_PIXEL_SIZE),
-		spring::SyncedFloatToInt(goalPosition.z / BLOCK_PIXEL_SIZE)
+		spring::X86FloatToInt(goalPosition.x / BLOCK_PIXEL_SIZE),
+		spring::X86FloatToInt(goalPosition.z / BLOCK_PIXEL_SIZE)
 	};
 
 	pathCache[synced]->AddPath(path, result, startBlock, goalBlock, goalRadius, pathType);

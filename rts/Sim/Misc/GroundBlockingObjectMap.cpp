@@ -169,8 +169,8 @@ CSolidObject* CGroundBlockingObjectMap::GroundBlocked(int x, int z) const {
 
 CSolidObject* CGroundBlockingObjectMap::GroundBlocked(const float3& pos) const {
 	RECOIL_DETAILED_TRACY_ZONE;
-	const int xSqr = spring::SyncedFloatToInt(pos.x / SQUARE_SIZE);
-	const int zSqr = spring::SyncedFloatToInt(pos.z / SQUARE_SIZE);
+	const int xSqr = spring::X86FloatToInt(pos.x / SQUARE_SIZE);
+	const int zSqr = spring::X86FloatToInt(pos.z / SQUARE_SIZE);
 	return (GroundBlocked(xSqr, zSqr));
 }
 
@@ -201,8 +201,8 @@ bool CGroundBlockingObjectMap::GroundBlocked(int x, int z, const CSolidObject* i
 bool CGroundBlockingObjectMap::GroundBlocked(const float3& pos, const CSolidObject* ignoreObj) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	const int xSqr = spring::SyncedFloatToInt(pos.x / SQUARE_SIZE);
-	const int zSqr = spring::SyncedFloatToInt(pos.z / SQUARE_SIZE);
+	const int xSqr = spring::X86FloatToInt(pos.x / SQUARE_SIZE);
+	const int zSqr = spring::X86FloatToInt(pos.z / SQUARE_SIZE);
 	return (GroundBlocked(xSqr, zSqr, ignoreObj));
 }
 
