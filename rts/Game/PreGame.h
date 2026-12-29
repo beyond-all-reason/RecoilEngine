@@ -57,6 +57,9 @@ private:
 	void AddMapArchivesToVFS(const CGameSetup* setup);
 	void AddModArchivesToVFS(const CGameSetup* setup);
 
+	/// after a save's script is read: if our name isn't in it, take the name of the player who hosted it
+	void UseSavedPlayerName(const std::string& script);
+
 	void StartServer(const std::string& setupscript);
 	void StartServerForDemo(const std::string& demoName);
 
