@@ -14,14 +14,14 @@ class CMissileLauncher: public CWeapon
 public:
 	CMissileLauncher(CUnit* owner = nullptr, const WeaponDef* def = nullptr): CWeapon(owner, def) {}
 
-	static std::unique_ptr<const TrajectoryTable> BuildTrajectoryTable(const WeaponDef& wd);
+	static std::unique_ptr<const TrajectoryTable> BuildTrajectoryTable(const WeaponDef* wd);
 
 	void UpdateWantedDir() override final;
 
 private:
 	static float3 GetStaticLaunchDir(const WeaponDef* wd, const float3& targetDir);
 	static int GetStaticTTL(const WeaponDef* wd, float targetDist, float range, float projectileSpeed);
-	static void GetStaticTrajectory(const WeaponDef& wd, float distanceXZ, float rise, std::vector<float3>& path);
+	static void GetStaticTrajectory(const WeaponDef* wd, float dist2D, float heightDiff, std::vector<float3>& path);
 
 	const float3& GetAimFromPos(bool useMuzzle = false) const override { return weaponMuzzlePos; }
 

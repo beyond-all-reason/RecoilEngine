@@ -23,24 +23,24 @@ public:
 	static constexpr uint32_t NUM_SAMPLES = 16;
 
 	/**
-	 * @brief traces one shot in its vertical plane, from the origin towards (xzDist, rise),
+	 * @brief traces one shot in its vertical plane, from the origin towards (dist2D, heightDiff),
 	 * filling path with positions (x horizontal distance, y height); a path that ends
 	 * short of the target is joined straight to it
 	 */
-	using TrajectoryFunc = std::function<void(float xzDist, float rise, std::vector<float3>& path)>;
+	using TrajectoryFunc = std::function<void(float dist2D, float heightDiff, std::vector<float3>& path)>;
 
 	void Build(float range, const TrajectoryFunc& getTrajectory);
-	bool Covers(float xzDist, float rise) const;
+	bool Contains(float dist2D, float heightDiff) const;
 
 	/**
 	 * @brief fill the interior samples [1, NUM_SAMPLES - 1] of a shot's path,
 	 * as horizontal distance and height relative to its start
 	 */
-	void Sample(float xzDist, float rise, float* dist, float* height) const;
+	void Sample(float dist2D, float heightDiff, float* dist, float* height) const;
 	/**
 	 * @brief Resample a traced path to the same evenly spaced points Build produces.
 	 */
-	static void TraceToSample(const std::vector<float3>& path, float xzDist, float rise, float* dist, float* height);
+	static void TraceToSample(const std::vector<float3>& path, float dist2D, float heightDiff, float* dist, float* height);
 
 private:
 	static constexpr std::array<float, 4> DIST_FRACS = {0.25f, 0.5f, 0.75f, 1.0f};

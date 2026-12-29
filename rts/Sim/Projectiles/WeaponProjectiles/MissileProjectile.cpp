@@ -148,7 +148,7 @@ void CMissileProjectile::Update()
 			UpdateWobble();
 			UpdateDance();
 
-			dir = StepSteering(weaponDef, pos, dir, targetPos, targetVel, maxSpeed, extraHeight, extraHeightTime, extraHeightDecay);
+			dir = UpdateSteering(weaponDef, pos, dir, targetPos, targetVel, maxSpeed, extraHeight, extraHeightTime, extraHeightDecay);
 
 			// dir and speed.w have changed, keep speed-vector in sync
 			SetDirectionAndSpeed(dir, speed.w);
@@ -219,7 +219,7 @@ void CMissileProjectile::InitExtraHeight(const WeaponDef* wd, float dist, float 
 	extraHeightDecay = extraHeight / extraHeightTime;
 }
 
-float3 CMissileProjectile::StepSteering(
+float3 CMissileProjectile::UpdateSteering(
 	const WeaponDef* wd,
 	const float3& pos,
 	float3 dir,

@@ -36,44 +36,44 @@ int CMissileLauncher::GetStaticTTL(const WeaponDef* wd, float targetDist, float 
 }
 
 // path of the weaponDef's missile to a stationary target, without wobble or dance
-void CMissileLauncher::GetStaticTrajectory(const WeaponDef& wd, float distanceXZ, float rise, std::vector<float3>& path)
+void CMissileLauncher::GetStaticTrajectory(const WeaponDef* wd, float dist2D, float heightDiff, std::vector<float3>& path)
 {
-	const float3 tgtPos = float3(distanceXZ, rise, 0.0f);
-	const float maxSpeed = wd.projectilespeed;
+	const float3 tgtPos = float3(dist2D, heightDiff, 0.0f);
+	const float maxSpeed = wd->projectilespeed;
 	const float dist = tgtPos.Length();
 
 	float3 pos;
-	float3 dir = GetStaticLaunchDir(&wd, tgtPos / dist);
-	float speed = wd.startvelocity;
+	float3 dir = GetStaticLaunchDir(wd, tgtPos / dist);
+	float speed = wd->startvelocity;
 
 	float extraHeight = 0.0f;
 	int extraHeightTime = 0;
 	float extraHeightDecay = 0.0f;
 
-	CMissileProjectile::InitExtraHeight(&wd, dist, maxSpeed, extraHeight, extraHeightTime, extraHeightDecay);
+	CMissileProjectile::InitExtraHeight(wd, dist, maxSpeed, extraHeight, extraHeightTime, extraHeightDecay);
 
-	int ttl = (wd.flighttime == 0)? GetStaticTTL(&wd, dist, wd.range, maxSpeed): wd.flighttime;
+	int ttl = (wd->flighttime == 0)? GetStaticTTL(wd, dist, wd->range, maxSpeed): wd->flighttime;
 
 	while (--ttl > 0) {
-		speed += (wd.weaponacceleration * (speed < maxSpeed));
-		dir = CMissileProjectile::StepSteering(&wd, pos, dir, tgtPos, ZeroVector, maxSpeed, extraHeight, extraHeightTime, extraHeightDecay);
+		speed += (wd->weaponacceleration * (speed < maxSpeed));
+		dir = CMissileProjectile::UpdateSteering(wd, pos, dir, tgtPos, ZeroVector, maxSpeed, extraHeight, extraHeightTime, extraHeightDecay);
 		pos += (dir * speed);
 		path.push_back(pos);
 
-		if (pos.SqDistance(tgtPos) < Square(speed) || pos.x > distanceXZ)
+		if (pos.SqDistance(tgtPos) < Square(speed) || pos.x > dist2D)
 			return;
 	}
 }
 
-std::unique_ptr<const TrajectoryTable> CMissileLauncher::BuildTrajectoryTable(const WeaponDef& wd)
+std::unique_ptr<const TrajectoryTable> CMissileLauncher::BuildTrajectoryTable(const WeaponDef* wd)
 {
-	if (wd.trajectoryHeight <= 0.0f)
+	if (wd->trajectoryHeight <= 0.0f)
 		return nullptr;
 
 	auto table = std::make_unique<TrajectoryTable>();
 
-	table->Build(wd.range, [&wd](float distanceXZ, float rise, std::vector<float3>& path) {
-		GetStaticTrajectory(wd, distanceXZ, rise, path);
+	table->Build(wd->range, [wd](float dist2D, float heightDiff, std::vector<float3>& path) {
+		GetStaticTrajectory(wd, dist2D, heightDiff, path);
 	});
 
 	return table;
@@ -138,28 +138,28 @@ bool CMissileLauncher::HaveFreeLineOfFire(const float3& srcPos, const float3& tg
 	if (xzTargetDist == 0.0f)
 		return true;
 
-	constexpr uint32_t numSteps = TrajectoryTable::NUM_SAMPLES;
-	const float rise = tgtPos.y - srcPos.y;
+	constexpr uint32_t numSamples = TrajectoryTable::NUM_SAMPLES;
+	const float heightDiff = tgtPos.y - srcPos.y;
 
-	std::array<float, numSteps + 1> mdist = {}; //distance radially the missile has travelled
-	std::array<float, numSteps + 1> mheight = {}; //distance vertically the missile has travelled
-	mdist[numSteps] = xzTargetDist;
-	mheight[numSteps] = rise;
+	std::array<float, numSamples + 1> mdist = {}; //distance radially the missile has travelled
+	std::array<float, numSamples + 1> mheight = {}; //distance vertically the missile has travelled
+	mdist[numSamples] = xzTargetDist;
+	mheight[numSamples] = heightDiff;
 
-	if (weaponDef->trajectoryTable->Covers(xzTargetDist, rise)) {
-		weaponDef->trajectoryTable->Sample(xzTargetDist, rise, mdist.data(), mheight.data());
+	if (weaponDef->trajectoryTable->Contains(xzTargetDist, heightDiff)) {
+		weaponDef->trajectoryTable->Sample(xzTargetDist, heightDiff, mdist.data(), mheight.data());
 	} else {
 		std::vector<float3> path(1);
 
-		GetStaticTrajectory(*weaponDef, xzTargetDist, rise, path);
-		path.emplace_back(xzTargetDist, rise, 0.0f);
+		GetStaticTrajectory(weaponDef, xzTargetDist, heightDiff, path);
+		path.emplace_back(xzTargetDist, heightDiff, 0.0f);
 
-		TrajectoryTable::TraceToSample(path, xzTargetDist, rise, mdist.data(), mheight.data());
+		TrajectoryTable::TraceToSample(path, xzTargetDist, heightDiff, mdist.data(), mheight.data());
 	}
 
 	// debug draw
 	if (globalRendering->drawDebugTraceRay) {
-		for (uint32_t i = 1; i <= numSteps; i++) {
+		for (uint32_t i = 1; i <= numSamples; i++) {
 			geometricObjects->SetColor(geometricObjects->AddLine(srcPos + targetVec * mdist[i - 1] + UpVector * mheight[i - 1], srcPos + targetVec * mdist[i] + UpVector * mheight[i], 3, 0, GAME_SPEED), 1.0f, 0.0f, 0.0f, 1.0f);
 		}
 	}
@@ -226,7 +226,7 @@ bool CMissileLauncher::HaveFreeLineOfFire(const float3& srcPos, const float3& tg
 				const float3 cvRelVec = cv->GetWorldSpacePos(u) - srcPos;
 				const float  cvRelDst = std::clamp(cvRelVec.dot(targetVec), 0.0f, xzTargetDist);
 				const CMatrix44f objTransform = u->GetTransformMatrix(true);
-				for (uint32_t i = 1; i <= numSteps; i++) {
+				for (uint32_t i = 1; i <= numSamples; i++) {
 					if (cvRelDst < mdist[i]) {
 						// find the relevant linear segment
 						// interpolate the location
@@ -269,7 +269,7 @@ bool CMissileLauncher::HaveFreeLineOfFire(const float3& srcPos, const float3& tg
 				const float3 cvRelVec = cv->GetWorldSpacePos(u) - srcPos;
 				const float  cvRelDst = std::clamp(cvRelVec.dot(targetVec), 0.0f, xzTargetDist);
 				const CMatrix44f objTransform = u->GetTransformMatrix(true);
-				for (uint32_t i = 1; i <= numSteps; i++) {
+				for (uint32_t i = 1; i <= numSamples; i++) {
 					if (cvRelDst < mdist[i]) {
 						// find the relevant linear segment
 						// interpolate the location
@@ -308,7 +308,7 @@ bool CMissileLauncher::HaveFreeLineOfFire(const float3& srcPos, const float3& tg
 				const float3 cvRelVec = cv->GetWorldSpacePos(f) - srcPos;
 				const float  cvRelDst = std::clamp(cvRelVec.dot(targetVec), 0.0f, xzTargetDist);
 				const CMatrix44f objTransform = f->GetTransformMatrix(true);
-				for (uint32_t i = 1; i <= numSteps; i++) {
+				for (uint32_t i = 1; i <= numSamples; i++) {
 					if (cvRelDst < mdist[i]) {
 						// find the relevant linear segment
 						// interpolate the location

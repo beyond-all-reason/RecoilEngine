@@ -36,7 +36,7 @@ public:
 	static void InitExtraHeight(const WeaponDef* wd, float dist, float maxSpeed, float& extraHeight, int& extraHeightTime, float& extraHeightDecay);
 
 	/// one frame of steering towards targetPos; returns the new direction
-	static float3 StepSteering(
+	static float3 UpdateSteering(
 		const WeaponDef* wd,
 		const float3& pos,
 		float3 dir,

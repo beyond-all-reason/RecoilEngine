@@ -574,7 +574,7 @@ WeaponDef::WeaponDef(const LuaTable& wdTable, const std::string& name_, int id_)
 	submissile &= (projectileType == WEAPON_TORPEDO_PROJECTILE);
 
 	if (projectileType == WEAPON_MISSILE_PROJECTILE)
-		trajectoryTable = CMissileLauncher::BuildTrajectoryTable(*this);
+		trajectoryTable = CMissileLauncher::BuildTrajectoryTable(this);
 }
 
 
