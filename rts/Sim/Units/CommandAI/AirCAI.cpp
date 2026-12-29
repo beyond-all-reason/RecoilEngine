@@ -398,7 +398,7 @@ void CAirCAI::ExecuteAttack(Command& c)
 	}
 
 	if (inCommand == CMD_ATTACK) {
-		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(spring::SyncedFloatToInt(c.GetParam(0))) == 0)) {
+		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(spring::X86FloatToInt(c.GetParam(0))) == 0)) {
 			StopMoveAndFinishCommand();
 			return;
 		}

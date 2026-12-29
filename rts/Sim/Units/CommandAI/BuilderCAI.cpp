@@ -473,7 +473,7 @@ void CBuilderCAI::GiveCommandReal(const Command& c, bool fromSynced)
 
 	// don't guard yourself
 	if ((c.GetID() == CMD_GUARD) &&
-	    (c.GetNumParams() == 1) && (spring::SyncedFloatToInt(c.GetParam(0)) == owner->id)) {
+	    (c.GetNumParams() == 1) && (spring::X86FloatToInt(c.GetParam(0)) == owner->id)) {
 		return;
 	}
 

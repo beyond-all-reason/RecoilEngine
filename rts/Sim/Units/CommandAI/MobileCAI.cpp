@@ -956,7 +956,7 @@ void CMobileCAI::ExecuteAttack(Command& c)
 
 	// if our target is dead or we lost it then stop attacking
 	// NOTE: unit should actually just continue to target area!
-	if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(spring::SyncedFloatToInt(c.GetParam(0))) == 0)) {
+	if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(spring::X86FloatToInt(c.GetParam(0))) == 0)) {
 		// cancel keeppointingto
 		StopMoveAndFinishCommand();
 		return;
@@ -1390,7 +1390,7 @@ void CMobileCAI::ExecuteLoadUnits(Command& c)
 				} else {
 					const Command& currentUnitCommand = unit->commandAI->commandQue[0];
 
-					if ((currentUnitCommand.GetID() == CMD_LOAD_ONTO) && (currentUnitCommand.GetNumParams() == 1) && (spring::SyncedFloatToInt(currentUnitCommand.GetParam(0)) == owner->id)) {
+					if ((currentUnitCommand.GetID() == CMD_LOAD_ONTO) && (currentUnitCommand.GetNumParams() == 1) && (spring::X86FloatToInt(currentUnitCommand.GetParam(0)) == owner->id)) {
 						if ((unit->moveType->progressState == AMoveType::Failed) && (owner->moveType->progressState == AMoveType::Failed)) {
 							unit->commandAI->FinishCommand();
 							StopMoveAndFinishCommand();
@@ -1410,7 +1410,7 @@ void CMobileCAI::ExecuteLoadUnits(Command& c)
 				return;
 			}
 
-			if (!owner->CanTransport(unit) || !UpdateTargetLostTimer(spring::SyncedFloatToInt(c.GetParam(0)))) {
+			if (!owner->CanTransport(unit) || !UpdateTargetLostTimer(spring::X86FloatToInt(c.GetParam(0)))) {
 				StopMoveAndFinishCommand();
 				return;
 			}
