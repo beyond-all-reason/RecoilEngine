@@ -59,6 +59,7 @@ CR_REG_METADATA(CGameSetup, (
 	// this is stored separately from creg
 	CR_IGNORED(setupText),
 	CR_IGNORED(reloadScript),
+	CR_IGNORED(reloadInput),
 	CR_IGNORED(demoName),
 
 	CR_IGNORED(playerRemap),
@@ -211,6 +212,7 @@ void CGameSetup::ResetState()
 
 	setupText.clear();
 	reloadScript.clear();
+	reloadInput.clear();
 	demoName.clear();
 
 	playerRemap.clear(); // never iterated

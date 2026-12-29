@@ -89,6 +89,7 @@
 #include "System/FileSystem/FileHandler.h"
 #include "System/FileSystem/DataDirLocater.h"
 #include "System/FileSystem/FileSystem.h"
+#include "System/LoadSave/LoadSaveHandler.h"
 #include "System/Platform/Watchdog.h"
 #include "System/Platform/WindowManagerHelper.h"
 #include "System/SpringHash.h"
@@ -3435,6 +3436,7 @@ static int ReloadOrRestart(const std::string& springArgs, const std::string& scr
 	if (!newProcess) {
 		// signal SpringApp
 		gameSetup->reloadScript = scriptText;
+		gameSetup->reloadInput = springArgs;
 		gu->globalReload = true;
 
 		LOG("[%s] Spring \"%s\" should be reloading", __func__, springFullName.c_str());
@@ -5507,16 +5509,26 @@ int LuaUnsyncedCtrl::Reload(lua_State* L)
 
 /*** @function Spring.Restart
  *
- * If this call returns, something went wrong
+ * Restarts within the same process. Raises an error if the given file does not exist.
  *
- * @param commandline_args string commandline arguments passed to spring executable.
- * @param startScript string
+ * @param input string What to load if `startScript` is empty: the path of a save, demo or start-script file, or a `spring://` URL, as when given to the engine on the command line. A save can also be named relative to the `Saves` folder. Command line options (`-…`) are ignored.
+ * @param startScript string the CONTENT of the script.txt spring should use to start. If both are empty, returns to the menu.
  * @return nil
  */
 int LuaUnsyncedCtrl::Restart(lua_State* L)
 {
-	// same as Reload now, cl-args are always ignored
-	return (ReloadOrRestart(luaL_checkstring(L, 1), luaL_checkstring(L, 2), false));
+	std::string input = luaL_checkstring(L, 1);
+	const std::string script = luaL_checkstring(L, 2);
+
+	if (!script.empty() || input.starts_with('-'))
+		input.clear();
+
+	if (!input.empty() && !input.starts_with("spring://")) {
+		if (!CFileHandler::FileExists(input, SPRING_VFS_PWD_ALL) && !CFileHandler::FileExists(ILoadSaveHandler::FindSaveFile(input), SPRING_VFS_RAW))
+			return luaL_error(L, "[%s] file \"%s\" not found", __func__, input.c_str());
+	}
+
+	return (ReloadOrRestart(input, script, false));
 }
 
 

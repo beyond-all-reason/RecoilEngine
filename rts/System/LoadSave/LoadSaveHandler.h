@@ -24,10 +24,8 @@ public:
 		return (CreateSave(fileData.name, fileData.args));
 	}
 
-protected:
 	static std::string FindSaveFile(const std::string& file);
 
-public:
 	virtual ~ILoadSaveHandler() = default;
 
 	virtual void SaveGame(const std::string& file) = 0;

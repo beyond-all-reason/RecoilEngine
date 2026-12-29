@@ -63,6 +63,7 @@ public:
 
 		setupText = std::move(gs.setupText);
 		reloadScript = std::move(gs.reloadScript);
+		reloadInput = std::move(gs.reloadInput);
 		demoName = std::move(gs.demoName);
 
 		playerRemap = std::move(gs.playerRemap);
@@ -217,6 +218,7 @@ public:
 
 	std::string setupText;
 	std::string reloadScript;
+	std::string reloadInput; //!< file or url to load if reloadScript is empty
 	std::string demoName;
 
 	inline static bool forceOnlyLocal = false;
