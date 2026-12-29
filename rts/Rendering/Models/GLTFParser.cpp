@@ -76,8 +76,10 @@ namespace Impl {
 			const size_t firstVertSize = verts.size();
 
 			for (const auto& prim : primitives) {
-				const size_t prevVertSize = verts.size();
-				const size_t prevIndcSize = indcs.size();
+				// each primitive has its own vertices and its indices count from zero, so read and
+				// post-process it on its own and append it to the mesh afterwards
+				std::vector<SVertexData> primVerts;
+				std::vector<uint32_t> primIndcs;
 
 				bool seenNormal = false;
 				bool seenTangents = false;
@@ -96,7 +98,7 @@ namespace Impl {
 					auto& accessor = asset.accessors[primAttIt->accessorIndex];
 
 					if (primAttIt == prim.attributes.cbegin()) {
-						verts.resize(prevVertSize + accessor.count);
+						primVerts.resize(accessor.count);
 						vertexWeights.resize(accessor.count);
 						for (auto& weights : vertexWeights) {
 							weights.fill(std::make_pair(SVertexData::INVALID_BONEID, 0.0f));
@@ -110,31 +112,31 @@ namespace Impl {
 					{
 					case hashString("POSITION"): {
 						fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(asset, accessor, [&](const auto& val, std::size_t idx) {
-							verts[prevVertSize + idx].pos = float3{ val.x(), val.y(), val.z() };
+							primVerts[idx].pos = float3{ val.x(), val.y(), val.z() };
 						});
 					} break;
 					case hashString("NORMAL"): {
 						fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(asset, accessor, [&](const auto& val, std::size_t idx) {
-							verts[prevVertSize + idx].normal = float3{ val.x(), val.y(), val.z() }.ANormalize();
+							primVerts[idx].normal = float3{ val.x(), val.y(), val.z() }.ANormalize();
 						});
 						seenNormal = true;
 					} break;
 					// note the UV.y is inverted!!!
 					case hashString("TEXCOORD_0"): {
 						fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec2>(asset, accessor, [&](const auto& val, std::size_t idx) {
-							verts[prevVertSize + idx].texCoords[0] = float2(val.x(), 1.0f - val.y());
+							primVerts[idx].texCoords[0] = float2(val.x(), 1.0f - val.y());
 						});
 					} break;
 					case hashString("TEXCOORD_1"): {
 						fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec2>(asset, accessor, [&](const auto& val, std::size_t idx) {
-							verts[prevVertSize + idx].texCoords[1] = float2(val.x(), 1.0f - val.y());
+							primVerts[idx].texCoords[1] = float2(val.x(), 1.0f - val.y());
 						});
 						seenTex2 = true;
 					} break;
 					case hashString("TANGENT"): {
 						fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec4>(asset, accessor, [&](const auto& val, std::size_t idx) {
-							verts[prevVertSize + idx].sTangent = float3{ val.x(), val.y(), val.z() }.ANormalize();
-							verts[prevVertSize + idx].tTangent = val.w() * verts[prevVertSize + idx].normal.cross(verts[prevVertSize + idx].sTangent).ANormalize();
+							primVerts[idx].sTangent = float3{ val.x(), val.y(), val.z() }.ANormalize();
+							primVerts[idx].tTangent = val.w() * primVerts[idx].normal.cross(primVerts[idx].sTangent).ANormalize();
 						});
 						seenTangents = true;
 					} break;
@@ -142,12 +144,12 @@ namespace Impl {
 						const auto ToByte = [](float v) { return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
 						if (accessor.type == fastgltf::AccessorType::Vec3) {
 							fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(asset, accessor, [&](const auto& val, std::size_t idx) {
-								verts[prevVertSize + idx].color = { ToByte(val.x()), ToByte(val.y()), ToByte(val.z()), 255 };
+								primVerts[idx].color = { ToByte(val.x()), ToByte(val.y()), ToByte(val.z()), 255 };
 							});
 							seenColor = true;
 						} else if (accessor.type == fastgltf::AccessorType::Vec4) {
 							fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec4>(asset, accessor, [&](const auto& val, std::size_t idx) {
-								verts[prevVertSize + idx].color = { ToByte(val.x()), ToByte(val.y()), ToByte(val.z()), ToByte(val.w()) };
+								primVerts[idx].color = { ToByte(val.x()), ToByte(val.y()), ToByte(val.z()), ToByte(val.w()) };
 							});
 							seenColor = true;
 						}
@@ -214,25 +216,25 @@ namespace Impl {
 				}
 			}
 
-			for (size_t i = prevVertSize; i < verts.size(); ++i) {
-				verts[i].SetBones(vertexWeights[i - prevVertSize]);
+			for (size_t i = 0; i < primVerts.size(); ++i) {
+				primVerts[i].SetBones(vertexWeights[i]);
 			}
 
 			assert(prim.indicesAccessor.has_value());
 			auto& accessor = asset.accessors[*prim.indicesAccessor];
-			indcs.resize(prevIndcSize + accessor.count);
+			primIndcs.resize(accessor.count);
 
 			assert(accessor.bufferViewIndex.has_value());
 			fastgltf::iterateAccessorWithIndex<uint32_t>(asset, accessor, [&](std::uint32_t index, std::size_t idx) {
-				indcs[idx] = index;
+				primIndcs[idx] = index;
 			});
 
 			// certain post-processing
 			if (!seenTex2)
-				std::for_each(verts.begin(), verts.end(), [](auto& vert) { vert.texCoords[1] = vert.texCoords[0]; });
+				std::for_each(primVerts.begin(), primVerts.end(), [](auto& vert) { vert.texCoords[1] = vert.texCoords[0]; });
 
 			if (!seenNormal)
-				ModelUtils::CalculateNormals(verts, indcs);
+				ModelUtils::CalculateNormals(primVerts, primIndcs);
 
 			if (!seenTangents) {
 				// the generated tangents differ from the ones the normal map was baked with
@@ -244,9 +246,15 @@ namespace Impl {
 						model.name.c_str(), static_cast<int>(meshName.size()), meshName.data(),
 						static_cast<size_t>(&prim - primitives.data()));
 				}
-				ModelUtils::CalculateTangents(verts, indcs);
+				ModelUtils::CalculateTangents(primVerts, primIndcs);
 			}
 
+			const auto prevVertSize = static_cast<uint32_t>(verts.size());
+			verts.insert(verts.end(), primVerts.begin(), primVerts.end());
+
+			for (const uint32_t index : primIndcs) {
+				indcs.push_back(prevVertSize + index);
+			}
 		}
 
 		for (size_t i = firstVertSize; i < verts.size(); ++i) {
