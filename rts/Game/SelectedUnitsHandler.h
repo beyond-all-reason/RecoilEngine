@@ -45,7 +45,8 @@ public:
 	void ClearSelected();
 
 	/// used by MouseHandler.cpp & MiniMap.cpp
-	void HandleUnitBoxSelection(const float4& planeRight, const float4& planeLeft, const float4& planeTop, const float4& planeBottom);
+	/// returns whether the box selected or deselected any unit
+	bool HandleUnitBoxSelection(const float4& planeRight, const float4& planeLeft, const float4& planeTop, const float4& planeBottom);
 	void HandleSingleUnitClickSelection(CUnit* unit, bool doInViewTest, bool selectType);
 
 	void ToggleBuildIconsFirst();

@@ -298,13 +298,14 @@ bool CSelectedUnitsHandler::CanISelectTeam(const CPlayer* myPlayer, int teamID)
 	return false;
 }
 
-void CSelectedUnitsHandler::HandleUnitBoxSelection(const float4& planeRight, const float4& planeLeft, const float4& planeTop, const float4& planeBottom)
+bool CSelectedUnitsHandler::HandleUnitBoxSelection(const float4& planeRight, const float4& planeLeft, const float4& planeTop, const float4& planeBottom)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	CUnit* unit = nullptr;
 	const CPlayer* myPlayer = gu->GetMyPlayer();
 
 	int numUnits = 0;
+	bool changed = false;
 	int minTeam = gu->myTeam;
 	int maxTeam = gu->myTeam;
 
@@ -333,10 +334,12 @@ void CSelectedUnitsHandler::HandleUnitBoxSelection(const float4& planeRight, con
 
 			if (KeyInput::GetKeyModState(KMOD_CTRL) && (selectedUnits.find(u->id) != selectedUnits.end())) {
 				RemoveUnit(u);
+				changed = true;
 				continue;
 			}
 
 			AddUnit(unit = u);
+			changed |= u->isSelected; // some units refuse
 			numUnits++;
 		}
 	}
@@ -351,6 +354,8 @@ void CSelectedUnitsHandler::HandleUnitBoxSelection(const float4& planeRight, con
 			Channels::UserInterface->PlaySample(soundMultiselID);
 		} break;
 	}
+
+	return changed;
 }
 
 

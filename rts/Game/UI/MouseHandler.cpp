@@ -354,6 +354,13 @@ void CMouseHandler::MousePress(int x, int y, int button)
 	bp.camPos   = camera->GetPos();
 	bp.dir      = (dir = GetCursorCameraDir(x, y));
 	bp.movement = 0;
+	bp.unit     = nullptr;
+
+	// see MouseRelease about guihandler
+	if (button == SDL_BUTTON_LEFT && guihandler != nullptr) {
+		const CFeature* feature = nullptr;
+		TraceRay::GuiTraceRay(bp.camPos, bp.dir, camera->GetFarPlaneDist() * 1.4f, nullptr, bp.unit, feature, false);
+	}
 
 	pressedBitMask |= 1 << button;
 
@@ -596,7 +603,10 @@ void CMouseHandler::MouseRelease(int x, int y, int button)
 		if (!KeyInput::GetKeyModState(KMOD_SHIFT) && !KeyInput::GetKeyModState(KMOD_CTRL) && selectedUnitsHandler.GetBoxSelectionHandledByEngine())
 			selectedUnitsHandler.ClearSelected();
 
-		if (bp.movement > dragSelectionThreshold && selectedUnitsHandler.GetBoxSelectionHandledByEngine()) {
+		const bool boxSelect = (bp.movement > dragSelectionThreshold && selectedUnitsHandler.GetBoxSelectionHandledByEngine());
+		bool boxCaught = false;
+
+		if (boxSelect) {
 			// select box
 			float2 topright;
 			float2 bttmleft;
@@ -621,12 +631,18 @@ void CMouseHandler::MouseRelease(int x, int y, int button)
 			const float4 plane3(norm3, -(norm3.dot(camera->GetPos())));
 			const float4 plane4(norm4, -(norm4.dot(camera->GetPos())));
 
-			selectedUnitsHandler.HandleUnitBoxSelection(plane1, plane2, plane3, plane4);
-		} else {
+			boxCaught = selectedUnitsHandler.HandleUnitBoxSelection(plane1, plane2, plane3, plane4);
+		}
+		if (!boxCaught) {
 			const CUnit* unit = nullptr;
 			const CFeature* feature = nullptr;
 
 			TraceRay::GuiTraceRay(camera->GetPos(), dir, camera->GetFarPlaneDist() * 1.4f, nullptr, unit, feature, false);
+
+			// a box that caught nothing but starts and ends on the same unit is meant as a click on it
+			if (boxSelect && unit != bp.unit)
+				unit = nullptr;
+
 			lastClicked = unit;
 
 			const bool selectType = (bp.lastRelease >= (gu->gameTime - doubleClickTime) && unit == _lastClicked);
