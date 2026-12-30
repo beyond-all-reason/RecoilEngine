@@ -131,6 +131,8 @@ namespace Shader {
 			return IsLocationValid();
 		}
 
+		bool SetArray_(bool firstChanged, int count) const { return firstChanged || (count > 1 && IsLocationValid()); }
+
 	public:
 		bool Set(const int v0, const int v1, const int v2, const int v3) { AssertType(GL_INT_VEC4); return Set_(v0, v1, v2, v3); }
 		bool Set(const int v0, const int v1, const int v2              ) { AssertType(GL_INT_VEC3); return Set_(v0, v1, v2,  0); }
@@ -142,53 +144,16 @@ namespace Shader {
 		bool Set(const float v0, const float v1                                ) { AssertType(GL_FLOAT_VEC2); return Set_(v0, v1, 0.f, 0.f); }
 		bool Set(const float v0                                                ) { AssertType(GL_FLOAT     ); return Set_(v0, 0.f, 0.f, 0.f); }
 
-		bool Set2v(const int* v) {
-			AssertType(GL_INT_VEC2);
-			if (CheckHash(v[0], v[1]))
-				return false;
-			i[0] = v[0]; i[1] = v[1];
-			return IsLocationValid();
-		}
-		bool Set3v(const int* v) {
-			AssertType(GL_INT_VEC3);
-			if (CheckHash(v[0], v[1], v[2]))
-				return false;
-			i[0] = v[0]; i[1] = v[1]; i[2] = v[2];
-			return IsLocationValid();
-		}
-		bool Set4v(const int* v) {
-			AssertType(GL_INT_VEC4);
-			if (CheckHash(v[0], v[1], v[2], v[3]))
-				return false;
-			i[0] = v[0]; i[1] = v[1]; i[2] = v[2]; i[3] = v[3];
-			return IsLocationValid();
-		}
+		// Only the first element of an array is stored, so longer arrays are always sent.
+		bool Set1v(const int* v, int count = 1) { AssertType(GL_INT     ); return SetArray_(Set_(v[0],    0,    0,    0), count); }
+		bool Set2v(const int* v, int count = 1) { AssertType(GL_INT_VEC2); return SetArray_(Set_(v[0], v[1],    0,    0), count); }
+		bool Set3v(const int* v, int count = 1) { AssertType(GL_INT_VEC3); return SetArray_(Set_(v[0], v[1], v[2],    0), count); }
+		bool Set4v(const int* v, int count = 1) { AssertType(GL_INT_VEC4); return SetArray_(Set_(v[0], v[1], v[2], v[3]), count); }
 
-
-		bool Set2v(const float* v) {
-			AssertType(GL_FLOAT_VEC2);
-			const int* vi = reinterpret_cast<const int*>(v);
-			if (CheckHash(vi[0], vi[1]))
-				return false;
-			f[0] = v[0]; f[1] = v[1];
-			return IsLocationValid();
-		}
-		bool Set3v(const float* v) {
-			AssertType(GL_FLOAT_VEC3);
-			const int* vi = reinterpret_cast<const int*>(v);
-			if (CheckHash(vi[0], vi[1], vi[2]))
-				return false;
-			f[0] = v[0]; f[1] = v[1]; f[2] = v[2];
-			return IsLocationValid();
-		}
-		bool Set4v(const float* v) {
-			AssertType(GL_FLOAT_VEC4);
-			const int* vi = reinterpret_cast<const int*>(v);
-			if (CheckHash(vi[0], vi[1], vi[2], vi[3]))
-				return false;
-			f[0] = v[0]; f[1] = v[1]; f[2] = v[2]; f[3] = v[3];
-			return IsLocationValid();
-		}
+		bool Set1v(const float* v, int count = 1) { AssertType(GL_FLOAT     ); return SetArray_(Set_(v[0],  0.f,  0.f,  0.f), count); }
+		bool Set2v(const float* v, int count = 1) { AssertType(GL_FLOAT_VEC2); return SetArray_(Set_(v[0], v[1],  0.f,  0.f), count); }
+		bool Set3v(const float* v, int count = 1) { AssertType(GL_FLOAT_VEC3); return SetArray_(Set_(v[0], v[1], v[2],  0.f), count); }
+		bool Set4v(const float* v, int count = 1) { AssertType(GL_FLOAT_VEC4); return SetArray_(Set_(v[0], v[1], v[2], v[3]), count); }
 
 
 		bool Set2x2(const float* v, bool transp) {
