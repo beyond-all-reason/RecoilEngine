@@ -585,8 +585,6 @@ void CSMFReadMap::UpdateFaceNormalsUnsynced(const SRectangle& update)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 
-	const auto& sfn = faceNormalsSynced;
-	      auto& ufn = faceNormalsUnsynced;
 	const auto& scn = centerNormalsSynced;
 	      auto& ucn = centerNormalsUnsynced;
 
@@ -594,15 +592,6 @@ void CSMFReadMap::UpdateFaceNormalsUnsynced(const SRectangle& update)
 
 	// update is in corner space. Thus update x2/z2 - 1
 	for (int z = update.z1; z < update.z2; z++) {
-		{
-			const int idx0 = (z * mapDims.mapx + update.x1    ) * 2;
-			const int idx1 = (z * mapDims.mapx + update.x2 + 0) * 2;
-			std::copy(
-				sfn.begin() + idx0,
-				sfn.begin() + idx1,
-				ufn.begin() + idx0
-			);
-		}
 		{
 			const int idx0 = (z * mapDims.mapx + update.x1    );
 			const int idx1 = (z * mapDims.mapx + update.x2 + 0);
@@ -622,7 +611,7 @@ void CSMFReadMap::UpdateFaceNormalsUnsynced(const SRectangle& update)
 	const int maxx = std::min(update.x2 + 1, mapDims.mapxm1);
 	const int maxz = std::min(update.z2 + 1, mapDims.mapym1);
 
-	const auto EdgeNormalsUpdateBody = [&ufn, &ucn](int x, int z) {
+	const auto EdgeNormalsUpdateBody = [&ucn](int x, int z) {
 		const int idxTL = (z + 0) * mapDims.mapxp1 + x; // TL
 		const int idxBL = (z + 1) * mapDims.mapxp1 + x; // BL
 
@@ -664,8 +653,6 @@ void CSMFReadMap::UpdateFaceNormalsUnsynced(const SRectangle& update)
 		}.Normalize();
 
 
-		ufn[(z * mapDims.mapx + x) * 2 + 0] = fnTL;
-		ufn[(z * mapDims.mapx + x) * 2 + 1] = fnBR;
 		ucn[(z * mapDims.mapx + x)] = (fnTL + fnBR).Normalize();
 	};
 
