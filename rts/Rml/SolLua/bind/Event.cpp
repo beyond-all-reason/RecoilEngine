@@ -40,18 +40,19 @@ namespace Rml::SolLua
 		SolObjectMap getParameters(Rml::Event& self, sol::this_state s)
 		{
 			SolObjectMap result;
+			lua_State* mainThread = getMainThread(s);
 
 			const auto& parameters = self.GetParameters();
 			for (auto& [key, value] : parameters)
 			{
 				if (self.GetId() == Rml::EventId::Tabchange && value.GetType() == Rml::Variant::INT)
 				{
-					auto object = sol::make_object(s, value.Get<int>());
+					auto object = sol::make_object(mainThread, value.Get<int>());
 					result.insert(std::make_pair(key, object));
 				}
 				else
 				{
-					auto object = makeObjectFromVariant(&value, s);
+					auto object = makeObjectFromVariant(&value, mainThread);
 					result.insert(std::make_pair(key, object));
 				}
 			}
