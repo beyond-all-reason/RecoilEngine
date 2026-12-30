@@ -471,13 +471,15 @@ void SmoothHeightMesh::MapChanged(int x1, int y1, int x2, int y2) {
 
 	const bool queueWasEmpty = mapChangeTrack.damageQueue[mapChangeTrack.activeBuffer].empty();
 	const int res = resolution*SAMPLES_PER_QUAD;
+	// a height change affects the maxima within smoothRadius, and the blur reaches blurSize samples further
+	const int updateRadius = smoothRadius + std::max(1, (smoothRadius / resolution) / 2) * resolution;
 	const int w = mapChangeTrack.width;
 	const int h = mapChangeTrack.height;
 	
-	const int2 min  { std::max((x1 - smoothRadius) / res, 0)
-					, std::max((y1 - smoothRadius) / res, 0)};
-	const int2 max  { std::min((x2 + smoothRadius - 1) / res, (w-1))
-					, std::min((y2 + smoothRadius - 1) / res, (h-1))};
+	const int2 min  { std::max((x1 - updateRadius) / res, 0)
+					, std::max((y1 - updateRadius) / res, 0)};
+	const int2 max  { std::min((x2 + updateRadius) / res, (w-1))
+					, std::min((y2 + updateRadius) / res, (h-1))};
 
 	for (int y = min.y; y <= max.y; ++y) {
 		int i = min.x + y*w;
@@ -493,22 +495,6 @@ void SmoothHeightMesh::MapChanged(int x1, int y1, int x2, int y2) {
 
 	if (queueWasEmpty && queueWasUpdated)
 		mapChangeTrack.queueReleaseOnFrame = gs->frameNum + SMOOTH_MESH_UPDATE_DELAY;
-}
-
-
-inline static void CopyMeshPart
-		( int mapx
-		, int2 min
-		, int2 max
-		, const std::vector<float>& src
-		, std::vector<float>& dest
-		) {
-			RECOIL_DETAILED_TRACY_ZONE;
-	for (int y = min.y; y <= max.y; ++y) {
-		const int startIdx = min.x + y*mapx;
-		const int endIdx = max.x + y*mapx + 1;
-		std::copy(src.begin() + startIdx, src.begin() + endIdx, dest.begin() + startIdx);
-	}
 }
 
 
@@ -532,6 +518,9 @@ inline static bool UpdateSmoothMeshRequired(SmoothHeightMesh::MapChangeTrack& ma
 									&& gs->frameNum >= mapChangeTrack.queueReleaseOnFrame;
 		if (activeBufferReady) {
 			mapChangeTrack.activeBuffer = !mapChangeTrack.activeBuffer;
+			// damageMap marks the blocks queued in the active buffer, which is empty now.
+			// A block that changes again while the released queue is processed has to be queued again.
+			std::fill(mapChangeTrack.damageMap.begin(), mapChangeTrack.damageMap.end(), false);
 #ifdef SMOOTH_MESH_DEBUG_GENERAL
 			LOG("%s: opening new queue", __func__);
 #endif
@@ -620,7 +609,6 @@ void SmoothHeightMesh::UpdateSmoothMesh() {
 		UpdateSmoothMeshMaximas(damageMin, damageMax);
 
 		mapChangeTrack.horizontalBlurQueue.push(damagedAreaIndex);
-		mapChangeTrack.damageMap[damagedAreaIndex] = false;
 	} else {
 		const int winSize = smoothRadius / resolution;
 		const int blurSize = std::max(1, winSize / 2);
@@ -643,7 +631,6 @@ void SmoothHeightMesh::UpdateSmoothMesh() {
 		}
 		else {
 			BlurVertical(map, damageMin, damageMax, blurSize, resolution, tempMesh, mesh);
-			CopyMeshPart(map.x, damageMin, damageMax, mesh, tempMesh);
 		}
 	}
 }
@@ -678,8 +665,7 @@ void SmoothHeightMesh::MakeSmoothMesh() {
 	// <mesh> now contains the final smoothed heightmap, save it in origMesh
 	std::copy(mesh.begin(), mesh.end(), origMesh.begin());
 
-	// tempMesh should be kept inline with mesh to avoid bluring artefacts in dynamic updates
-	std::copy(mesh.begin(), mesh.end(), tempMesh.begin());
+	// keep the horizontal blur in tempMesh: partial updates read it as the vertical blur input
 }
 
 
