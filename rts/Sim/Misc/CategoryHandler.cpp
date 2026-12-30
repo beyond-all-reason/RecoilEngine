@@ -30,7 +30,7 @@ void CCategoryHandler::CreateInstance() { instance.Init(); }
 void CCategoryHandler::RemoveInstance() { instance.Kill(); }
 
 
-unsigned int CCategoryHandler::GetCategory(std::string name)
+unsigned int CCategoryHandler::GetCategory(std::string name, bool create)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	StringTrimInPlace(name);
@@ -43,14 +43,17 @@ unsigned int CCategoryHandler::GetCategory(std::string name)
 		return cat;
 
 	if (categories.find(name) == categories.end()) {
-		// this category is yet unknown
+		// Local UI and AI queries must not consume a bit used by synced Lua.
+		if (!create)
+			return 0;
+
 		if (firstUnused >= CCategoryHandler::GetMaxCategories()) {
 			// skip this category
 			LOG_L(L_WARNING, "[%s] too many unit categories (%i), skipping %s", __func__, firstUnused, name.c_str());
 			cat = 0;
 		} else {
 			// create the category (bit field value)
-			cat = (1 << firstUnused);
+			cat = (1u << firstUnused);
 		}
 
 		// if (cat == 0), this will prevent further warnings for this category
@@ -65,7 +68,7 @@ unsigned int CCategoryHandler::GetCategory(std::string name)
 }
 
 
-unsigned int CCategoryHandler::GetCategories(std::string names)
+unsigned int CCategoryHandler::GetCategories(std::string names, bool create)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	unsigned int ret = 0;
@@ -80,7 +83,7 @@ unsigned int CCategoryHandler::GetCategories(std::string names)
 		if (name.empty())
 			continue;
 
-		ret |= GetCategory(name);
+		ret |= GetCategory(name, create);
 	}
 
 	return ret;

@@ -210,10 +210,10 @@ namespace {
 		},
 	)
 
-	DECLARE_FILTER_EX(Category, 1, unit->category == cat,
+	DECLARE_FILTER_EX(Category, 1, cat != 0 && unit->category == cat,
 		unsigned int cat;
 		void SetParam(int index, const std::string& value) override {
-			cat = CCategoryHandler::Instance()->GetCategory(value);
+			cat = CCategoryHandler::Instance()->GetCategory(value, false);
 		},
 		cat = 0;
 	)
