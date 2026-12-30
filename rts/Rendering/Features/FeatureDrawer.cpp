@@ -2,6 +2,8 @@
 
 #include "FeatureDrawer.h"
 
+#include <algorithm>
+
 #include "Game/Camera.h"
 #include "Game/CameraHandler.h"
 #include "Game/GlobalUnsynced.h"
@@ -129,6 +131,56 @@ bool CFeatureDrawer::ShouldDrawFeatureShadow(CFeature* f)
 	return true;
 }
 
+bool CFeatureDrawer::ShouldDrawOpaqueGhost(const CFeatureGhostObject* g, uint8_t thisPassMask)
+{
+	if (g->drawFlag == 0)
+		return false;
+
+	if (g->HasDrawFlag(DrawFlags::SO_ALPHAF_FLAG))
+		return false;
+
+	if (thisPassMask == DrawFlags::SO_REFLEC_FLAG && !g->HasDrawFlag(DrawFlags::SO_REFLEC_FLAG))
+		return false;
+
+	if (thisPassMask == DrawFlags::SO_REFRAC_FLAG && !g->HasDrawFlag(DrawFlags::SO_REFRAC_FLAG))
+		return false;
+
+	if (thisPassMask == DrawFlags::SO_OPAQUE_FLAG && !g->HasDrawFlag(DrawFlags::SO_OPAQUE_FLAG))
+		return false;
+
+	return ((g->engineDrawMask & thisPassMask) == thisPassMask);
+}
+
+bool CFeatureDrawer::ShouldDrawAlphaGhost(const CFeatureGhostObject* g, uint8_t thisPassMask)
+{
+	if (g->drawFlag == 0)
+		return false;
+
+	if (g->HasDrawFlag(DrawFlags::SO_OPAQUE_FLAG))
+		return false;
+
+	if (thisPassMask == DrawFlags::SO_REFLEC_FLAG && !g->HasDrawFlag(DrawFlags::SO_REFLEC_FLAG))
+		return false;
+
+	if (thisPassMask == DrawFlags::SO_REFRAC_FLAG && !g->HasDrawFlag(DrawFlags::SO_REFRAC_FLAG))
+		return false;
+
+	if (thisPassMask == DrawFlags::SO_ALPHAF_FLAG && !g->HasDrawFlag(DrawFlags::SO_ALPHAF_FLAG))
+		return false;
+
+	return ((g->engineDrawMask & thisPassMask) == thisPassMask);
+}
+
+bool CFeatureDrawer::ShouldDrawGhostShadow(const CFeatureGhostObject* g)
+{
+	static constexpr uint8_t thisPassMask = DrawFlags::SO_SHOPAQ_FLAG;
+
+	if (!g->HasDrawFlag(DrawFlags::SO_SHOPAQ_FLAG))
+		return false;
+
+	return ((g->engineDrawMask & thisPassMask) == thisPassMask);
+}
+
 void CFeatureDrawer::PushIndividualState(const CFeature* feature, bool deferredPass) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -220,6 +272,16 @@ void CFeatureDrawerLegacy::DrawObjectsShadow(int modelType) const
 
 		CModelDrawerHelper::modelDrawerHelpers[modelType]->UnbindShadowTex();
 	}
+
+	for (const CFeatureGhostObject* g: modelDrawerData->GetGhosts(modelType)) {
+		if (!ShouldDrawGhostShadow(g))
+			continue;
+
+		const auto* texMat = textureHandlerS3O.GetTexture(g->model->textureType);
+		CModelDrawerHelper::modelDrawerHelpers[modelType]->BindShadowTex(texMat);
+		DrawGhostTrans(g);
+		CModelDrawerHelper::modelDrawerHelpers[modelType]->UnbindShadowTex();
+	}
 }
 
 void CFeatureDrawerLegacy::DrawOpaqueObjects(int modelType, bool drawReflection, bool drawRefraction) const
@@ -242,6 +304,15 @@ void CFeatureDrawerLegacy::DrawOpaqueObjects(int modelType, bool drawReflection,
 			DrawOpaqueFeature(o, thisPassMask);
 		}
 	}
+
+	for (const CFeatureGhostObject* g: modelDrawerData->GetGhosts(modelType)) {
+		if (!ShouldDrawOpaqueGhost(g, thisPassMask))
+			continue;
+
+		CModelDrawerHelper::BindModelTypeTexture(modelType, g->model->textureType);
+		SetTeamColor(g->team);
+		DrawGhostTrans(g);
+	}
 }
 
 void CFeatureDrawerLegacy::DrawAlphaObjects(int modelType, bool drawReflection, bool drawRefraction) const
@@ -263,6 +334,15 @@ void CFeatureDrawerLegacy::DrawAlphaObjects(int modelType, bool drawReflection, 
 		for (auto* o : mdlRenderer.GetObjectBin(i)) {
 			DrawAlphaFeature(o, thisPassMask);
 		}
+	}
+
+	for (const CFeatureGhostObject* g: modelDrawerData->GetGhosts(modelType)) {
+		if (!ShouldDrawAlphaGhost(g, thisPassMask))
+			continue;
+
+		CModelDrawerHelper::BindModelTypeTexture(modelType, g->model->textureType);
+		SetTeamColor(g->team, IModelDrawerState::alphaValues.x);
+		DrawGhostTrans(g);
 	}
 }
 
@@ -294,6 +374,14 @@ void CFeatureDrawerLegacy::DrawFeatureShadow(CFeature* f) const
 		DrawFeatureTrans(f, 0, 0, false, false);
 }
 
+void CFeatureDrawerLegacy::DrawGhostTrans(const CFeatureGhostObject* g) const
+{
+	glPushMatrix();
+	glMultMatrixf(g->GetTransformMatrixRef());
+	g->localModel.Draw();
+	glPopMatrix();
+}
+
 void CFeatureDrawerLegacy::DrawFeatureModel(const CFeature* feature, bool noLuaCall) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -301,6 +389,49 @@ void CFeatureDrawerLegacy::DrawFeatureModel(const CFeature* feature, bool noLuaC
 		return;
 
 	feature->localModel.Draw();
+}
+
+template<typename TestFunc, typename BindFunc, typename UnbindFunc>
+void CFeatureDrawerGL4::SubmitGhosts(int modelType, TestFunc test, BindFunc bindTexture, UnbindFunc unbindTexture)
+{
+	const auto& modelGhosts = modelDrawerData->GetGhosts(modelType);
+
+	if (modelGhosts.empty())
+		return;
+
+	static std::vector<const CFeatureGhostObject*> drawn;
+	drawn.clear();
+
+	for (const CFeatureGhostObject* g: modelGhosts) {
+		if (test(g))
+			drawn.push_back(g);
+	}
+
+	if (drawn.empty())
+		return;
+
+	// one submit per texture, like the live bins
+	std::stable_sort(drawn.begin(), drawn.end(), [](const CFeatureGhostObject* a, const CFeatureGhostObject* b) {
+		return (a->model->textureType < b->model->textureType);
+	});
+
+	auto& smv = S3DModelVAO::GetInstance();
+
+	for (size_t i = 0; i < drawn.size(); ) {
+		const int texType = drawn[i]->model->textureType;
+
+		bindTexture(texType);
+
+		for (; i < drawn.size() && drawn[i]->model->textureType == texType; ++i) {
+			const CFeatureGhostObject* g = drawn[i];
+			const auto uniIndex = modelUniformsStorage.GetObjOffset(static_cast<const CWorldObject*>(g));
+
+			smv.AddObjectInstance(g->model, static_cast<uint32_t>(g->GetTransformOffset()), static_cast<uint32_t>(uniIndex), g->paletteIndex);
+		}
+
+		smv.Submit(GL_TRIANGLES, false);
+		unbindTexture();
+	}
 }
 
 void CFeatureDrawerGL4::DrawObjectsShadow(int modelType) const
@@ -331,6 +462,12 @@ void CFeatureDrawerGL4::DrawObjectsShadow(int modelType) const
 
 		CModelDrawerHelper::modelDrawerHelpers[modelType]->UnbindShadowTex();
 	}
+
+	SubmitGhosts(modelType, [](const CFeatureGhostObject* g) { return ShouldDrawGhostShadow(g); }, [modelType](int texType) {
+		CModelDrawerHelper::modelDrawerHelpers[modelType]->BindShadowTex(textureHandlerS3O.GetTexture(texType));
+	}, [modelType]() {
+		CModelDrawerHelper::modelDrawerHelpers[modelType]->UnbindShadowTex();
+	});
 
 	smv.Unbind();
 }
@@ -366,6 +503,10 @@ void CFeatureDrawerGL4::DrawOpaqueObjects(int modelType, bool drawReflection, bo
 
 		smv.Submit(GL_TRIANGLES, false);
 	}
+
+	SubmitGhosts(modelType, [thisPassMask](const CFeatureGhostObject* g) { return ShouldDrawOpaqueGhost(g, thisPassMask); }, [modelType](int texType) {
+		CModelDrawerHelper::BindModelTypeTexture(modelType, texType);
+	}, []() {});
 	smv.Unbind();
 }
 
@@ -403,5 +544,9 @@ void CFeatureDrawerGL4::DrawAlphaObjects(int modelType, bool drawReflection, boo
 
 		smv.Submit(GL_TRIANGLES, false);
 	}
+
+	SubmitGhosts(modelType, [thisPassMask](const CFeatureGhostObject* g) { return ShouldDrawAlphaGhost(g, thisPassMask); }, [modelType](int texType) {
+		CModelDrawerHelper::BindModelTypeTexture(modelType, texType);
+	}, []() {});
 	smv.Unbind();
 }

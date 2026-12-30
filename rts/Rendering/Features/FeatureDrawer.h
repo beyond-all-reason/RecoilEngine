@@ -33,13 +33,29 @@ public:
 	void ConfigNotify(const std::string& key, const std::string& value) { modelDrawerData->ConfigNotify(key, value); }
 	static const std::vector<CFeature*>& GetUnsortedFeatures() { return modelDrawerData->GetUnsortedObjects(); }
 
-	static void ClearPreviousDrawFlags() { modelDrawerData->ClearPreviousDrawFlags(); }
+	static void ClearPreviousDrawFlags() { modelDrawerData->ClearPreviousDrawFlags(); modelDrawerData->ClearGhostsPreviousDrawFlags(); }
 public:
 	virtual void DrawFeatureModel(const CFeature* feature, bool noLuaCall) const = 0;
 protected:
 	static bool ShouldDrawOpaqueFeature(CFeature* f, uint8_t thisPassMask);
 	static bool ShouldDrawAlphaFeature(CFeature* f, uint8_t thisPassMask);
 	static bool ShouldDrawFeatureShadow(CFeature* f);
+
+	// featureGhosts: dead feature ghosts follow the same pass rules as live features
+	static bool ShouldDrawOpaqueGhost(const CFeatureGhostObject* g, uint8_t thisPassMask);
+	static bool ShouldDrawAlphaGhost(const CFeatureGhostObject* g, uint8_t thisPassMask);
+	static bool ShouldDrawGhostShadow(const CFeatureGhostObject* g);
+public:
+	static const std::vector<CFeatureGhostObject*>& GetGhosts() {
+		static const std::vector<CFeatureGhostObject*> noGhosts;
+		return (modelDrawerData != nullptr)? modelDrawerData->GetGhosts(): noGhosts;
+	}
+	static const std::vector<std::pair<int, int>>& GetRemovedGhosts() {
+		static const std::vector<std::pair<int, int>> noGhosts;
+		return (modelDrawerData != nullptr)? modelDrawerData->GetRemovedGhosts(): noGhosts;
+	}
+	static CFeatureGhostObject* GetGhost(int featureID) { return (modelDrawerData != nullptr)? modelDrawerData->GetGhost(featureID): nullptr; }
+protected:
 
 	void PushIndividualState(const CFeature* feature, bool deferredPass) const;
 	void PopIndividualState(const CFeature* feature, bool deferredPass) const;
@@ -95,6 +111,8 @@ protected:
 	void DrawAlphaFeature(CFeature* f, uint8_t thisPassMask) const override;
 	void DrawFeatureShadow(CFeature* f) const;
 
+	void DrawGhostTrans(const CFeatureGhostObject* g) const;
+
 	void DrawFeatureModel(const CFeature* feature, bool noLuaCall) const override;
 };
 
@@ -115,6 +133,10 @@ protected:
 
 	void DrawOpaqueObjects(int modelType, bool drawReflection, bool drawRefraction) const override;
 	void DrawAlphaObjects(int modelType, bool drawReflection, bool drawRefraction) const override;
+
+	// submits the dead feature ghosts of <modelType> that pass <test>, batched per texture
+	template<typename TestFunc, typename BindFunc, typename UnbindFunc>
+	static void SubmitGhosts(int modelType, TestFunc test, BindFunc bindTexture, UnbindFunc unbindTexture);
 };
 
 #define featureDrawer (CFeatureDrawer::modelDrawer)

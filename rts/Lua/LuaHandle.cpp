@@ -2830,7 +2830,7 @@ void CLuaHandle::NanoParticleUpdate(const std::vector<NanoParticles::Event>& eve
  * @return integer cmdID The command ID to use as the default, or nil to keep the current ID.
  */
 bool CLuaHandle::DefaultCommand(const CUnit* unit,
-                                const CFeature* feature, int& cmd)
+                                const CFeature* feature, int featureGhostID, int& cmd)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	LUA_CALL_IN_CHECK(L, false);
@@ -2846,6 +2846,11 @@ bool CLuaHandle::DefaultCommand(const CUnit* unit,
 	else if (feature) {
 		LuaPushString(L, "feature");
 		lua_pushnumber(L, feature->id);
+	}
+	else if (featureGhostID >= 0) {
+		// featureGhosts: a dead feature ghost
+		LuaPushString(L, "feature");
+		lua_pushnumber(L, featureGhostID);
 	}
 	else {
 		lua_pushnil(L);

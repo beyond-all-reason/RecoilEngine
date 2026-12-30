@@ -17,6 +17,8 @@
 #include "System/StringUtil.h"
 #include "System/TypeToStr.h"
 #include "Rendering/GlobalRendering.h"
+#include "Rendering/Features/FeatureDrawer.h"
+#include "Rendering/Features/FeatureDrawerData.h"
 #include "Rendering/Models/ModelsMemStorage.h"
 #include "Rendering/Models/ModelsMemStorageDefs.h"
 #include "Rendering/UniformConstants.h"
@@ -24,6 +26,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <type_traits>
 
 int   intUniformArrayBuf[1024] = {0   };
 float fltUniformArrayBuf[1024] = {0.0f};
@@ -1026,7 +1029,14 @@ namespace {
 	template<typename T> int SetObjectBufferUniforms(lua_State* L, const char* func)
 	{
 		const int id = luaL_checkint(L, 1);
-		const T* o = LuaUtils::IdToObject<T>(id, func);
+		const CWorldObject* o = LuaUtils::IdToObject<T>(id, func);
+
+		// a dead feature ghost (featureGhosts modrule) has uniforms of its own
+		if constexpr (std::is_same_v<T, CFeature>) {
+			if (o == nullptr)
+				o = CFeatureDrawer::GetGhost(id);
+		}
+
 		if (o == nullptr)
 			luaL_error(L, "gl.%s() Invalid %s id (%d)", func, &spring::TypeToCStr<T>()[1], id);
 

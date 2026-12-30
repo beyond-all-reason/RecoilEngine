@@ -424,6 +424,22 @@ bool S3DModelVAO::AddStaticInstance(const S3DModel* model, uint32_t worldTransfo
 }
 
 
+bool S3DModelVAO::AddObjectInstance(const S3DModel* model, uint32_t transformOffset, uint32_t uniformsOffset, uint16_t paletteIndex)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	assert(model);
+
+	return EmplaceInstance(
+		model->indxStart, model->indxCount,
+		transformOffset,
+		paletteIndex,
+		static_cast<uint16_t>(model->numPieces),
+		uniformsOffset,
+		static_cast<uint32_t>(transformsUploader.GetElemOffset(model))
+	);
+}
+
+
 void S3DModelVAO::Submit(GLenum mode, bool bindUnbind)
 {
 	RECOIL_DETAILED_TRACY_ZONE;

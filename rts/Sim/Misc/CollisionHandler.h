@@ -120,6 +120,20 @@ class CCollisionHandler {
 			const CollisionVolume* v,
 			CollisionQuery* cq = nullptr
 		);
+		/**
+		 * MouseHit for something that is not a CSolidObject (a dead feature ghost):
+		 * the volume sits at <relMidPos> in the space of <m>; a volume that wants
+		 * the piece tree is tested as a sphere of <radius> instead.
+		 */
+		static bool MouseHit(
+			const CMatrix44f& m,
+			const float3& relMidPos,
+			float radius,
+			const float3& p0,
+			const float3& p1,
+			const CollisionVolume* v,
+			CollisionQuery* cq = nullptr
+		);
 
 	private:
 		// HITTEST_DISC helpers for DetectHit

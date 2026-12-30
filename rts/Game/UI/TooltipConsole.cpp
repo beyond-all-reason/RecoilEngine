@@ -14,6 +14,8 @@
 #include "Rendering/Fonts/glFont.h"
 #include "Sim/Features/Feature.h"
 #include "Sim/Features/FeatureDef.h"
+#include "Sim/Features/FeatureGhosts.h"
+#include "Sim/Features/FeatureHandler.h"
 #include "Sim/Misc/ResourceHandler.h"
 #include "Sim/Misc/TeamHandler.h"
 #include "Sim/Misc/Wind.h"
@@ -244,6 +246,38 @@ std::string CTooltipConsole::MakeFeatureString(const CFeature* feature)
 
 	const float remainingMetal  = feature->resources.metal;
 	const float remainingEnergy = feature->resources.energy;
+
+	const char* metalColor  = (remainingMetal  > 0) ? GREEN : RED;
+	const char* energyColor = (remainingEnergy > 0) ? GREEN : RED;
+
+	char tmp[512];
+	sprintf(tmp,"\n" BLUE "Metal: %s%.0f  " BLUE "Energy: %s%.0f\x08",
+		metalColor,  remainingMetal,
+		energyColor, remainingEnergy);
+
+	s += tmp;
+
+	return s;
+}
+
+
+std::string CTooltipConsole::MakeFeatureGhostString(int featureID)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	// featureGhosts: what the local allyteam last saw of a destroyed feature
+	// (no WorldTooltip call-in: it takes a live feature)
+	const FeatureGhostRecord* r = featureHandler.GetGhosts().GetRecord(featureID, gu->myAllyTeam);
+
+	if (r == nullptr || !r->IsDeadGhost())
+		return "";
+
+	std::string s = r->snap.def->description;
+	if (s.empty()) {
+		s = "Feature";
+	}
+
+	const float remainingMetal  = r->snap.resources.metal;
+	const float remainingEnergy = r->snap.resources.energy;
 
 	const char* metalColor  = (remainingMetal  > 0) ? GREEN : RED;
 	const char* energyColor = (remainingEnergy > 0) ? GREEN : RED;

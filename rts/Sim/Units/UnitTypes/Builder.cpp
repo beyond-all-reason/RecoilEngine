@@ -421,6 +421,8 @@ bool CBuilder::UpdateResurrect(const Command& fCommand)
 	const bool canExecResurrect = (resurrectAllowed && UseResources(resurrecteeDef->cost * step * modInfo.resurrectCostFactor));
 
 	if (canExecResurrect) {
+		featureHandler.GetGhosts().FeatureChanging(curResurrectee);
+
 		curResurrectee->resurrectProgress += step;
 		curResurrectee->resurrectProgress = std::min(curResurrectee->resurrectProgress, 1.0f);
 

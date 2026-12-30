@@ -17,6 +17,8 @@
 #include "Rendering/Models/3DModel.hpp"
 #include "Rendering/Models/ModelsMemStorage.h"
 #include "Rendering/Env/Particles/ProjectileDrawer.h"
+#include "Rendering/Features/FeatureDrawer.h"
+#include "Rendering/Features/FeatureDrawerData.h"
 #include "Sim/Objects/SolidObjectDef.h"
 #include "Sim/Features/Feature.h"
 #include "Sim/Features/FeatureHandler.h"
@@ -1012,6 +1014,21 @@ template<typename TObj>
 SInstanceData LuaVBOImpl::InstanceDataFromGetData(int id, int attrID, uint16_t defPaletteIndex)
 {
 	uint16_t paletteIndex = defPaletteIndex;
+
+	if constexpr (std::is_same_v<TObj, CFeature>) {
+		// featureGhosts: a dead feature ghost of the local allyteam is drawn like a feature
+		if (featureHandler.GetFeature(id) == nullptr) {
+			if (const CFeatureGhostObject* g = CFeatureDrawer::GetGhost(id); g != nullptr) {
+				return SInstanceData(
+					static_cast<uint32_t>(g->GetTransformOffset()),
+					g->paletteIndex,
+					static_cast<uint16_t>(g->model->numPieces),
+					static_cast<uint32_t>(modelUniformsStorage.GetObjOffset(static_cast<const CWorldObject*>(g))),
+					static_cast<uint32_t>(transformsUploader.GetElemOffset(g->model))
+				);
+			}
+		}
+	}
 
 	const TObj* obj = LuaUtils::SolIdToObject<TObj>(id, __func__);
 	const uint32_t traOffset = static_cast<uint32_t>(transformsUploader.GetElemOffset(obj));

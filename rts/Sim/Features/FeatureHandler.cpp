@@ -1,6 +1,9 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "FeatureHandler.h"
+
+#include <algorithm>
+
 #include "Feature.h"
 #include "FeatureDef.h"
 #include "FeatureDefHandler.h"
@@ -24,7 +27,8 @@ CR_REG_METADATA(CFeatureHandler, (
 	CR_MEMBER(deletedFeatureIDs),
 	CR_MEMBER(activeFeatureIDs),
 	CR_MEMBER(features),
-	CR_MEMBER(updateFeatures)
+	CR_MEMBER(updateFeatures),
+	CR_MEMBER(ghosts)
 ))
 
 /******************************************************************************/
@@ -42,6 +46,8 @@ void CFeatureHandler::Init() {
 
 	idPool.Clear();
 	idPool.Expand(0, MAX_FEATURES);
+
+	ghosts.Init();
 }
 
 void CFeatureHandler::Kill() {
@@ -58,6 +64,8 @@ void CFeatureHandler::Kill() {
 	deletedFeatureIDs.clear();
 	features.clear();
 	updateFeatures.clear();
+
+	ghosts.Kill();
 }
 
 
@@ -106,6 +114,16 @@ void CFeatureHandler::LoadFeaturesFromMap()
 
 CFeature* CFeatureHandler::LoadFeature(const FeatureLoadParams& params) {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (ghosts.IsEnabled()) {
+		// feature ghosts must never make a feature fail to spawn
+		if (params.featureID < 0) {
+			if (idPool.IsEmpty() && ghosts.HasDeadGhosts())
+				ReleaseGhostIDs(1);
+		} else if (params.featureID < features.size() && features[params.featureID] == nullptr && ghosts.HoldsFeatureID(params.featureID)) {
+			ReleaseGhostID(params.featureID);
+		}
+	}
+
 	// need to check this BEFORE creating the instance
 	if (!CanAddFeature(params.featureID))
 		return nullptr;
@@ -196,6 +214,9 @@ void CFeatureHandler::Update()
 {
 	SCOPED_TIMER("Sim::Features");
 
+	if (ghosts.HasDeadGhosts() && NumUnusedIDs() < GHOST_ID_RESERVE)
+		ReleaseGhostIDs(GHOST_ID_RESERVE);
+
 	if ((gs->frameNum & 31) == 0) {
 		const auto& pred = [this](int id) { return (this->TryFreeFeatureID(id)); };
 		const auto& iter = std::remove_if(deletedFeatureIDs.begin(), deletedFeatureIDs.end(), pred);
@@ -214,6 +235,10 @@ void CFeatureHandler::Update()
 bool CFeatureHandler::TryFreeFeatureID(int id)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (ghosts.HoldsFeatureID(id)) {
+		// some allyteam still sees a dead ghost with this ID
+		return false;
+	}
 	if (CBuilderCaches::IsFeatureBeingReclaimed(id)) {
 		// postpone putting this ID back into the free pool
 		// (this gives area-reclaimers time to choose a new
@@ -228,12 +253,48 @@ bool CFeatureHandler::TryFreeFeatureID(int id)
 }
 
 
+bool CFeatureHandler::ReleaseGhostID(int id)
+{
+	if (features[id] != nullptr)
+		return false;
+
+	ghosts.DropFeatureID(id);
+
+	const auto it = std::find(deletedFeatureIDs.begin(), deletedFeatureIDs.end(), id);
+
+	if (it == deletedFeatureIDs.end())
+		return false;
+	if (!TryFreeFeatureID(id))
+		return false;
+
+	deletedFeatureIDs.erase(it);
+	return true;
+}
+
+void CFeatureHandler::ReleaseGhostIDs(size_t numWanted)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	static std::vector<int> ghostIDs;
+	ghosts.GetDeadGhostIDsByAge(ghostIDs);
+
+	for (const int id: ghostIDs) {
+		if (NumUnusedIDs() >= numWanted)
+			break;
+
+		ReleaseGhostID(id);
+	}
+}
+
+
 bool CFeatureHandler::UpdateFeature(CFeature* feature)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	assert(feature->inUpdateQue);
 
 	if (feature->deleteMe) {
+		// before the render event, so drawers can pick up the new dead ghost
+		ghosts.FeatureDestroyed(feature);
+
 		Sim::registry.destroy(feature->entityReference);
 
 		eventHandler.RenderFeatureDestroyed(feature);

@@ -12,6 +12,9 @@
 #include "Rendering/GL/VBO.h"
 #include "Rendering/GL/VAO.h"
 #include "Rendering/Models/3DModel.hpp"
+#include "Rendering/Features/FeatureDrawer.h"
+#include "Rendering/Features/FeatureDrawerData.h"
+#include "Sim/Features/FeatureHandler.h"
 #include "LuaVBOImpl.h"
 
 #include "LuaUtils.h"
@@ -129,6 +132,14 @@ void LuaVAOImpl::AttachIndexBuffer(const LuaVBOImplSP& luaVBO)
 template<typename TObj>
 const SIndexAndCount LuaVAOImpl::GetDrawIndicesImpl(int id)
 {
+	if constexpr (std::is_same_v<TObj, CFeature>) {
+		// featureGhosts: a dead feature ghost of the local allyteam is drawn like a feature
+		if (featureHandler.GetFeature(id) == nullptr) {
+			if (const CFeatureGhostObject* g = CFeatureDrawer::GetGhost(id); g != nullptr)
+				return SIndexAndCount(g->model->indxStart, g->model->indxCount);
+		}
+	}
+
 	const TObj* obj = LuaUtils::SolIdToObject<TObj>(id, __func__); //wrong ids are handles in LuaUtils::SolIdToObject<>()
 	return GetDrawIndicesImpl<TObj>(obj);
 }

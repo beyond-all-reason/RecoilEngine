@@ -20,6 +20,8 @@
 #include "Sim/Misc/GlobalSynced.h"
 #include "Sim/MoveTypes/MoveDefHandler.h"
 #include "Sim/Features/Feature.h"
+#include "Sim/Features/FeatureGhosts.h"
+#include "Sim/Features/FeatureHandler.h"
 #include "Sim/Units/Unit.h"
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Units/UnitHandler.h"
@@ -778,6 +780,7 @@ void CSelectedUnitsHandler::AINetOrder(int unitID, int aiTeamID, int playerID, c
 static bool targetIsEnemy = false;
 static const CUnit* targetUnit = nullptr;
 static const CFeature* targetFeature = nullptr;
+static const FeatureGhostSnapshot* targetFeatureGhost = nullptr;
 
 
 static inline bool IsBetterLeader(const CUnit* newUnit, const CUnit* oldUnit)
@@ -825,8 +828,10 @@ static inline bool IsBetterLeader(const CUnit* newUnit, const CUnit* oldUnit)
 				return false;
 		}
 	}
-	else if (targetFeature != nullptr) {
-		if (targetFeature->udef != nullptr) {
+	else if (targetFeature != nullptr || targetFeatureGhost != nullptr) {
+		const UnitDef* targetFeatureUnitDef = (targetFeature != nullptr)? targetFeature->udef: targetFeatureGhost->udef;
+
+		if (targetFeatureUnitDef != nullptr) {
 			if ( newUnit->canResurrect && !oldUnit->canResurrect)
 				return true;
 			if (!newUnit->canResurrect &&  oldUnit->canResurrect)
@@ -846,16 +851,25 @@ static inline bool IsBetterLeader(const CUnit* newUnit, const CUnit* oldUnit)
 // DrawMapStuff --> CGuiHandler::GetDefaultCommand --> GetDefaultCmd
 // CMouseHandler::DrawCursor --> DrawCentroidCursor --> CGuiHandler::GetDefaultCommand --> GetDefaultCmd
 // LuaUnsyncedRead::GetDefaultCommand --> CGuiHandler::GetDefaultCommand --> GetDefaultCmd
-int CSelectedUnitsHandler::GetDefaultCmd(const CUnit* unit, const CFeature* feature)
+int CSelectedUnitsHandler::GetDefaultCmd(const CUnit* unit, const CFeature* feature, int featureGhostID)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	// return the default if there are no units selected
 	if (selectedUnits.empty())
 		return CMD_STOP;
 
+	// featureGhosts: a dead feature ghost of the local allyteam
+	const FeatureGhostRecord* ghost = nullptr;
+
+	if (unit == nullptr && feature == nullptr && featureGhostID >= 0 && !gu->spectatingFullView)
+		ghost = featureHandler.GetGhosts().GetRecord(featureGhostID, gu->myAllyTeam);
+	if (ghost != nullptr && !ghost->IsDeadGhost())
+		ghost = nullptr;
+
 	// setup the locals for IsBetterLeader()
 	targetUnit = unit;
 	targetFeature = feature;
+	targetFeatureGhost = (ghost != nullptr)? &ghost->snap: nullptr;
 
 	if (targetUnit != nullptr)
 		targetIsEnemy = !teamHandler.Ally(gu->myAllyTeam, targetUnit->allyteam);
@@ -872,8 +886,12 @@ int CSelectedUnitsHandler::GetDefaultCmd(const CUnit* unit, const CFeature* feat
 		leaderUnit = testUnit;
 	}
 
-	int cmd = leaderUnit->commandAI->GetDefaultCmd(unit, feature);
-	eventHandler.DefaultCommand(unit, feature, cmd);
+	int cmd = (ghost != nullptr)?
+		leaderUnit->commandAI->GetDefaultCmdFeatureGhost(ghost->snap):
+		leaderUnit->commandAI->GetDefaultCmd(unit, feature);
+
+	eventHandler.DefaultCommand(unit, feature, (ghost != nullptr)? featureGhostID: -1, cmd);
+	targetFeatureGhost = nullptr;
 	return cmd;
 }
 

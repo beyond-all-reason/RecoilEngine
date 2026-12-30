@@ -54,7 +54,7 @@ void CEventClient::SunChanged() {}
 
 void CEventClient::ViewResize() {}
 
-bool CEventClient::DefaultCommand(const CUnit* unit, const CFeature* feature, int& cmd) { return false; }
+bool CEventClient::DefaultCommand(const CUnit* unit, const CFeature* feature, int featureGhostID, int& cmd) { return false; }
 
 void CEventClient::GameProgress(int gameFrame) {}
 

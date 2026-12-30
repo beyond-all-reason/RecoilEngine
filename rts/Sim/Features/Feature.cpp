@@ -136,6 +136,13 @@ bool CFeature::IsInLosForAllyTeam(int argAllyTeam) const
 	if (alwaysVisible || argAllyTeam == -1)
 		return true;
 
+	// featureGhosts: an allyteam with a record sees the live feature only if it is a stale but still alive
+	// (an unseen feature is hidden, and a dead ghost is drawn and read from its snapshot instead)
+	if (const CFeatureGhosts& ghosts = featureHandler.GetGhosts(); ghosts.HasRecords(id)) {
+		if (const FeatureGhostRecord* r = ghosts.GetRecord(id, argAllyTeam); r != nullptr)
+			return (r->IsStale() && !r->dead);
+	}
+
 	const bool isGaia = allyteam == std::max(0, teamHandler.GaiaAllyTeamID());
 
 	switch (modInfo.featureVisibility) {
@@ -254,6 +261,9 @@ void CFeature::Initialize(const FeatureLoadParams& params)
 	UpdateCollidableStateBit(CSolidObject::CSTATE_BIT_SOLIDOBJECTS, def->collidable);
 	Block();
 
+	// a Gaia feature created mid-game is unknown to allyteams that can't see it
+	featureHandler.GetGhosts().FeatureCreated(this);
+
 	MoveTypes::RegisterFeatureForUnitTrapCheck(this);
 
 	eventHandler.RenderFeaturePreCreated(this);
@@ -299,6 +309,7 @@ bool CFeature::AddBuildPower(CUnit* builder, float amount)
 		const bool repairAllowed = !canExecRepair ? false : eventHandler.AllowFeatureBuildStep(builder, this, step);
 
 		if (repairAllowed) {
+			featureHandler.GetGhosts().FeatureChanging(this);
 			builder->UseResources(resourceUse);
 			resources += resourceUse;
 			resources.cap_at(defResources);
@@ -384,6 +395,8 @@ bool CFeature::AddBuildPower(CUnit* builder, float amount)
 	if (!builder->IssueResourceOrder(&order))
 		return false;
 
+	featureHandler.GetGhosts().FeatureChanging(this);
+
 	resources  -= order.add;
 	reclaimLeft = reclaimLeftTemp;
 	lastReclaimFrame = gs->frameNum;
@@ -421,6 +434,8 @@ void CFeature::DoDamage(
 
 	if (eventHandler.FeaturePreDamaged(this, attacker, baseDamage, weaponDefID, projectileID, &baseDamage, &impulseMult))
 		return;
+
+	featureHandler.GetGhosts().FeatureChanging(this);
 
 	// NOTE:
 	//   for trees, impulse is used to drive their falling animation

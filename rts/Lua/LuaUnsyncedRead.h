@@ -92,6 +92,7 @@ class LuaUnsyncedRead {
 
 		static int ClearUnitsPreviousDrawFlag(lua_State* L);
 		static int ClearFeaturesPreviousDrawFlag(lua_State* L);
+		static int GetRenderFeatureGhosts(lua_State* L);
 
 		static int GetUnitsInScreenRectangle(lua_State* L);
 		static int GetFeaturesInScreenRectangle(lua_State* L);

@@ -11,6 +11,7 @@
 #include "System/UnorderedSet.hpp"
 #include "Sim/Misc/GlobalConstants.h"
 #include "Sim/Misc/SimObjectIDPool.h"
+#include "Sim/Features/FeatureGhosts.h"
 
 class CSolidObject;
 struct UnitDef;
@@ -68,6 +69,9 @@ public:
 
 	const spring::unordered_set<int>& GetActiveFeatureIDs() const { return activeFeatureIDs; }
 
+	const CFeatureGhosts& GetGhosts() const { return ghosts; }
+	      CFeatureGhosts& GetGhosts()       { return ghosts; }
+
 private:
 	bool CanAddFeature(int id) const {
 		// do we want to be assigned a random ID and are any left in pool?
@@ -82,8 +86,18 @@ private:
 
 	void InsertActiveFeature(CFeature* feature);
 
+	// IDs neither in use nor waiting to be freed
+	size_t NumUnusedIDs() const { return (MAX_FEATURES - activeFeatureIDs.size() - deletedFeatureIDs.size()); }
+	// frees IDs held by the oldest dead feature ghosts until <numWanted> IDs are unused
+	void ReleaseGhostIDs(size_t numWanted);
+	bool ReleaseGhostID(int id);
+
 private:
+	// when fewer IDs than this are unused, the oldest dead ghosts give theirs back
+	static constexpr size_t GHOST_ID_RESERVE = 1024;
+
 	SimObjectIDPool idPool;
+	CFeatureGhosts ghosts;
 
 	spring::unordered_set<int> activeFeatureIDs;
 	std::vector<int> deletedFeatureIDs;
