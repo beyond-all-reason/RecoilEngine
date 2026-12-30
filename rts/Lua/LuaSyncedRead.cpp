@@ -750,7 +750,7 @@ static int GetRulesParam(lua_State* L, const char* caller, int index,
                           const LuaRulesParams::Params& params,
                           const int& losStatus)
 {
-	const std::string& key = luaL_checkstring(L, index);
+	const std::string_view key = luaL_checkstring(L, index);
 	const auto it = params.find(key);
 	if (it == params.end())
 		return 0;
