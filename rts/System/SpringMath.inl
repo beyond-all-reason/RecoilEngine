@@ -86,8 +86,10 @@ inline short int GetHeadingFromVector(const float dx, const float dz)
 
 	// if ih represents due-north the modulo operation
 	// below would cause it to wrap around from -32768
-	// to 0 (which means due-south), so add 1
+	// to 0 (which means due-south), so add 1; the
+	// same goes for +32768, so subtract 1 there
 	ih += (ih == -SPRING_MAX_HEADING);
+	ih -= (ih ==  SPRING_MAX_HEADING);
 	ih %= SPRING_MAX_HEADING;
 	return (short int) ih;
 }
