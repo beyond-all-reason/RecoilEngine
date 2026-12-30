@@ -1689,7 +1689,7 @@ static void GLObjectPieceMultMatrix(lua_State* L, const CSolidObject* obj)
 	if (lmp == nullptr)
 		return;
 
-	glMultMatrixf(lmp->GetModelSpaceMatrix());
+	glMultMatrixf(lmp->GetDrawModelSpaceMatrix(globalRendering->timeOffset));
 }
 
 static bool GLObjectDrawWithLuaMat(lua_State* L, CSolidObject* obj, LuaObjType objType)
@@ -1922,7 +1922,7 @@ int LuaOpenGL::UnitMultMatrix(lua_State* L)
 	if (unit == nullptr)
 		return 0;
 
-	glMultMatrixf(unit->GetTransformMatrix());
+	glMultMatrixf(unit->GetDrawTransformMatrix(globalRendering->timeOffset));
 	return 0;
 }
 
@@ -2088,7 +2088,7 @@ int LuaOpenGL::FeatureMultMatrix(lua_State* L)
 	if (feature == nullptr)
 		return 0;
 
-	glMultMatrixf(feature->GetTransformMatrixRef());
+	glMultMatrixf(feature->GetDrawTransformMatrix(globalRendering->timeOffset));
 	return 0;
 }
 
