@@ -38,6 +38,7 @@ private:
 	std::vector<Row> imageRows;
 
 private:
+	bool IncreaseSize();
 	void EstimateNeededSize();
 	Row* AddRow(int glyphWidth, int glyphHeight);
 	Row* FindRow(int glyphWidth, int glyphHeight);
