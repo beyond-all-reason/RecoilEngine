@@ -57,6 +57,8 @@ public:
 	bool boForced;
 	bool boPerform;
 
+	bool autoCloseYard = true;
+
 	CUnit* curBuild;
 
 	enum {
