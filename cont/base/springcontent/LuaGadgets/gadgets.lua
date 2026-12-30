@@ -109,16 +109,35 @@ end
 --  RemoveGadget() themselves (during iteration over
 --  a callin list) without causing a miscount
 --
---  c.f. Array{Insert,Remove}
+--  Array{Insert,Remove} replace the list by a new one, so
+--  a loop that is running meanwhile neither skips a gadget
+--  nor calls one twice; gadgets removed since it started
+--  are left out, and added ones are called from the next
+--  loop on
 --
+local function IsInNewestList(tbl, val)
+  while (tbl.replacedBy) do
+    tbl = tbl.replacedBy
+  end
+  for _,v in ipairs(tbl) do
+    if (v == val) then
+      return true
+    end
+  end
+  return false
+end
+
+
 local function r_ipairs(tbl)
   local function r_iter(tbl, key)
-    if (key <= 1) then
-      return nil
-    end
+    repeat
+      key = key - 1
+      if (key < 1) then
+        return nil
+      end
+    until ((not tbl.replacedBy) or IsInNewestList(tbl, tbl[key]))
 
-    -- next idx, next val
-    return (key - 1), tbl[key - 1]
+    return key, tbl[key]
   end
 
   return r_iter, tbl, (1 + #tbl)
@@ -436,13 +455,15 @@ end
 
 --------------------------------------------------------------------------------
 
+-- these return the list to use from now on, see r_ipairs
+
 local function ArrayInsert(t, g)
   local layer = g.ghInfo.layer
   local index = 1
 
   for i,v in ipairs(t) do
     if (v == g) then
-      return -- already in the table
+      return t -- already in the table
     end
 
     -- insert-sort the gadget based on its layer
@@ -453,17 +474,27 @@ local function ArrayInsert(t, g)
     end
   end
 
-  table.insert(t, index, g)
+  local new = { unpack(t) }
+  table.insert(new, index, g)
+  t.replacedBy = new
+  return new
 end
 
 
 local function ArrayRemove(t, g)
-  for k,v in ipairs(t) do
-    if (v == g) then
-      table.remove(t, k)
-      -- break
+  local new = {}
+  for _,v in ipairs(t) do
+    if (v ~= g) then
+      new[#new + 1] = v
     end
   end
+
+  if (#new == #t) then
+    return t -- not in the table
+  end
+
+  t.replacedBy = new
+  return new
 end
 
 
@@ -472,11 +503,11 @@ function gadgetHandler:InsertGadget(gadget)
     return
   end
 
-  ArrayInsert(self.gadgets, gadget)
+  self.gadgets = ArrayInsert(self.gadgets, gadget)
   for _,listname in ipairs(CALLIN_LIST) do
     local func = gadget[listname]
     if (func ~= nil and type(func) == 'function') then
-      ArrayInsert(self[listname .. 'List'], gadget)
+      self[listname .. 'List'] = ArrayInsert(self[listname .. 'List'], gadget)
     end
   end
 
@@ -499,11 +530,11 @@ function gadgetHandler:RemoveGadget(gadget)
     gadget:Shutdown()
   end
 
-  ArrayRemove(self.gadgets, gadget)
+  self.gadgets = ArrayRemove(self.gadgets, gadget)
   self:RemoveGadgetGlobals(gadget)
   actionHandler.RemoveGadgetActions(gadget)
   for _,listname in ipairs(CALLIN_LIST) do
-    ArrayRemove(self[listname..'List'], gadget)
+    self[listname..'List'] = ArrayRemove(self[listname..'List'], gadget)
   end
 
   for id,g in pairs(self.CMDIDs) do
@@ -546,9 +577,9 @@ function gadgetHandler:UpdateGadgetCallIn(name, g)
   if (ciList) then
     local func = g[name]
     if (func ~= nil and type(func) == 'function') then
-      ArrayInsert(ciList, g)
+      self[listName] = ArrayInsert(ciList, g)
     else
-      ArrayRemove(ciList, g)
+      self[listName] = ArrayRemove(ciList, g)
     end
     self:UpdateCallIn(name)
   else
@@ -561,7 +592,7 @@ function gadgetHandler:RemoveGadgetCallIn(name, g)
   local listName = name .. 'List'
   local ciList = self[listName]
   if (ciList) then
-    ArrayRemove(ciList, g)
+    self[listName] = ArrayRemove(ciList, g)
     self:UpdateCallIn(name)
   else
     Spring.Log(LOG_SECTION, LOG.ERROR, 'RemoveGadgetCallIn: bad name: ' .. name)
