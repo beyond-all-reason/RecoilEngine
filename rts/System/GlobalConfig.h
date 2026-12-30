@@ -65,6 +65,14 @@ public:
 	int linkOutgoingBandwidth = 64 * 1024;
 
 	/**
+	 * @brief linkOutgoingBacklogBandwidth
+	 *
+	 * Upper limit of the outgoing bandwidth in bytes, per user, while data
+	 * waits behind linkOutgoingBandwidth (see UDPConnection::BacklogRate)
+	 */
+	int linkOutgoingBacklogBandwidth = 1024 * 1024;
+
+	/**
 	 * @brief linkIncomingSustainedBandwidth
 	 *
 	 * Maximum incoming sustained bandwidth to server in bytes, per user

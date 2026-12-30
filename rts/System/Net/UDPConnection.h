@@ -155,6 +155,12 @@ private:
 	void UpdateWaitingPackets();
 	void UpdateResendRequests();
 
+	bool CanSendPacket() const;
+	bool BacklogWindowFull() const;
+	void StartBacklogRate(spring_time curTime);
+	void UpdateBacklogRate(spring_time curTime);
+	void CutBacklogRate(spring_time curTime, std::int32_t lostChunkNum);
+
 private:
 	spring_time lastChunkCreatedTime;
 	spring_time lastPacketSendTime;
@@ -261,6 +267,45 @@ private:
 	};
 
 	BandwidthUsage outgoing;
+
+	/**
+	 * Rate control while data waits behind LinkOutgoingBandwidth, e.g. the
+	 * game so far that the server sends to a client joining a running game.
+	 * The link then paces its packets with a token bucket, keeps at most about
+	 * a second's worth of the rate unacked, and raises the rate step by step
+	 * while the receiver acks without reporting loss, up to
+	 * LinkOutgoingBacklogBandwidth; a loss report or a stall in acks lowers it,
+	 * never below LinkOutgoingBandwidth. Once nothing waits and the average
+	 * rate is back under LinkOutgoingBandwidth the normal limit applies again.
+	 */
+	struct BacklogRate {
+		/// bytes per second the link may send
+		float rate = 0.0f;
+		/// rate after the last cut: below it the rate grows by a factor, above it by a fixed step
+		float threshold = 0.0f;
+		/// bytes the link may send now
+		float tokens = 0.0f;
+
+		spring_time lastTokenTime;
+		spring_time lastStepTime;
+		spring_time lastCutTime;
+
+		/// a loss report for a chunk up to this number belongs to the last cut and does not cut again
+		std::int32_t cutChunkNum = -1;
+		/// highest acked chunk number at the last step
+		std::int32_t stepAckedChunkNum = -1;
+
+		bool active = false;
+		bool lossSinceStep = false;
+		/// the last chunk-creation pass left data behind
+		bool dataWaiting = false;
+	};
+
+	BacklogRate backlog;
+
+	/// highest chunk number the receiver has acked, and when it did
+	std::int32_t lastAckedChunkNum;
+	spring_time lastAckTime;
 };
 
 } // namespace netcode
