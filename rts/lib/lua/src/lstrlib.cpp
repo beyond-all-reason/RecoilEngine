@@ -16,6 +16,7 @@
 #define LUA_LIB
 
 #include "lua.h"
+#include "LuaJitDispatch.h"
 
 #include "lauxlib.h"
 #include "lualib.h"
@@ -884,6 +885,7 @@ static void createmetatable (lua_State *L) {
 ** Open string library
 */
 LUALIB_API int luaopen_string (lua_State *L) {
+  LJ_CALL(luaopen_string, L);
   luaL_register(L, LUA_STRLIBNAME, strlib);
 #if defined(LUA_COMPAT_GFIND)
   lua_getfield(L, -1, "gmatch");

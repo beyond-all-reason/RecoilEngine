@@ -72,6 +72,11 @@
 #include <string>
 
 
+CONFIG(int, LuaUIRuntime)
+	.defaultValue(0).minimumValue(0).maximumValue(2)
+	.description("LuaUI only. 0 = bundled Lua (default), 1 = LuaJIT interpreter, 2 = LuaJIT with tracing (experimental). 1 and 2 need a build with LUAUI_LUAJIT_LIBRARY.")
+	.readOnly(true);
+
 CONFIG(float, LuaGarbageCollectionMemLoadMult).defaultValue(1.33f).minimumValue(1.0f).maximumValue(100.0f).description("How much the amount of Lua memory in use increases the rate of garbage collection.");
 CONFIG(float, LuaGarbageCollectionRunTimeMult).defaultValue(5.0f).minimumValue(1.0f).description("How many milliseconds the garbage collected can run for in each GC cycle");
 
@@ -162,7 +167,18 @@ CLuaHandle::CLuaHandle(const string& _name, int _order, bool _userMode, bool _sy
 
 	currentCobArgs = nullptr;
 
-	L = LUA_OPEN(&D);
+	// LuaJIT is opt-in and for LuaUI only. Every other handle, and the
+	// default setting, keeps the bundled Lua.
+	const int luaJitMode = (!_synced && _userMode && _name == "LuaUI") ? configHandler->GetInt("LuaUIRuntime") : 0;
+	L = (luaJitMode == 0) ? nullptr : LuaJitOpen(spring_lua_alloc, &D, luaJitMode == 2);
+	if (L != nullptr) {
+		LOG("[LuaUI] LuaJIT runtime=%d (%s)", luaJitMode, (luaJitMode == 2) ? "tracing" : "interpreter");
+	} else {
+		if (luaJitMode != 0)
+			LOG_L(L_WARNING, "[LuaUI] LuaJIT is not available in this build, using the bundled Lua");
+		L = LUA_OPEN(&D);
+	}
+
 	L_GC = lua_newthread(L);
 
 	LUA_INSERT_CONTEXT(&D, LUAHANDLE_CONTEXTS[D.synced]);
@@ -221,6 +237,9 @@ void CLuaHandle::KillLua(bool inFreeHandler)
 	// must be done here: if called from a ctor, we want the
 	// state to become non-valid so that LoadHandler returns
 	// false and FreeHandler runs next
+	if (LuaJitState(L))
+		LOG("[LuaUI] LuaJIT resident traces=%d", LuaJitTraceCount(L));
+
 	LUA_ERASE_CONTEXT(&D, LUAHANDLE_CONTEXTS[D.synced]);
 	LUA_CLOSE(&L);
 }

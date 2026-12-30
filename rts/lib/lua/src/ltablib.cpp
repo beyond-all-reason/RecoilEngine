@@ -11,6 +11,7 @@
 #define LUA_LIB
 
 #include "lua.h"
+#include "LuaJitDispatch.h"
 
 #include "lauxlib.h"
 #include "lualib.h"
@@ -281,6 +282,7 @@ static const luaL_Reg tab_funcs[] = {
 
 
 LUALIB_API int luaopen_table (lua_State *L) {
+  LJ_CALL(luaopen_table, L);
   luaL_register(L, LUA_TABLIBNAME, tab_funcs);
   return 1;
 }
