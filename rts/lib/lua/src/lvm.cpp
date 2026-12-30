@@ -629,9 +629,8 @@ void luaV_execute (lua_State *L, int nexeccalls) {
         TValue *slot;
         lua_assert(ttisstring(rb));
         slot = lua_cast(TValue *, luaH_getstr_inl(h, rawtsvalue(rb)));
-        if (slot != luaO_nilobject) {  /* existing key: luaH_set's result */
+        if (slot != luaO_nilobject) {  /* existing key */
           const TValue *tm;
-          h->flags = 0;  /* as luaH_set */
           if (!ttisnil(slot) || (tm = fasttm(L, h->metatable, TM_NEWINDEX)) == NULL) {
             setobj2t(L, slot, ra);
             h->flags = 0;
@@ -658,9 +657,8 @@ void luaV_execute (lua_State *L, int nexeccalls) {
         if (ttistable(ra)) {
           Table *h = hvalue(ra);
           TValue *slot = lua_cast(TValue *, luaH_get_inl(h, rb));
-          if (slot != luaO_nilobject) {  /* existing key: luaH_set's result */
+          if (slot != luaO_nilobject) {  /* existing key */
             const TValue *tm;
-            h->flags = 0;  /* as luaH_set */
             if (!ttisnil(slot) || (tm = fasttm(L, h->metatable, TM_NEWINDEX)) == NULL) {
               setobj2t(L, slot, rc);
               h->flags = 0;
