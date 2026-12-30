@@ -2,6 +2,8 @@
 
 #include "LosHandler.h"
 
+#include <memory>
+
 #include "Sim/Units/Unit.h"
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Units/UnitHandler.h"
@@ -97,8 +99,16 @@ void ILosType::Init(const int mipLevel_, LosType type_)
 	const float* ctrHeightMap = readMap->GetCenterHeightMapSynced();
 	const float* mipHeightMap = readMap->GetMIPHeightMapSynced(mipLevel_);
 
-	for (CLosMap& losMap: losMaps) {
-		losMap.Init(size, int2(mapDims.mapx, mapDims.mapy), ctrHeightMap, mipHeightMap, type == LOS_TYPE_LOS);
+	// In common-jammer mode emitters from any allyteam write to slot zero.
+	const bool commonJammer = !modInfo.separateJammers && (type == LOS_TYPE_JAMMER || type == LOS_TYPE_SONAR_JAMMER);
+	std::shared_ptr<const CLosMap::Cells> zeroMap;
+	for (int at = 0; at < teamHandler.ActiveAllyTeams(); ++at) {
+		const bool share = !(commonJammer && at == 0) && teamHandler.GetNumTeamsInAllyTeam(at, true) == 0;
+		if (share && zeroMap == nullptr)
+			zeroMap = std::make_shared<CLosMap::Cells>(size.x * size.y, 0);
+
+		losMaps[at].Init(size, int2(mapDims.mapx, mapDims.mapy), ctrHeightMap, mipHeightMap,
+		                 type == LOS_TYPE_LOS, share ? zeroMap : nullptr);
 	}
 }
 
