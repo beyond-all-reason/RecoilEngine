@@ -36,6 +36,8 @@
 #include <System/Log/ILog.h>
 #include <System/Misc/SpringTime.h>
 
+#include <algorithm>
+
 RmlSystemInterface::RmlSystemInterface()
 {
 }
@@ -120,7 +122,9 @@ void RmlSystemInterface::GetClipboardText(Rml::String& text)
 void RmlSystemInterface::JoinPath(Rml::String& translated_path, const Rml::String& document_path, const Rml::String& path)
 {
     Rml::SystemInterface::JoinPath(translated_path, document_path, path);
-    this->documentPathRequests[document_path].emplace_back(translated_path);
+    auto& requests = this->documentPathRequests[document_path];
+    if (std::find(requests.begin(), requests.end(), translated_path) == requests.end())
+        requests.emplace_back(translated_path);
 }
 
 std::vector<std::string> RmlSystemInterface::GetDocumentPathRequests(const Rml::String& document_path)
