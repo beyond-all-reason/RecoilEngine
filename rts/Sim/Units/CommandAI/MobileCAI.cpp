@@ -2046,6 +2046,7 @@ void CMobileCAI::UnloadDrop(Command& c)
 	
 	if (transportee == nullptr) {
 		FinishCommand();
+		return;
 	}
 
 	if (am != nullptr) {
