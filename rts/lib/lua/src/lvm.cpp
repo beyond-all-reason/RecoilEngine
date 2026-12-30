@@ -179,21 +179,6 @@ static void luaV_gettable_tm (lua_State *L, const TValue *t, TValue *key,
 }
 
 
-/*
-** Recoil: luaH_set with the inline lookup. luaH_set clears the flags and
-** returns the existing slot, or inserts the key; the insertion (and its
-** checks) is left to luaH_set itself, which repeats the (pure) lookup.
-*/
-static inline TValue *luaH_set_inl (lua_State *L, Table *h, const TValue *key) {
-  const TValue *p = luaH_get_inl(h, key);
-  if (p != luaO_nilobject) {
-    h->flags = 0;
-    return lua_cast(TValue *, p);
-  }
-  return luaH_set(L, h, key);
-}
-
-
 void luaV_settable (lua_State *L, const TValue *t, TValue *key, StkId val) {
   int loop;
   TValue temp;
@@ -201,9 +186,18 @@ void luaV_settable (lua_State *L, const TValue *t, TValue *key, StkId val) {
     const TValue *tm;
     if (ttistable(t)) {  /* `t' is a table? */
       Table *h = hvalue(t);
-      TValue *oldval = luaH_set_inl(L, h, key); /* do a primitive set */
+      TValue *oldval = lua_cast(TValue *, luaH_get_inl(h, key));
       if (!ttisnil(oldval) ||  /* result is no nil? */
           (tm = fasttm(L, h->metatable, TM_NEWINDEX)) == NULL) { /* or no TM? */
+        if (oldval == luaO_nilobject) {  /* absent key */
+          if (ttisnil(key))
+            luaG_runerror(L, "table index is nil");
+          else if (ttisnumber(key) && luai_numisnan(nvalue(key)))
+            luaG_runerror(L, "table index is NaN");
+          if (ttisnil(val))  /* nothing to insert */
+            return;
+          oldval = luaH_newkey(L, h, key);
+        }
         setobj2t(L, oldval, val);
         h->flags = 0;
         luaC_barriert(L, h, val);

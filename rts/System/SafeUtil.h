@@ -3,6 +3,9 @@
 #ifndef SAFE_UTIL_H
 #define SAFE_UTIL_H
 
+#include <algorithm>
+#include <cmath>
+#include <concepts>
 #include <limits>
 #include <cstring>
 #include <type_traits>
@@ -46,6 +49,39 @@ namespace spring {
 			return a;
 
 		return (a / b);
+	}
+
+	// Keep the signed minimum unchanged: its magnitude cannot be represented in T.
+	template<std::signed_integral T>
+	constexpr T abs(T value)
+	{
+		return (value < 0 && value != std::numeric_limits<T>::min()) ? -value : value;
+	}
+
+	// INT_MAX rounds up to this first positive float outside the int range.
+	inline constexpr float FLOAT_TO_INT_EXCLUSIVE_LIMIT = 0x1p31f;
+
+	constexpr int ClampFloatToInt(float value, int minValue, int maxValue)
+	{
+		// Clamp as integers so bounds beyond 2^24 stay exact.
+		if (std::abs(value) < FLOAT_TO_INT_EXCLUSIVE_LIMIT)
+			return std::clamp(static_cast<int>(value), minValue, maxValue);
+
+		// NaN and negative overflow both map to the lower bound.
+		return (value > 0.0f) ? maxValue : minValue;
+	}
+
+	// Match x86 CVTTSS2SI. The fallback also gives the correct result for INT_MIN.
+	constexpr int SyncedFloatToInt(float value)
+	{
+		return (std::abs(value) < FLOAT_TO_INT_EXCLUSIVE_LIMIT)
+			? static_cast<int>(value)
+			: std::numeric_limits<int>::min();
+	}
+
+	constexpr short SyncedFloatToShort(float value)
+	{
+		return static_cast<short>(SyncedFloatToInt(value));
 	}
 
 	// Updated version of https://stackoverflow.com/questions/49658182/does-c-have-an-equivalent-boostnumeric-castdesttypesourcetype

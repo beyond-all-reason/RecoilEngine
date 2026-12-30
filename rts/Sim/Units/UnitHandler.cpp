@@ -72,21 +72,12 @@ CUnit* CUnitHandler::NewUnit(const UnitDef* ud)
 	if (ud->IsFactoryUnit())
 		return (unitMemPool.alloc<CFactory>());
 
-	// all other types of non-structure "builders", including hubs and
-	// nano-towers (the latter should not have any build-options at all,
-	// whereas the former should be unable to build any mobile units)
 	if (ud->IsMobileBuilderUnit() || ud->IsStaticBuilderUnit())
 		return (unitMemPool.alloc<CBuilder>());
 
-	// static non-builder structures
-	if (ud->IsBuildingUnit()) {
-		if (ud->IsExtractorUnit())
-			return (unitMemPool.alloc<CExtractorBuilding>());
+	if (ud->IsBuildingUnit() && ud->IsExtractorUnit())
+		return (unitMemPool.alloc<CExtractorBuilding>());
 
-		return (unitMemPool.alloc<CBuilding>());
-	}
-
-	// regular mobile unit
 	return (unitMemPool.alloc<CUnit>());
 }
 
@@ -238,13 +229,17 @@ bool CUnitHandler::GarbageCollectUnit(unsigned int id)
 	if (inUpdateCall)
 		return false;
 
-	assert(unitsToBeRemoved.empty());
+	CUnit* unit = units[id];
 
-	if (!QueueDeleteUnit(units[id]))
+	if (unit == nullptr)
+		return false;
+	if (!QueueDeleteUnit(unit))
 		return false;
 
-	// only processes units[id]
-	DeleteUnits();
+	// the queue holds units killed on a previous frame plus what we've enqueued
+	spring::VectorEraseAll(unitsToBeRemoved, unit);
+
+	DeleteUnit(unit);
 
 	return (idPool.RecycleID(id));
 }
@@ -268,7 +263,7 @@ bool CUnitHandler::QueueDeleteUnit(CUnit* unit)
 	// there are many ways to fiddle with "deathScriptFinished", so a unit may
 	// arrive here not having been properly killed while isDead is still false
 	// make sure we always call Killed; no-op if isDead was already set to true
-	unit->ForcedKillUnit(nullptr, false, true);
+	unit->ForcedKillUnit(nullptr, false, true, -CSolidObject::DAMAGE_FORCE_DELETED);
 	unitsToBeRemoved.push_back(unit);
 	return true;
 }
@@ -376,7 +371,7 @@ void CUnitHandler::SlowUpdateUnits()
 			unit->SlowUpdateWeapons();
 			unit->SanityCheck();
 
-			if (!unit->isDead && unit->localModel.GetBoundariesNeedsRecalc())
+			if (!unit->IsDead() && unit->localModel.GetBoundariesNeedsRecalc())
 				updateBoundingVolumeList.emplace_back(unit);
 		}
 	}

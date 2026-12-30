@@ -39,6 +39,8 @@ const char lua_ident[] =
 
 
 
+#define ispseudo(i)		((i) <= LUA_REGISTRYINDEX)
+
 #define api_checknelems(L, n)	api_check(L, (n) <= (L->top - L->base))
 
 #define api_checkvalidindex(L, i)	api_check(L, (i) != luaO_nilobject)
@@ -54,7 +56,7 @@ static TValue *index2adr (lua_State *L, int idx) {
     if (o >= L->top) return lua_cast(TValue *, luaO_nilobject);
     else return o;
   }
-  else if (idx > LUA_REGISTRYINDEX) {
+  else if (!ispseudo(idx)) {
     api_check(L, idx != 0 && -idx <= L->top - L->base);
     return L->top + idx;
   }
@@ -155,6 +157,13 @@ LUA_API lua_State *lua_newthread (lua_State *L) {
 /*
 ** basic stack manipulation
 */
+
+
+LUA_API int lua_absindex (lua_State *L, int idx) {
+  return (idx > 0 || ispseudo(idx))
+         ? idx
+         : cast_int(L->top - L->base) + idx + 1;
+}
 
 
 LUA_API int lua_gettop (lua_State *L) {
@@ -686,8 +695,12 @@ LUA_API void lua_rawset (lua_State *L, int idx) {
   api_checknelems(L, 2);
   t = index2adr(L, idx);
   api_check(L, ttistable(t));
-  setobj2t(L, luaH_set(L, hvalue(t), L->top-2), L->top-1);
-  luaC_barriert(L, hvalue(t), L->top-1);
+  if (ttisnil(L->top-1))
+    luaH_setnil(L, hvalue(t), L->top-2);
+  else {
+    setobj2t(L, luaH_set(L, hvalue(t), L->top-2), L->top-1);
+    luaC_barriert(L, hvalue(t), L->top-1);
+  }
   L->top -= 2;
   lua_unlock(L);
 }
@@ -699,8 +712,15 @@ LUA_API void lua_rawseti (lua_State *L, int idx, int n) {
   api_checknelems(L, 1);
   o = index2adr(L, idx);
   api_check(L, ttistable(o));
-  setobj2t(L, luaH_setnum(L, hvalue(o), n), L->top-1);
-  luaC_barriert(L, hvalue(o), L->top-1);
+  if (ttisnil(L->top-1)) {
+    TValue k;
+    setnvalue(&k, cast_num(n));
+    luaH_setnil(L, hvalue(o), &k);
+  }
+  else {
+    setobj2t(L, luaH_setnum(L, hvalue(o), n), L->top-1);
+    luaC_barriert(L, hvalue(o), L->top-1);
+  }
   L->top--;
   lua_unlock(L);
 }

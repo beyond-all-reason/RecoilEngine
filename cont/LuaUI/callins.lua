@@ -22,6 +22,7 @@ CallInsList = {
 	"MiniMapStateChanged",
 	"MiniMapGeometryChanged",
 	"CommandNotify",
+	"UpdateTimeOffset",
 
 	"KeyBindingsChanged",
 	"KeyMapChanged",
@@ -41,6 +42,7 @@ CallInsList = {
 	"AddConsoleLine",
 	"GroupChanged",
 	"WorldTooltip",
+	"GetBuildShape",
 
 	"GameLoadLua",
 	"GameStartPlaying",
@@ -66,6 +68,8 @@ CallInsList = {
 	"UnitLoaded",
 	"UnitUnloaded",
 	"UnitHarvestStorageFull",
+	"UnitSelfDestructStarted",
+	"UnitSelfDestructCancelled",
 
 	"UnitEnteredUnderwater",
 	"UnitEnteredWater",

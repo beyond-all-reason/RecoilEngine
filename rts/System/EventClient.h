@@ -4,6 +4,7 @@
 #define EVENT_CLIENT_H
 
 #include <algorithm>
+#include <optional>
 #include <map>
 #include <typeinfo>
 #include <string>
@@ -38,6 +39,18 @@ class LuaMaterial;
 struct WeaponDef;
 struct SResourcePack;
 namespace NanoParticles { struct Event; }
+
+// The distinct layouts a build-drag can produce, as answered to the GetBuildShape
+// event. A shape is described purely by its geometry; how one gets picked
+// (modifier keys, the callin) is up to whoever answers.
+enum class BuildPosShape {
+	Single,        // a single building
+	CardinalLine,  // a line locked to its dominant (x or z) axis
+	FreeAngleLine, // a free-angle line following the drag direction
+	Flood,         // a solid, filled rectangle
+	HollowBox,     // only the outline (perimeter) of a rectangle
+	Surround,      // a ring around an existing building under the cursor, degenerates to Single if no target
+};
 
 #ifndef zipFile
 	// might be defined through zip.h already
@@ -117,6 +130,7 @@ class CEventClient
 
 		virtual void GamePreload() {}
 		virtual void GameStart() {}
+		virtual void GameLoaded() {}
 		virtual void GameOver(const std::vector<unsigned char>& winningAllyTeams) {}
 		virtual void GamePaused(int playerID, bool paused) {}
 		virtual void GameFrame(int gameFrame) {}
@@ -139,6 +153,9 @@ class CEventClient
 		virtual void UnitDestroyed(const CUnit* unit, const CUnit* attacker, int weaponDefID) {}
 		virtual void UnitTaken(const CUnit* unit, int oldTeam, int newTeam) {}
 		virtual void UnitGiven(const CUnit* unit, int oldTeam, int newTeam) {}
+
+		virtual void UnitSelfDestructStarted(const CUnit* unit, float remainingSeconds) {}
+		virtual void UnitSelfDestructCancelled(const CUnit* unit, float remainingSeconds) {}
 
 		virtual void UnitIdle(const CUnit* unit) {}
 		virtual void UnitCommand(const CUnit* unit, const Command& command, int playerNum, bool fromSynced, bool fromLua) {}
@@ -286,6 +303,7 @@ class CEventClient
 		virtual void Save(zipFile archive);
 
 		virtual void Update();
+		virtual void UpdateTimeOffset(float& timeOffset, float drawSimRatio, float& presentedUpdateSecs);
 		virtual void NanoParticleUpdate(const std::vector<NanoParticles::Event>& events) {}
 		virtual void UnsyncedHeightMapUpdate(const SRectangle& rect);
 
@@ -333,6 +351,10 @@ class CEventClient
 		                                 const CFeature* feature,
 		                                 const float3* groundPos);
 
+		virtual std::optional<BuildPosShape> GetBuildShape(int unitDefID, int facing,
+		                                                   const float3& startPos,
+		                                                   const float3& endPos);
+
 		virtual bool MapDrawCmd(int playerID, int type,
 		                        const float3* pos0,
 		                        const float3* pos1,
@@ -370,6 +392,7 @@ class CEventClient
 		virtual bool DrawShield(const CUnit* unit, const CWeapon* weapon) { return false; }
 		virtual bool DrawProjectile(const CProjectile* projectile) { return false; }
 		virtual bool DrawMaterial(const LuaMaterial* material) { return false; }
+		virtual bool DrawSceneDisplay() { return false; }
 
 		virtual void DrawOpaqueUnitsLua(bool deferredPass, bool drawReflection, bool drawRefraction) {}
 		virtual void DrawOpaqueFeaturesLua(bool deferredPass, bool drawReflection, bool drawRefraction) {}
