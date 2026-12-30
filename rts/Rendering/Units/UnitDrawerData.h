@@ -34,6 +34,7 @@ public:
 	float radius;
 	float iconRadius;
 
+	int unitDefID; // of the unit itself, not of what a decoy pretends to be
 	int refCount;
 	int facing; //FIXME replaced with dir-vector just legacy decal drawer uses this
 
