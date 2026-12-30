@@ -755,7 +755,7 @@ std::pair <bool, bool> CSyncedLuaHandle::AllowAutoCommand(const CUnit* unit, int
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	LUA_CALL_IN_CHECK(L, true);
-	luaL_checkstack(L, 7, __func__);
+	luaL_checkstack(L, 8, __func__);
 
 	static const LuaHashString cmdStr(__func__);
 	if (!cmdStr.GetGlobalFunc(L))
