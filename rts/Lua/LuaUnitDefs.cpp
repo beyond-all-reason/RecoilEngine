@@ -338,9 +338,18 @@ static inline int BuildCategorySet(lua_State* L, const vector<string>& cats)
 static int CategorySetFromBits(lua_State* L, const void* data)
 {
 	const int bits = *((const int*)data);
-	const vector<string> &cats =
-		CCategoryHandler::Instance()->GetCategoryNames(bits);
-	return BuildCategorySet(L, cats);
+
+	// same table as BuildCategorySet makes: same size, names added in bit order
+	CCategoryHandler::CategoryNamePtrs cats;
+	const int count = (int)CCategoryHandler::Instance()->GetCategoryNames(bits, cats);
+
+	lua_createtable(L, 0, count);
+	for (int i = 0; i < count; i++) {
+		lua_pushsstring(L, *cats[i]);
+		lua_pushboolean(L, true);
+		lua_rawset(L, -3);
+	}
+	return 1;
 }
 
 
