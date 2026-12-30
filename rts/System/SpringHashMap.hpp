@@ -321,18 +321,18 @@ public:
 		return const_iterator(this, bucket);
 	}
 
-	bool contains(const KeyT& k) const
+	bool contains(const LookupT& k) const
 	{
 		return find_filled_bucket(k) != (size_t)-1;
 	}
 
-	size_t count(const KeyT& k) const
+	size_t count(const LookupT& k) const
 	{
 		return find_filled_bucket(k) != (size_t)-1 ? 1 : 0;
 	}
 
 	// Returns the matching ValueT or nullptr if k isn't found.
-	ValueT* try_get(const KeyT& k)
+	ValueT* try_get(const LookupT& k)
 	{
 		auto bucket = find_filled_bucket(k);
 		if (bucket != (size_t)-1) {
@@ -343,7 +343,7 @@ public:
 	}
 
 	// Const version of the above
-	const ValueT* try_get(const KeyT& k) const
+	const ValueT* try_get(const LookupT& k) const
 	{
 		auto bucket = find_filled_bucket(k);
 		if (bucket != (size_t)-1) {
