@@ -941,6 +941,17 @@ bool CCommandAI::ExecuteStateCommand(const Command& c)
 	// if this is a custom lua command, call CommandFallback
 	// (ignoring the result) since it can't stay in the queue
 	if (nonQueingCommands.find(c.GetID()) != nonQueingCommands.end()) {
+		const auto pred = [&c](const SCommandDescription* cd) { return (cd->id == c.GetID()); };
+		const auto iter = std::find_if(possibleCommands.begin(), possibleCommands.end(), pred);
+
+		// CMobileCAI handles the states of aircraft, those only get here through CMD_INSERT
+		const bool airState = (c.GetID() == CMD_IDLEMODE || c.GetID() == CMD_AUTOREPAIRLEVEL);
+
+		if (!airState && c.GetNumParams() > 0 && iter != possibleCommands.end() && (*iter)->type == CMDTYPE_ICON_MODE && !(*iter)->params.empty()) {
+			SetCommandDescParam0(c);
+			selectedUnitsHandler.PossibleCommandChange(owner);
+		}
+
 		eventHandler.CommandFallback(owner, c);
 		return true;
 	}
