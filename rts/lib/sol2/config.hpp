@@ -20,8 +20,8 @@
 // CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 // This file was generated with a script.
-// Generated 2021-01-12 23:42:11.736174 UTC
-// This header was generated with sol v3.2.3 (revision 68fd0c01)
+// Generated 2022-06-25 13:27:29 UTC
+// This header was generated with sol v3.3.1 (revision dca62a0f)
 // https://github.com/ThePhD/sol2
 
 #ifndef SOL_SINGLE_CONFIG_HPP

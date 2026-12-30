@@ -185,6 +185,9 @@ bool RmlGui::InitializeLua(lua_State* lua_state)
 	LOG_L(L_INFO, "[RmlGui::%s] Initializing RmlUi Lua Bindings", __func__);
 
 	sol::state_view lua(lua_state);
+	// Lua 5.1 has no registry slot for the main thread. Without this, references that sol keeps itself
+	// (a container being iterated) belong to the coroutine that made them and dangle once it is collected.
+	sol::register_main_thread(lua_state);
 	state->ls = lua_state;
 	state->luaPlugin = Rml::SolLua::Initialise(&lua, "rmlDocumentId");
 	state->luaPlugin->systemInterface = &state->system_interface;
