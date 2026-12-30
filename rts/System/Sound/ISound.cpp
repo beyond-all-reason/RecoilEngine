@@ -73,17 +73,11 @@ void ISound::Initialize(bool reload, bool forceNullSound)
 			// sound device is initialized in a thread, must wait
 			// for it to finish (otherwise LoadSoundDefs can fail)
 			singleton->Init();
+			singleton->WaitForInit();
 
-			while (!singleton->CanLoadSoundDefs()) {
-				LOG("[ISound::%s] spawning sound-thread (%.1fms)", __func__, (__timer.GetDuration()).toMilliSecsf());
-
-				if (singleton->SoundThreadQuit()) {
-					// no device or context found, fallback
-					ChangeOutput(true);
-					break;
-				}
-
-				spring_sleep(spring_msecs(100));
+			if (!singleton->CanLoadSoundDefs()) {
+				// no device or context found, fallback
+				ChangeOutput(true);
 			}
 		}
 	} else

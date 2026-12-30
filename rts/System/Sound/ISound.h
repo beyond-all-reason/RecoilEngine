@@ -69,6 +69,8 @@ public:
 
 	virtual bool SoundThreadQuit() const = 0;
 	virtual bool CanLoadSoundDefs() const = 0;
+	/// blocks until the device setup started by Init() has finished or failed
+	virtual void WaitForInit() {}
 
 	bool LoadSoundDefs(LuaParser* defsParser);
 
