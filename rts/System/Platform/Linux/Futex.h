@@ -75,8 +75,7 @@ public:
 
 protected:
 	std::atomic_int sleepers;
-	std::atomic_int gen;
-	std::uint32_t mtx;
+	alignas(std::atomic_ref<std::uint32_t>::required_alignment) std::uint32_t mtx;
 };
 
 #endif // SPRINGFUTEX_H
