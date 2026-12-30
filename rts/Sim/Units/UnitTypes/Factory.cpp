@@ -247,12 +247,13 @@ void CFactory::UpdateBuild(CUnit* buildee) {
 	const float3& buildPos = CalcBuildPos(buildPiece);
 	const auto& buildPieceMat = script->GetPieceMatrix(buildPiece);
 
-	// note the code here works correctly with dae only because of rounding error
-	// in buildPieceMat[8], buildPieceMat[10] vs script->GetPieceMatrix(buildPiece) vs
-	//  const auto& buildPieceTra = script->GetPieceTransform(buildPiece);
-	//  const float3 xzVec = buildPieceTra.r * FwdVector;
-	// TODO: figure out a proper way
-	const int buildPieceHeading = GetHeadingFromVector(buildPieceMat[8], buildPieceMat[10]);
+	// The heading comes from the piece's z-axis (forward). In Z-up models (e.g. most .dae)
+	// that axis points straight up, so its x and z parts are only rounding noise. Then use
+	// the piece's x-axis instead, which is horizontal, turned a quarter turn to the front.
+	const bool isFwdVertical = math::fabs(buildPieceMat[8]) < float3::cmp_eps() && math::fabs(buildPieceMat[10]) < float3::cmp_eps();
+	const int buildPieceHeading = isFwdVertical?
+		GetHeadingFromVector(-buildPieceMat[2], buildPieceMat[0]):
+		GetHeadingFromVector( buildPieceMat[8], buildPieceMat[10]);
 	const int buildFaceHeading = GetHeadingFromFacing(buildFacing);
 
 	float3 buildeePos = buildPos;
