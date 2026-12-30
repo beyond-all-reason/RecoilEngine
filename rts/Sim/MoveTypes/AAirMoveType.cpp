@@ -27,7 +27,6 @@ CR_REG_METADATA(AAirMoveType, (
 	CR_MEMBER(aircraftState),
 	CR_MEMBER(collisionState),
 
-	CR_MEMBER(oldGoalPos),
 	CR_MEMBER(reservedLandingPos),
 
 	CR_MEMBER(landRadiusSq),
@@ -100,8 +99,6 @@ AAirMoveType::AAirMoveType(CUnit* unit): AMoveType(unit)
 		return;
 
 	const UnitDef* ud = owner->unitDef;
-
-	oldGoalPos = unit->pos;
 
 	// same as {Ground, HoverAir}MoveType::accRate
 	accRate = std::max(0.01f, ud->maxAcc);

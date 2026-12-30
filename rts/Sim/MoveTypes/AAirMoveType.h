@@ -67,8 +67,6 @@ public:
 	AircraftState aircraftState = AIRCRAFT_LANDED;
 	CollisionState collisionState = COLLISION_NOUNIT;
 
-	/// goalpos to resume flying to after landing
-	float3 oldGoalPos;
 	float3 reservedLandingPos = -OnesVector;
 
 	float landRadiusSq = 0.0f;
