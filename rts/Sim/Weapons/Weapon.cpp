@@ -1464,14 +1464,41 @@ float3 CWeapon::GetUnitPositionWithError(const CUnit* unit) const
 float3 CWeapon::GetUnitLeadTargetPos(const CUnit* unit) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	const float3 tmpTargetPos = GetUnitPositionWithError(unit) + GetLeadVec(unit);
+	const float3 leadVec = GetLeadVec(unit);
+	const float3 tmpTargetPos = GetUnitPositionWithError(unit) + leadVec;
 	const float3 tmpTargetDir = (tmpTargetPos - aimFromPos).SafeNormalize();
 
 	float3 aimPos = GetTargetBorderPos(unit, tmpTargetPos, tmpTargetDir);
 
-	// never target below terrain
+	// aim at least 2 elmos above the approximate terrain height
+	float minAimHeight = CGround::GetApproximateHeight(aimPos.x, aimPos.z) + 2.0f;
+
+	// that height is the mean of a whole square, so on uneven ground this minimum can be above a low target.
+	// Lower it to 3/4 of the way from the real ground to the top of the target's volume. Only in LOS, so the
+	// aim does not depend on the height of a radar contact, and not for per-piece volumes.
+	if (aimPos.y < minAimHeight && (unit->losStatus[owner->allyteam] & LOS_INLOS) != 0 && !unit->collisionVolume.DefaultToPieceTree()) {
+		constexpr float MAX_AIM_HEIGHT = 0.75f;
+
+		// a volume that reaches up to <start> would not lower the minimum
+		const float ground = CGround::GetHeightReal(aimPos.x, aimPos.z);
+		const float start = mix(ground, minAimHeight, 1.0f / MAX_AIM_HEIGHT);
+
+		// the volume is where the unit is now, so test it without the lead
+		const float3 startPos = float3(aimPos.x, start, aimPos.z) - leadVec;
+		const float3 groundPos = float3(aimPos.x, ground, aimPos.z) - leadVec;
+
+		CollisionQuery cq;
+		if (start > ground && CCollisionHandler::DetectHit(unit, unit->GetTransformMatrix(true), startPos, groundPos, &cq, true) && !cq.InsideHit()) {
+			const float top = cq.GetHitPos().y + leadVec.y;
+
+			if (top > ground)
+				minAimHeight = std::min(minAimHeight, mix(ground, top, MAX_AIM_HEIGHT));
+		}
+	}
+
+	aimPos.y = std::max(aimPos.y, minAimHeight);
+
 	// never target below water if not a water-weapon
-	aimPos.y = std::max(aimPos.y, CGround::GetApproximateHeight(aimPos.x, aimPos.z) + 2.0f);
 	aimPos.y = std::max(aimPos.y, aimPos.y * weaponDef->waterweapon);
 
 	return aimPos;
