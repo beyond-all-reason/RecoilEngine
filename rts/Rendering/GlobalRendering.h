@@ -79,6 +79,7 @@ public:
 	void SetWindowTitle(const std::string& title);
 	void SetWindowAttributes(SDL_Window* window);
 	void UpdateWindow();
+	void ApplyWindowChange(); ///< applies changed window settings now, if there are any
 	void UpdateTimer();
 
 	void ConfigNotify(const std::string& key, const std::string& value);

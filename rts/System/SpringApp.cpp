@@ -865,6 +865,8 @@ void SpringApp::Reload(const std::string script)
 	luaMenuController->Reset();
 	// clean changed configs
 	configHandler->Update();
+	// the next game should load with the new window settings
+	globalRendering->ApplyWindowChange();
 
 	LOG("[SpringApp::%s][12] #script=" _STPF_ "", __func__, script.size());
 
