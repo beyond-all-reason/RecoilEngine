@@ -11,6 +11,13 @@
 #include <iostream>
 #include <format>
 
+#ifdef RAPID_LIBDEFLATE
+#include <cstdio>
+#include <memory>
+#include <new>
+#include <libdeflate.h>
+#endif
+
 #include "System/FileSystem/DataDirsAccess.h"
 #include "System/FileSystem/FileSystem.h"
 #include "System/Threading/SpringThreading.h"
@@ -205,6 +212,54 @@ std::string CPoolArchive::GetPoolFilePath(const std::string& poolRootDir, const 
 	return GetPoolFilePath(poolRootDir, GetPoolFileName(md5Sum));
 }
 
+#ifdef RAPID_LIBDEFLATE
+// Pool files normally hold one gzip member whose output size is in the SDP.
+// Leave empty, unusually large or nonstandard streams to the existing reader.
+static bool TryReadPoolGzip(const std::string& path, std::vector<std::uint8_t>& buffer)
+{
+	constexpr size_t maxInput = 8 * 1024 * 1024;
+	if (buffer.empty() || buffer.size() > maxInput)
+		return false;
+
+	using Decoder = std::unique_ptr<libdeflate_decompressor, decltype(&libdeflate_free_decompressor)>;
+	thread_local Decoder decoder(libdeflate_alloc_decompressor(), libdeflate_free_decompressor);
+	if (!decoder)
+		return false;
+
+	// A short read at EOF avoids two extra seeks to determine the input size.
+	// This is a scratch limit, not a bound on the gzip format.
+	const size_t limit = std::min(maxInput, buffer.size() + buffer.size() / 64 + 256);
+	thread_local std::unique_ptr<std::uint8_t[]> input;
+	thread_local size_t capacity = 0;
+	if (capacity < limit) {
+		const size_t next = std::min(maxInput, std::max(limit, capacity * 2));
+		auto mem = std::unique_ptr<std::uint8_t[]>(new (std::nothrow) std::uint8_t[next]);
+		if (!mem)
+			return false;
+		input = std::move(mem);
+		capacity = next;
+	}
+
+	std::FILE* file = std::fopen(path.c_str(), "rb");
+	if (file == nullptr)
+		return false;
+
+	const size_t bytes = std::fread(input.get(), 1, limit, file);
+	const bool complete = std::feof(file) && !std::ferror(file);
+	if (std::fclose(file) != 0 || !complete || bytes < 18)
+		return false;
+
+	// libdeflate skips FHCRC validation. Defer such headers to zlib.
+	if (input[3] & 0x02)
+		return false;
+
+	size_t consumed = 0;
+	const auto result = libdeflate_gzip_decompress_ex(
+		decoder.get(), input.get(), bytes, buffer.data(), buffer.size(), &consumed, nullptr);
+	return result == LIBDEFLATE_SUCCESS && consumed == bytes;
+}
+#endif
+
 int CPoolArchive::GetFileImpl(uint32_t fid, std::vector<std::uint8_t>& buffer)
 {
 	assert(IsFileId(fid));
@@ -220,7 +275,11 @@ int CPoolArchive::GetFileImpl(uint32_t fid, std::vector<std::uint8_t>& buffer)
 	buffer.clear();
 	buffer.resize(f.size);
 
-	const auto GzRead = [&f, &path, &buffer](bool report) -> int {
+	const auto GzRead = [&f, &path, &buffer](bool firstAttempt) -> int {
+#ifdef RAPID_LIBDEFLATE
+		if (firstAttempt && TryReadPoolGzip(path, buffer))
+			return static_cast<int>(buffer.size());
+#endif
 		gzFile in = gzopen(path.c_str(), "rb");
 
 		if (in == nullptr)
@@ -228,7 +287,7 @@ int CPoolArchive::GetFileImpl(uint32_t fid, std::vector<std::uint8_t>& buffer)
 
 		const int bytesRead = (buffer.empty()) ? 0 : gzread(in, reinterpret_cast<char*>(buffer.data()), buffer.size());
 
-		if (bytesRead < 0 && report) {
+		if (bytesRead < 0 && firstAttempt) {
 			int errnum;
 			const char* errgz = gzerror(in, &errnum);
 			const char* errsys = std::strerror(errnum);
