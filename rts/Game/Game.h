@@ -87,7 +87,7 @@ public:
 	/// Send a message to other players (allows prefixed messages with e.g. "a:...")
 	void SendNetChat(std::string message, int destination = -1);
 
-	bool ProcessCommandText(const std::string& command);
+	bool ProcessCommandText(const std::string& command, bool fromChatPrompt);
 	bool ProcessAction(const Action& action, bool isRepeat = false);
 
 	void ReloadCOB(const std::string& msg, int player);

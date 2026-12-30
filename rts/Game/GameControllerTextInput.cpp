@@ -237,7 +237,7 @@ bool GameControllerTextInput::HandleEditCommand(const std::string& command) {
 					cmd = userInput;
 				}
 
-				if (game->ProcessCommandText(cmd)) {
+				if (game->ProcessCommandText(cmd, true)) {
 					// execute an action
 					gameConsoleHistory.AddLine(cmd);
 					ClearInput();

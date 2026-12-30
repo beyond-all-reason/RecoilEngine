@@ -2196,14 +2196,22 @@ void CGame::Save(std::string&& fileName, std::string&& saveArgs)
 
 
 
-bool CGame::ProcessCommandText(const std::string& command) {
+bool CGame::ProcessCommandText(const std::string& command, bool fromChatPrompt) {
 	RECOIL_DETAILED_TRACY_ZONE;
 	if (command.size() <= 2)
 		return false;
 
 	if ((command[0] == '/') && (command[1] != '/')) {
 		// strip the '/'
-		ProcessAction(Action(command.substr(1)), false);
+		const Action action(command.substr(1));
+
+		// a typed command that Lua blocks is still handled, so it is not sent as chat
+		if (fromChatPrompt && action.command != "quitforce" && !eventHandler.AllowTextCommand(action.command, action.extra)) {
+			LOG("[Game::%s] \"/%s\" blocked by Lua (AllowTextCommand)", __func__, action.command.c_str());
+			return true;
+		}
+
+		ProcessAction(action, false);
 		return true;
 	}
 

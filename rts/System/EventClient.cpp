@@ -90,6 +90,7 @@ void CEventClient::MiniMapStateChanged(const bool isMinimized, const bool isMaxi
 void CEventClient::MiniMapGeometryChanged(const int2 newPos, const int2 newDim, const int2 oldPos, const int2 oldDim) {}
 bool CEventClient::CommandNotify(const Command& cmd) { return false; }
 bool CEventClient::AllowQuit() { return true; }
+bool CEventClient::AllowTextCommand(const std::string& command, const std::string& args) { return true; }
 
 bool CEventClient::AddConsoleLine(const std::string& msg, const std::string& section, int level) { return false; }
 

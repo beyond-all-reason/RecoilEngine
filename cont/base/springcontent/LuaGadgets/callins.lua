@@ -189,6 +189,7 @@ CALLIN_LIST = {
 	"MiniMapStateChanged",
 	"MiniMapGeometryChanged",
 	"CommandNotify",
+	"AllowTextCommand",
 
 	"ViewResize", -- FIXME ?
 	"LayoutButtons",

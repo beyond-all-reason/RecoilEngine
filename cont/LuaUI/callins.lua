@@ -22,6 +22,7 @@ CallInsList = {
 	"MiniMapStateChanged",
 	"MiniMapGeometryChanged",
 	"CommandNotify",
+	"AllowTextCommand",
 	"UpdateTimeOffset",
 
 	"KeyBindingsChanged",
