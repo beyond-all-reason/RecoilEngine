@@ -1,7 +1,10 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
+#include <algorithm>
 #include <array>
 #include <cinttypes>
+#include <cstring>
+#include <string_view>
 
 #include "lib/streflop/streflop_cond.h"
 
@@ -573,44 +576,42 @@ void spring_lua_ftoa(float f, char* buf, int precision)
 
 void spring_lua_format(float f, const char* fmt, char* buf)
 {
-	if (fmt[0] == '\0')
-		return spring_lua_ftoa(f, buf);
-
-	// handles `%(sign)(width)(.precision)f`, i.e. %+10.2f
-	char bufC[128];
-	char* buf2 = bufC;
-
-	// insert sign; f might be NaN so check with signbit()
-	if (fmt[0] == '+' || fmt[0] == ' ') {
-		if (!std::signbit(f)) {
-			buf2[0] = fmt[0];
-			++buf2;
-		}
+	// scanformat passes the full conversion, including '%' and at most two width digits.
+	if (*fmt == '%')
 		++fmt;
-	}
 
-	// width
+	const std::string_view flags(fmt, std::strspn(fmt, "-+ #0"));
+	fmt += flags.size();
 	const int width = atoi(fmt);
+	const char* dot = strchr(fmt, '.');
+	const int precision = (dot != nullptr) ? std::clamp(atoi(dot + 1), 0, 15) : -1;
+	char sign = flags.contains('+') ? '+' : (flags.contains(' ') ? ' ' : '\0');
 
-	// precision
-	int precision = -1;
-	const char* dotPos = strchr(fmt, '.');
+	if (width == 0 && sign == '\0')
+		return spring_lua_ftoa(f, buf, precision);
 
-	if (dotPos != nullptr)
-		precision = std::clamp(atoi(fmt = dotPos + 1), 0, 15);
+	// Keep the synced conversion, including its digit budget for negative numbers.
+	char number[128];
+	spring_lua_ftoa(f, number, precision);
+	const char* digits = number;
+	if (*digits == '-')
+		++digits;
+	if (std::signbit(f))
+		sign = '-'; // the integer fast path prints negative zero as "0"
 
+	const int length = strlen(digits);
+	const int padding = std::max(0, width - length - (sign != '\0'));
+	const bool left = flags.contains('-');
+	const bool zero = !left && flags.contains('0') && std::isfinite(f);
 
-	// convert the float
-	spring_lua_ftoa(f, buf2, precision);
-
-	// right align the number when `width` is given
-	const int len = strlen(bufC);
-	if (len < width) {
-		memset(buf, ' ', width - len);
-		buf += (width - len);
-	}
-
-	// copy the float string into dst
-	memcpy(buf, bufC, len + 1);
+	if (!left && !zero)
+		buf = std::fill_n(buf, padding, ' ');
+	if (sign != '\0')
+		*buf++ = sign;
+	if (zero)
+		buf = std::fill_n(buf, padding, '0');
+	buf = std::copy_n(digits, length, buf);
+	if (left)
+		buf = std::fill_n(buf, padding, ' ');
+	*buf = '\0';
 }
-
