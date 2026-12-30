@@ -47,12 +47,19 @@ namespace QTPFS {
             denseData.reserve(denseSize);
         }
 
+        // Node ids below sparseSize must be addressable. Added entries are zero, which is
+        // generation 0, and that is never the current generation during a search.
+        void GrowSparseIndex(size_t sparseSize) {
+            if (sparseIndex.size() < sparseSize)
+                sparseIndex.resize(sparseSize, 0);
+        }
+
         void InitNewSearch() {
             // ZoneScopedN("SparseData::InitNewSearch");
             currentGeneration = (currentGeneration + 1) % (1u << GEN_BITS);
             if (currentGeneration == 0) {
                 // generation wrapped around, need to clear sparseIndex to avoid confusion with old generations
-                Reset(POOL_TOTAL_SIZE);
+                Reset(sparseIndex.size());
                 currentGeneration = 1; // start from 1 to avoid confusion with default-initialized values in sparseIndex
             } else
                 denseData.reset();
@@ -165,7 +172,7 @@ namespace QTPFS {
             /*,*/ : threadId(curThreadId)
         {
             for (int i=0; i<SEARCH_DIRECTIONS; ++i) {
-                allSearchedNodes[i].Reset(POOL_TOTAL_SIZE);
+                allSearchedNodes[i].Reset(nodeCount);
             }
         }
 
@@ -178,7 +185,10 @@ namespace QTPFS {
 
             for (int i=0; i<SEARCH_DIRECTIONS; ++i) {
                 allSearchedNodes[i].InitNewSearch();
-                allSearchedNodes[i].denseData.reserve(denseSize);
+                // sparseSize is the highest node id the layer has handed out so far, plus one.
+                allSearchedNodes[i].GrowSparseIndex(sparseSize);
+                // Chunks are allocated when a search first needs them and are kept afterwards.
+                allSearchedNodes[i].denseData.reserve_chunk_index_capacity(denseSize);
             }
             tmpNodesStore.reserve(tmpNodeStoreInitialReserve);
             ResetQueue();
