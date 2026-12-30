@@ -44,7 +44,7 @@ CDemoRecorder::CDemoRecorder(const std::string& mapName, const std::string& modN
 	WriteFileHeader(false);
 
 	std::string absoluteFilePath = dataDirsAccess.LocateFile(demoName, FileQueryFlags::WRITE);
-	file = gzopen(absoluteFilePath.c_str(), "wb9");
+	file = gzopen(absoluteFilePath.c_str(), "wb6");
 }
 
 CDemoRecorder::~CDemoRecorder()
