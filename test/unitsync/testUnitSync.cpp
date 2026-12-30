@@ -260,6 +260,60 @@ TEST_CASE("UnitSync")
 	CHECK(us::Init(false, 0) != 0);
 	CHECK_ERROR_MESSAGE(errmsg);
 
+	// an index one past the end is an error, not a read past the end
+	const int dataDirCount = us::GetDataDirectoryCount();
+	CHECK(dataDirCount >= 1);
+	CHECK(us::GetDataDirectory(dataDirCount - 1) != nullptr);
+	CHECK_ERROR_MESSAGE(errmsg);
+	CHECK(us::GetDataDirectory(dataDirCount) == nullptr);
+	CHECK(us::GetNextError() != nullptr);
+	CHECK(us::GetDataDirectory(-1) == nullptr);
+	CHECK(us::GetNextError() != nullptr);
+
+	// no units are loaded yet, so every index is out of bounds
+	CHECK(us::GetUnitName(0) == nullptr);
+	CHECK(us::GetNextError() != nullptr);
+	CHECK(us::GetFullUnitName(-1) == nullptr);
+	CHECK(us::GetNextError() != nullptr);
+
+	// archive members: a file index outside the archive is an error
+	const int archive = us::OpenArchive("base/springcontent.sdz");
+	CHECK(archive != 0);
+	CHECK_ERROR_MESSAGE(errmsg);
+	if (archive != 0) {
+		char nameBuf[512];
+		unsigned char dataBuf[16];
+		int nameBufSize = sizeof(nameBuf);
+		int numFiles = 0;
+		for (int f = 0; (f = us::FindFilesArchive(archive, f, nameBuf, &nameBufSize)) != 0; nameBufSize = sizeof(nameBuf)) {
+			numFiles = f;
+		}
+		CHECK_ERROR_MESSAGE(errmsg);
+		CHECK(numFiles >= 1);
+		CHECK(us::SizeArchiveFile(archive, numFiles - 1) >= 0);
+		CHECK(us::ReadArchiveFile(archive, numFiles - 1, dataBuf, sizeof(dataBuf)) >= 0);
+		CHECK_ERROR_MESSAGE(errmsg);
+
+		CHECK(us::SizeArchiveFile(archive, numFiles) == -1);
+		CHECK(us::GetNextError() != nullptr);
+		CHECK(us::ReadArchiveFile(archive, numFiles, dataBuf, sizeof(dataBuf)) == -1);
+		CHECK(us::GetNextError() != nullptr);
+		CHECK(us::SizeArchiveFile(archive, -1) == -1);
+		CHECK(us::GetNextError() != nullptr);
+		CHECK(us::ReadArchiveFile(archive, -1, dataBuf, sizeof(dataBuf)) == -1);
+		CHECK(us::GetNextError() != nullptr);
+
+		// a negative buffer size must not pass as a large one
+		nameBufSize = -1;
+		CHECK(us::FindFilesArchive(archive, 0, nameBuf, &nameBufSize) == 0);
+		CHECK(us::GetNextError() != nullptr);
+
+		us::CloseArchive(archive);
+		CHECK_ERROR_MESSAGE(errmsg);
+		CHECK(us::SizeArchiveFile(archive, 0) == -1);
+		CHECK(us::GetNextError() != nullptr);
+	}
+
 	// Lua
 	CHECK(TestLuaParser());
 
