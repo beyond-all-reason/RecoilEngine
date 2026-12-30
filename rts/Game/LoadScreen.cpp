@@ -198,6 +198,12 @@ static void FinishedLoading()
 	// NB: sound is initialized at this point, but EFX support is *not* guaranteed
 	efx.CommitEffects(mapInfo->efxprops);
 	#endif
+
+	// lastFrameStart still holds the last frame of the previous game, or
+	// spring_notime before the first game; restart it here so the first game
+	// frame does not add the time spent in the menu to gu->gameTime, which
+	// stamps the demo stream and the demo header's wallclock time
+	globalRendering->lastFrameStart = spring_gettime();
 }
 
 
