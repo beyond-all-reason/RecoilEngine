@@ -47,6 +47,26 @@ struct LuaState {
 	}
 };
 
+TEST_CASE("Inserted keys are kept across table regrowth")
+{
+	LuaState lua;
+	lua.Run(R"lua(
+		keys, count = {true, false}, 2
+		for i = 1, 200 do
+			for _, key in ipairs({"key" .. i, i, i + 0.5, {}}) do
+				count = count + 1
+				keys[count] = key
+			end
+		end
+	)lua");
+
+	lua.Run("t = {}; for i = 1, count do t[keys[i]] = i end");
+	lua.Run("wrong = 0; for i = 1, count do if t[keys[i]] ~= i then wrong = wrong + 1 end end");
+	CHECK(lua.Eval("wrong == 0"));
+	lua.Run("visited = 0; for _ in pairs(t) do visited = visited + 1 end");
+	CHECK(lua.Eval("visited == count"));
+}
+
 TEST_CASE("Assigning to a nil or NaN key raises an error")
 {
 	const auto [key, message] = GENERATE(table<std::string, std::string>({
@@ -93,16 +113,16 @@ TEST_CASE("Assigning a nil value removes present keys and ignores absent keys")
 		// The hash part has a length of a power of two, so any insertion rehashes the table.
 		lua.Run("t = {}; for i = 1, 16 do t['key' .. i] = i end");
 		lua.Run(R"lua(
-			visits, distinct, seen = 0, 0, {}
+			visited, distinct, seen = 0, 0, {}
 			for key, i in pairs(t) do
-				visits = visits + 1
+				visited = visited + 1
 				if not seen[i] then distinct = distinct + 1 end
 				seen[i] = true
 				t[key] = nil
 				set(t, 1000 + i, nil)
 			end
 		)lua");
-		CHECK(lua.Eval("visits == 16"));
+		CHECK(lua.Eval("visited == 16"));
 		CHECK(lua.Eval("distinct == 16"));
 		CHECK(lua.Eval("next(t) == nil"));
 	}
@@ -133,6 +153,37 @@ TEST_CASE("A table as __newindex stores the assignments")
 	CHECK(lua.Eval("target.key == 1 and next(t) == nil"));
 	lua.Run("t.key = nil");
 	CHECK(lua.Eval("next(target) == nil and next(t) == nil"));
+}
+
+TEST_CASE("rawset as __newindex stores the assignments")
+{
+	LuaState lua;
+	lua.Run("t = setmetatable({}, {__newindex = rawset})");
+
+	lua.Run("t.key = 1");
+	CHECK(lua.Eval("t.key == 1"));
+	lua.Run("t.key = nil");
+	CHECK(lua.Eval("next(t) == nil"));
+	lua.Run("t.key = 2");
+	CHECK(lua.Eval("t.key == 2"));
+}
+
+TEST_CASE("__newindex is called when added to an existing metatable")
+{
+	const std::string set = GENERATE("function(t, k, v) t[k] = v end", "rawset");
+	CAPTURE(set);
+
+	LuaState lua;
+	lua.Run("set = " + set);
+	lua.Run("calls = 0; mt = {}; t = setmetatable({}, mt)");
+
+	// Lua caches the lack of a metamethod on the metatable
+	// so must update correctly when the metatable receives new assignments
+	lua.Run("t.before = 1");
+	lua.Run("set(mt, '__newindex', function() calls = calls + 1 end)");
+	lua.Run("t.after = 1");
+	CHECK(lua.Eval("calls == 1"));
+	CHECK(lua.Eval("t.before == 1 and t.after == nil"));
 }
 
 TEST_CASE("__newindex is passed, and can handle, nil and NaN keys")
