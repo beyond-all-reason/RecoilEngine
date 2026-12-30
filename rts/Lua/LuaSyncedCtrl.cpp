@@ -1567,7 +1567,7 @@ void SetRulesParam(lua_State* L, const char* caller, int offset,
 	const int valIndex = offset + 2;
 	const int losIndex = offset + 3; // table
 
-	const std::string& key = luaL_checkstring(L, index);
+	const std::string_view key = luaL_checkstring(L, index);
 
 	LuaRulesParams::Param& param = params[key];
 
@@ -3285,6 +3285,7 @@ int LuaSyncedCtrl::SetUnitBuildParams(lua_State* L)
  * @param buildSpeed number
  * @param repairSpeed number?
  * @param reclaimSpeed number?
+ * @param resurrectSpeed number?
  * @param captureSpeed number?
  * @param terraformSpeed number?
  * @return nil

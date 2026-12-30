@@ -448,7 +448,7 @@ void CUnit::FinishedBuilding(bool postInit)
 		soloBuilder = nullptr;
 	}
 
-	if (isDead) // Lua can kill a freshy spawned unit in UnitCreated
+	if (IsDead()) // Lua can kill a freshy spawned unit in UnitCreated
 		return;
 
 	ChangeLos(realLosRadius, realAirLosRadius);
@@ -771,7 +771,7 @@ unsigned int CUnit::UpdateState()
 
 	if (beingBuilt)
 		return eventBits;
-	if (isDead)
+	if (IsDead())
 		return eventBits;
 
 	recentDamage *= 0.9f;
@@ -865,7 +865,7 @@ void CUnit::ReleaseTransportees(CUnit* attacker, bool selfDestruct, bool reclaim
 		CUnit* transportee = tu.unit;
 		assert(transportee != this);
 
-		if (transportee->isDead)
+		if (transportee->IsDead())
 			continue;
 
 		transportee->SetTransporter(nullptr);
@@ -1402,9 +1402,7 @@ void CUnit::DoDamage(
 	int weaponDefID,
 	int projectileID
 ) {
-	if (isDead)
-		return;
-	if (IsCrashing() || IsInVoid())
+	if (!CanTakeDamage())
 		return;
 
 	float baseDamage = damages.Get(armorType);
@@ -1415,7 +1413,7 @@ void CUnit::DoDamage(
 	const bool isParalyzer = (damages.paralyzeDamageTime != 0);
 
 	if (!isCollision && baseDamage > 0.0f) {
-		if (attacker != nullptr) {
+		if (attacker != nullptr && attacker != this) {
 			SetLastAttacker(attacker);
 
 			// FIXME -- not the impulse direction?
@@ -1439,7 +1437,7 @@ void CUnit::DoDamage(
 		// unit might have been killed via Lua from within UnitDamaged (e.g.
 		// through a recursive DoDamage call from AddUnitDamage or directly
 		// via DestroyUnit); can skip the rest
-		if (isDead)
+		if (IsDead())
 			return;
 
 		eoh->UnitDamaged(*this, attacker, baseDamage, weaponDefID, projectileID, isParalyzer);
@@ -1461,7 +1459,7 @@ void CUnit::DoDamage(
 
 	KillUnit(attacker, false, false, weaponDefID);
 
-	if (!isDead)
+	if (!IsDead())
 		return;
 	if (beingBuilt)
 		return;
@@ -1607,7 +1605,7 @@ void CUnit::ChangeLos(int losRad, int airRad)
 bool CUnit::ChangeTeam(int newteam, ChangeType type)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (isDead)
+	if (!CanChangeTeam())
 		return false;
 
 	// do not allow unit count violations due to team swapping
@@ -1649,6 +1647,10 @@ bool CUnit::ChangeTeam(int newteam, ChangeType type)
 		teamHandler.Team(newteam)->resStorage += storage;
 	}
 
+	if (!beingBuilt && activated && unitDef->targfac) {
+		losHandler->IncreaseAllyTeamRadarErrorSize(allyteam);
+		losHandler->DecreaseAllyTeamRadarErrorSize(teamHandler.AllyTeam(newteam));
+	}
 
 	team = newteam;
 	if (paletteIndex == static_cast<uint16_t>(oldteam))
@@ -2078,7 +2080,7 @@ void CUnit::TurnIntoNanoframe()
 bool CUnit::AddBuildPower(CUnit* builder, float amount)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (isDead || IsCrashing())
+	if (!CanAcceptBuildPower())
 		return false;
 
 	// stop decaying on building AND reclaim
@@ -3089,6 +3091,7 @@ CR_REG_METADATA(CUnit, (
 	CR_MEMBER(cegDamage),
 
 	CR_MEMBER_UN(noMinimap),
+	CR_MEMBER_UN(drawAsQueueOrigin),
 	CR_MEMBER_UN(leaveTracks),
 
 	CR_MEMBER_UN(isSelected),

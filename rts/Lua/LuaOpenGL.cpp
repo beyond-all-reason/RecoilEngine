@@ -4208,6 +4208,29 @@ int LuaOpenGL::PointParameter(lua_State* L)
  * @return boolean
  */
 /***
+ * Bind a texture.
+ *
+ * An image file can have options in front of its path, between two colons:
+ * `gl.Texture(":lr64,64:LuaUI/Images/icon.png")`. They can be combined in any
+ * order and are applied once, when the file is loaded. Each spelling is its own
+ * texture, so use the same string everywhere to share one.
+ *
+ * Without options a file is loaded at full size, with mipmaps, and repeats.
+ *
+ * - `n`: nearest filtering, no mipmaps
+ * - `l`: linear filtering, no mipmaps
+ * - `m`: always with mipmaps, but without blending between two levels
+ * - `a`: anisotropic filtering
+ * - `c`: clamp to the edge instead of repeating
+ * - `b`: white border color
+ * - `r<width>,<height>`: resize the image, e.g. `:r64,64:`. Saves memory when a
+ *   large picture is drawn small.
+ * - `i`: invert the colors
+ * - `g`: greyscale
+ * - `t<r>,<g>,<b>`: multiply the colors, e.g. `:t1,0.5,0.5:`
+ *
+ * `c`, `b`, `r`, `i`, `g` and `t` do nothing for DDS files.
+ *
  * @function gl.Texture
  * @param texNum integer
  * @param image string

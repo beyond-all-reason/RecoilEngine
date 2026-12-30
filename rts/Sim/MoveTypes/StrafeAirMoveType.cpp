@@ -476,7 +476,7 @@ bool CStrafeAirMoveType::Update()
 					isAttacking = (it != gs->customCommands.end() && it->second.attack);
 				}
 			}
-			const bool keepAttacking = ((owner->curTarget.type == Target_Unit && !owner->curTarget.unit->isDead) || owner->curTarget.type == Target_Pos);
+			const bool keepAttacking = ((owner->curTarget.type == Target_Unit && !owner->curTarget.unit->IsDead()) || owner->curTarget.type == Target_Pos);
 
 			/*
 			const float brakeDistSq = Square(0.5f * lastSpd.SqLength2D() / decRate);

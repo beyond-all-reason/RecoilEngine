@@ -325,10 +325,10 @@ void CWeapon::Update()
 
 	// Fast auto targeting needs to trigger an immediate retarget once the target is dead.
 	bool fastAutoRetargetRequired = fastAutoRetargeting && HaveTarget()
-									&& currentTarget.unit != nullptr && currentTarget.unit->isDead;
+									&& currentTarget.unit != nullptr && currentTarget.unit->IsDead();
 	if (fastAutoRetargetRequired) {
 		// switch to unit's target if it has one - see next bit below
-		bool ownerTargetIsValid = (owner->curTarget.type == Target_Unit && currentTarget.unit != nullptr && !currentTarget.unit->isDead)
+		bool ownerTargetIsValid = (owner->curTarget.type == Target_Unit && currentTarget.unit != nullptr && !currentTarget.unit->IsDead())
 								|| (owner->curTarget.type != Target_Unit && owner->curTarget.type != Target_None);
 		if (ownerTargetIsValid)
 			DropCurrentTarget();
@@ -1051,7 +1051,7 @@ bool CWeapon::TestTarget(const float3& tgtPos, const SWeaponTarget& trg) const
 				return false;
 			if ((trg.unit->category & onlyTargetCategory) == 0)
 				return false;
-			if (trg.unit->isDead && !modInfo.fireAtKilled)
+			if (!trg.unit->IsTargetable())
 				return false;
 			if (trg.unit->IsCrashing() && !modInfo.fireAtCrashing)
 				return false;
@@ -1674,13 +1674,27 @@ float CWeapon::GetAccuratePredictedImpactTime(const float3& targetPos, const flo
 }
 
 
+int CWeapon::GetShotDelay() const
+{
+	if (salvoLeft <= 0)
+		return salvoWindup;
+
+	// limit a nextSalvo set from lua to hold fire
+	// so that predictions cannot be over-inflated
+	return std::clamp(nextSalvo - gs->frameNum, 0, std::max(salvoWindup, salvoDelay));
+}
+
+
 float3 CWeapon::GetLeadVec(const CUnit* unit) const
 {
 	const float predictMult = mix(predictSpeedMod, 1.0f, weaponDef->predictBoost);
-	const float predictTime = (accurateLeading > 0)
-		? GetAccuratePredictedImpactTime(unit->pos, unit->speed * predictMult)
-		: GetPredictedImpactTime(unit->pos)
-	;
+	const float3 targetSpeed = unit->speed * predictMult;
+	const float shotDelay = GetShotDelay();
+	const float3 shotPos = unit->pos + targetSpeed * shotDelay;
+	const float predictTime = shotDelay + ((accurateLeading > 0)
+		? GetAccuratePredictedImpactTime(shotPos, targetSpeed)
+		: GetPredictedImpactTime(shotPos)
+	);
 	float3 lead = unit->speed * predictTime * predictMult;
 
 	if (weaponDef->leadLimit < 0.0f)
@@ -1730,7 +1744,7 @@ float3 CWeapon::GetLeadTargetPos(const SWeaponTarget& target) const
 			AdjustTargetPosToWater(p, true);
 			return p;
 		} break;
-		case Target_Intercept: return target.intercept->pos + target.intercept->speed;
+		case Target_Intercept: return target.intercept->pos + target.intercept->speed * (1.0f + GetShotDelay());
 	}
 
 	return currentTargetPos;
