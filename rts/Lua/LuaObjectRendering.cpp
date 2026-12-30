@@ -635,13 +635,13 @@ static int ClearMaterialUniform(lua_State* L, LuaObjType objType, LuaMatShader::
  * @param ... any uniform indices
  * @return nil
  */
-int LuaObjectRenderingImpl::ClearDeferredMaterialUniform(lua_State* L) { return (ClearMaterialUniform(L, GetObjectType(), LuaMatShader::LUASHADER_PASS_FWD)); }
+int LuaObjectRenderingImpl::ClearDeferredMaterialUniform(lua_State* L) { return (ClearMaterialUniform(L, GetObjectType(), LuaMatShader::LUASHADER_PASS_DFR)); }
 /*** @function ObjectRenderingTable.ClearForwardMaterialUniform
  * @param objectID ObjectID
  * @param ... any uniform indices
  * @return nil
  */
-int LuaObjectRenderingImpl::ClearForwardMaterialUniform(lua_State* L) { return (ClearMaterialUniform(L, GetObjectType(), LuaMatShader::LUASHADER_PASS_DFR)); }
+int LuaObjectRenderingImpl::ClearForwardMaterialUniform(lua_State* L) { return (ClearMaterialUniform(L, GetObjectType(), LuaMatShader::LUASHADER_PASS_FWD)); }
 
 
 /******************************************************************************/
