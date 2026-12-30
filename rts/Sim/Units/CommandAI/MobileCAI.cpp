@@ -2042,11 +2042,10 @@ void CMobileCAI::UnloadDrop(Command& c)
 	CHoverAirMoveType* am = dynamic_cast<CHoverAirMoveType*>(owner->moveType);
 
 	const auto& transportees = owner->transportedUnits;
-	CUnit* transportee = GetTransporteeFromUnloadOrder(c, transportees);
+	const auto transportee = GetTransporteeFromUnloadOrder(c, transportees);
 	
 	if (transportee == nullptr) {
-		StopMoveAndFinishCommand(); // FIXME: UnloadLand() has StopMoveAndFinishCommand here, is the difference meaningful?
-		return;
+		FinishCommand();
 	}
 
 	if (am != nullptr) {
