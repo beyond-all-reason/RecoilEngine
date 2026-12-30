@@ -1,6 +1,3 @@
-[submodule "tools/unitsync/python"]
-	path = tools/unitsync/python
-	url = https://github.com/spring/pyunitsync.git
 [submodule "tools/pr-downloader"]
 	path = tools/pr-downloader
 	url = https://github.com/beyond-all-reason/pr-downloader

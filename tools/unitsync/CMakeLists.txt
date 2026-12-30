@@ -129,9 +129,7 @@ if (MSVC)
 	list(APPEND unitsync_files ${CMAKE_CURRENT_SOURCE_DIR}/exports.def)
 endif ()
 
-# HACK unitsync should actually be MODULE (not SHARED),
-#   but the python bindings need it as SHARED,
-#   to be able to link to it
+# unitsync is SHARED (not MODULE) because the unitsync tests link to it
 add_library(unitsync SHARED ${unitsync_files})
 add_dependencies(unitsync generateVersionFiles)
 target_link_libraries(unitsync ${unitsync_libs} ${unitsync_lib_flags})
@@ -145,9 +143,3 @@ install (TARGETS unitsync
 	LIBRARY DESTINATION ${LIBDIR})
 
 add_subdirectory(test)
-
-option(UNITSYNC_PYTHON_BINDINGS "compile python bindings for unitsync (FIXME: broken with gcc 4.9 see #4377)" OFF)
-if (UNITSYNC_PYTHON_BINDINGS)
-	# only add this if the submodule is present
-	add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/python")
-endif()
