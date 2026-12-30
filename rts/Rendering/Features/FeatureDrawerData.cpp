@@ -118,6 +118,30 @@ void CFeatureDrawerData::UpdateObjectDrawFlags(CSolidObject* o) const
 	CFeature* f = static_cast<CFeature*>(o);
 	f->ResetDrawFlag();
 
+	bool inPlayerView = false;
+	const auto updateDrawAlpha = [this, f]() {
+		if (!f->alphaFade) {
+			f->drawAlpha = 1.0f;
+			return DrawFlags::SO_OPAQUE_FLAG;
+		}
+
+		const CCamera* playerCam = CCameraHandler::GetCamera(CCamera::CAMTYPE_PLAYER);
+		const float camDist = (f->drawPos - playerCam->GetPos()).Length();
+
+		if (camDist < featureFadeDistance) {
+			f->drawAlpha = 1.0f;
+			return DrawFlags::SO_OPAQUE_FLAG;
+		}
+
+		if (camDist > featureDrawDistance || featureDrawDistance == featureFadeDistance) {
+			f->drawAlpha = 0.0f;
+			return DrawFlags::SO_NODRAW_FLAG;
+		}
+
+		f->drawAlpha = std::max(0.0f, 1.0f - (camDist - featureFadeDistance) / (featureDrawDistance - featureFadeDistance));
+		return DrawFlags::SO_ALPHAF_FLAG;
+	};
+
 	for (uint32_t camType = CCamera::CAMTYPE_PLAYER; camType < CCamera::CAMTYPE_ENVMAP; ++camType) {
 		if (camType == CCamera::CAMTYPE_UWREFL && !IWater::GetWater()->CanDrawReflectionPass())
 			continue;
@@ -142,40 +166,9 @@ void CFeatureDrawerData::UpdateObjectDrawFlags(CSolidObject* o) const
 		switch (camType)
 			{
 			case CCamera::CAMTYPE_PLAYER: {
-				const float camDist = (f->drawPos - cam->GetPos()).Length();
-
-				// special case for non-fading features
-				if (!f->alphaFade) {
-					f->SetDrawFlag(DrawFlags::SO_OPAQUE_FLAG);
-					f->drawAlpha = 1.0f;
-					continue;
-				}
-
-				// too far, don't draw at all
-				if (camDist > featureDrawDistance) {
-					f->drawAlpha = 0.0f;
-					continue;
-				}
-
-				// close enough to draw solid
-				if (camDist < featureFadeDistance) {
-					f->drawAlpha = 1.0f;
-					f->SetDrawFlag(DrawFlags::SO_OPAQUE_FLAG);
-					if (f->IsInWater())
-						f->AddDrawFlag(DrawFlags::SO_REFRAC_FLAG);
-
-					continue;
-				}
-
-				// fading is disabled, just don't draw
-				if (featureDrawDistance == featureFadeDistance) {
-					f->drawAlpha = 0.0f;
-					continue;
-				}
-
-				f->drawAlpha = std::max(0.0f, 1.0f - (camDist - featureFadeDistance) / (featureDrawDistance - featureFadeDistance));
-				f->SetDrawFlag(DrawFlags::SO_ALPHAF_FLAG);
-				if (f->IsInWater())
+				inPlayerView = true;
+				f->SetDrawFlag(updateDrawAlpha());
+				if (f->alphaFade && f->GetDrawFlag() != DrawFlags::SO_NODRAW_FLAG && f->IsInWater())
 					f->AddDrawFlag(DrawFlags::SO_REFRAC_FLAG);
 			} break;
 
@@ -191,6 +184,10 @@ void CFeatureDrawerData::UpdateObjectDrawFlags(CSolidObject* o) const
 			} break;
 
 			case CCamera::CAMTYPE_SHADOW: {
+				// Off-screen casters still fade with distance to the player camera.
+				if (!inPlayerView)
+					updateDrawAlpha();
+
 				if (f->drawAlpha <= 0.0f)
 					continue;
 
