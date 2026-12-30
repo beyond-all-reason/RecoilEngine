@@ -129,6 +129,7 @@ private:
 	void ExecuteGroundAttack(Command& c);
 
 	bool MobileAutoGenerateTarget();
+	bool HasAutoAttackOrder() const override;
 	bool GenerateAttackCmd();
 };
 

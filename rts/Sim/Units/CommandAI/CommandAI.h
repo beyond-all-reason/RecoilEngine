@@ -101,6 +101,9 @@ public:
 
 	void SetCommandDescParam0(const Command& c);
 	bool ExecuteStateCommand(const Command& c);
+	/// make the unit stop shooting at targets it has picked by itself
+	void DropAutoTargets();
+	virtual bool HasAutoAttackOrder() const;
 
 	void ExecuteInsert(const Command& c, bool fromSynced = true);
 	void ExecuteRemove(const Command& c);

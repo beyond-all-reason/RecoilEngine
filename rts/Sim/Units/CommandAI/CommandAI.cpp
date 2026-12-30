@@ -859,10 +859,15 @@ bool CCommandAI::ExecuteStateCommand(const Command& c)
 	RECOIL_DETAILED_TRACY_ZONE;
 	switch (c.GetID()) {
 		case CMD_FIRE_STATE: {
+			const int oldFireState = owner->fireState;
 			owner->fireState = (int)c.GetParam(0);
 
 			SetCommandDescParam0(c);
 			selectedUnitsHandler.PossibleCommandChange(owner);
+
+			if (owner->fireState < FIRESTATE_FIREATWILL && owner->fireState < oldFireState)
+				DropAutoTargets();
+
 			return true;
 		}
 		case CMD_MOVE_STATE: {
@@ -946,6 +951,36 @@ bool CCommandAI::ExecuteStateCommand(const Command& c)
 	}
 
 	return false;
+}
+
+
+bool CCommandAI::HasAutoAttackOrder() const
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	return (!commandQue.empty() && commandQue.front().GetID() == CMD_ATTACK && commandQue.front().IsInternalOrder());
+}
+
+
+void CCommandAI::DropAutoTargets()
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	// weapons would take the target of a self-given attack order again
+	if (HasAutoAttackOrder()) {
+		// must not come back on repeat
+		commandQue.front().SetOpts(commandQue.front().GetOpts() | INTERNAL_ORDER);
+
+		StopMove();
+		owner->DropCurrentAttackTarget();
+		FinishCommand();
+	}
+
+	for (CWeapon* w: owner->weapons) {
+		const SWeaponTarget& target = w->GetCurrentTarget();
+
+		// keep the target of an order or one given to the whole unit by Lua
+		if (target.type == Target_Unit && !target.isUserTarget && target != owner->curTarget)
+			w->DropCurrentTarget();
+	}
 }
 
 

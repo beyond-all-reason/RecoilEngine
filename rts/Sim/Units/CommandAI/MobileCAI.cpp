@@ -1172,6 +1172,16 @@ void CMobileCAI::FinishCommand()
 	}
 }
 
+bool CMobileCAI::HasAutoAttackOrder() const
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	if (CCommandAI::HasAutoAttackOrder())
+		return true;
+
+	// attack orders made by a fight order have its options, so they need not be internal
+	return (tempOrder && commandQue.size() > 1 && commandQue[0].GetID() == CMD_ATTACK && commandQue[1].GetID() == CMD_FIGHT);
+}
+
 bool CMobileCAI::MobileAutoGenerateTarget()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
