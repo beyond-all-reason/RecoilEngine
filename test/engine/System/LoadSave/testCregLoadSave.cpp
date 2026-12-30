@@ -4,6 +4,7 @@
 #include "System/creg/Serializer.h"
 #include "System/creg/STL_Map.h"
 #include <fstream>
+#include <new>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -43,6 +44,12 @@ struct TestObj {
 	virtual ~TestObj() {
 		if (children[0]) delete children[0];
 	}
+
+	// creg creates loaded instances with the aligned operator new; allocate
+	// and free every TestObj the same way, so that delete matches both
+	static void* operator new(std::size_t size) { return ::operator new(size, std::align_val_t{alignof(TestObj)}); }
+	static void* operator new(std::size_t, void* place) noexcept { return place; } // creg constructs in place
+	static void operator delete(void* ptr) { ::operator delete(ptr, std::align_val_t{alignof(TestObj)}); }
 
 	bool bvar;
 	int intvar;
