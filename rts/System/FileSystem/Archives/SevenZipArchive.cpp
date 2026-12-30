@@ -229,6 +229,17 @@ int CSevenZipArchive::GetFileImpl(uint32_t fid, std::vector<std::uint8_t>& buffe
 	if (outSizeProcessed > 0) {
 		memcpy(buffer.data(), reinterpret_cast<char*>(outBuffer) + offset, outSizeProcessed);
 	}
+
+	// SzArEx_Extract() keeps the decoded block so that other files of the same block need no decoding.
+	// A block that holds nothing but this file can only serve a repeated read of it,
+	// so do not keep a second copy of a large file until some other block replaces it
+	if (offset == 0 && outSizeProcessed == outBufferSize && outBufferSize >= MIN_FREED_BLOCK_SIZE) {
+		ISzAlloc_Free(&allocImp, outBuffer);
+		outBuffer = nullptr;
+		outBufferSize = 0;
+		blockIndex = 0xFFFFFFFF;
+	}
+
 	return 1;
 }
 
