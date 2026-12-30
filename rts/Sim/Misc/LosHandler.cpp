@@ -93,6 +93,7 @@ void ILosType::Init(const int mipLevel_, LosType type_)
 
 	freeIDs.reserve(4096);
 	losMaps.resize(teamHandler.ActiveAllyTeams());
+	everAdded.assign(teamHandler.ActiveAllyTeams(), 0);
 
 	const float* ctrHeightMap = readMap->GetCenterHeightMapSynced();
 	const float* mipHeightMap = readMap->GetMIPHeightMapSynced(mipLevel_);
@@ -114,6 +115,7 @@ void ILosType::Kill()
 		losMap.Kill();
 	}
 
+	everAdded.clear();
 	instances.clear();
 	freeIDs.clear();
 
@@ -284,6 +286,8 @@ inline void ILosType::LosAdd(SLosInstance* li)
 	RECOIL_DETAILED_TRACY_ZONE;
 	assert(li);
 	assert(teamHandler.IsValidAllyTeam(li->allyteam));
+
+	everAdded[li->allyteam] = 1;
 
 	if (algoType == LOS_ALGO_RAYCAST) {
 		losMaps[li->allyteam].AddRaycast(li, 1);
