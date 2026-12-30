@@ -124,6 +124,9 @@ protected:
 
 	void CalculateCancelDistance();
 
+	/// true if no weapon can target it, e.g. torpedoes and a seaplane that took off
+	bool IsUnreachableFlyingTarget(const CUnit* target) const;
+
 private:
 	void ExecuteObjectAttack(Command& c);
 	void ExecuteGroundAttack(Command& c);

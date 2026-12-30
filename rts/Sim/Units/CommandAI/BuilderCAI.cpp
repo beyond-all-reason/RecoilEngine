@@ -1732,6 +1732,10 @@ bool CBuilderCAI::FindRepairTargetAndRepair(
 			if (!attackEnemy || !owner->unitDef->canAttack || (owner->maxRange <= 0) )
 				continue;
 
+			// the attack order would end at once
+			if (IsUnreachableFlyingTarget(unit))
+				continue;
+
 			if (!(unit->losStatus[owner->allyteam] & (LOS_INRADAR | LOS_INLOS)))
 				continue;
 
