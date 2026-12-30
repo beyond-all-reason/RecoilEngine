@@ -13,7 +13,8 @@
 
 CR_BIND_DERIVED(CLaserCannon, CWeapon, )
 CR_REG_METADATA(CLaserCannon, (
-	CR_MEMBER(color)
+	CR_MEMBER(color),
+	CR_MEMBER(wantedRange)
 ))
 
 CLaserCannon::CLaserCannon(CUnit* owner, const WeaponDef* def): CWeapon(owner, def)
@@ -29,7 +30,7 @@ void CLaserCannon::UpdateProjectileSpeed(const float val)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	projectileSpeed = std::max(0.001f, val); // sanitize
-	range = std::max(1.0f, std::floor(val / projectileSpeed)) * projectileSpeed;
+	UpdateRange(wantedRange);
 }
 void CLaserCannon::UpdateRange(const float val)
 {
@@ -39,6 +40,7 @@ void CLaserCannon::UpdateRange(const float val)
 	// (val / speed) is the total number of frames the projectile
 	// is allowed to do damage to objects, ttl decreases from N-1
 	// to 0 and collisions are checked at 0 inclusive
+	wantedRange = val;
 	range = std::max(1.0f, std::floor(val / projectileSpeed)) * projectileSpeed;
 }
 
