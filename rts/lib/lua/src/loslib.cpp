@@ -15,6 +15,7 @@
 #define LUA_LIB
 
 #include "lua.h"
+#include "LuaJitDispatch.h"
 
 #include "lauxlib.h"
 #include "lualib.h"
@@ -37,10 +38,10 @@ static int os_pushresult (lua_State *L, int i, const char *filename) {
 
 
 static int os_execute (lua_State *L) {
-  if (!G(L)->system_func) { /* SPRING */
+  if (!LUA_IO_HOOK(L, system_func)) { /* SPRING */
     lua_pushinteger(L, -1);
   } else {
-    lua_pushinteger(L, G(L)->system_func(L, luaL_optstring(L, 1, NULL)));
+    lua_pushinteger(L, LUA_IO_HOOK(L, system_func)(L, luaL_optstring(L, 1, NULL)));
   }
   return 1;
 }
@@ -48,26 +49,26 @@ static int os_execute (lua_State *L) {
 
 static int os_remove (lua_State *L) {
   const char *filename = luaL_checkstring(L, 1);
-  if (!G(L)->remove_func) { /* SPRING */
+  if (!LUA_IO_HOOK(L, remove_func)) { /* SPRING */
     lua_pushnil(L);
     lua_pushliteral(L, "os.remove() is not available");
     lua_pushnumber(L, 0);
     return 3;
   }
-  return os_pushresult(L, G(L)->remove_func(L, filename) == 0, filename);
+  return os_pushresult(L, LUA_IO_HOOK(L, remove_func)(L, filename) == 0, filename);
 }
 
 
 static int os_rename (lua_State *L) {
   const char *fromname = luaL_checkstring(L, 1);
   const char *toname = luaL_checkstring(L, 2);
-  if (!G(L)->rename_func) { /* SPRING */
+  if (!LUA_IO_HOOK(L, rename_func)) { /* SPRING */
     lua_pushnil(L);
     lua_pushliteral(L, "os.rename() is not available");
     lua_pushnumber(L, 0);
     return 3;
   }
-  return os_pushresult(L, G(L)->rename_func(L, fromname, toname) == 0, fromname);
+  return os_pushresult(L, LUA_IO_HOOK(L, rename_func)(L, fromname, toname) == 0, fromname);
 }
 
 

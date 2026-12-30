@@ -32,6 +32,11 @@
 
 
 
+LuaJitIO& LuaJitGetIO(lua_State* L)
+{
+	return GetLuaContextData(L)->jitIO;
+}
+
 ///////////////////////////////////////////////////////////////////////////
 // Custom (Unsynced) Random Number Generator
 

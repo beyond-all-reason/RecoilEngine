@@ -14,6 +14,7 @@
 #define LUA_LIB
 
 #include "lua.h"
+#include "LuaJitDispatch.h"
 
 #include "lauxlib.h"
 #include "lualib.h"
@@ -31,8 +32,8 @@ static const char *const fnames[] = {"input", "output"};
 /* SPRING */
 static FILE* lua_fopen(lua_State* L, const char* filename, const char* mode)
 {
-  if (G(L)->fopen_func) {
-    return G(L)->fopen_func(L, filename, mode);
+  if (LUA_IO_HOOK(L, fopen_func)) {
+    return LUA_IO_HOOK(L, fopen_func)(L, filename, mode);
   }
   errno = EIO; /* why not? */
   return NULL;
