@@ -57,6 +57,7 @@ CR_REG_METADATA(GhostSolidObject, (
 	CR_MEMBER(radius),
 	CR_MEMBER(iconRadius),
 
+	CR_MEMBER(unitDefID),
 	CR_MEMBER(refCount),
 
 	CR_MEMBER(facing),
@@ -110,6 +111,8 @@ void GhostSolidObject::PostLoad()
 	RECOIL_DETAILED_TRACY_ZONE;
 	model = nullptr;
 	GetModel();
+
+	currentIconIndex = icon::iconHandler.GetIconIdxOrDefault(unitDefHandler->GetUnitDefByID(unitDefID)->iconName);
 
 	// the GPU world transform slot is render-only state; re-create it from the saved pos/facing
 	InitWorldTransform();
@@ -292,7 +295,16 @@ void CUnitDrawerData::UpdateUnitIconsByUnitDef(const UnitDef* ud)
 	RECOIL_DETAILED_TRACY_ZONE;
 	for (int teamNum = 0; teamNum < teamHandler.ActiveTeams(); teamNum++) {
 		for (auto* unit : unitHandler.GetUnitsByTeamAndDef(teamNum, ud->id)) {
+			unit->definedIconName = ud->iconName;
 			UpdateCurrentUnitIcon(unit);
+		}
+	}
+
+	const size_t iconIndex = icon::iconHandler.GetIconIdxOrDefault(ud->iconName);
+	for (int allyTeam = 0; allyTeam < savedData.deadGhostBuildings.size(); ++allyTeam) {
+		for (GhostSolidObject* gso : GetDeadGhostBuildings(allyTeam)) {
+			if (gso->unitDefID == ud->id)
+				gso->currentIconIndex = iconIndex;
 		}
 	}
 }
@@ -650,6 +662,7 @@ bool CUnitDrawerData::UpdateUnitGhosts(const CUnit* unit, const bool addNewGhost
 				gso->pos = u->pos;
 				gso->midPos = u->midPos;
 				gso->modelName = gsoModel->name;
+				gso->unitDefID = u->unitDef->id;
 				gso->refCount = 0;
 				gso->facing = u->buildFacing;
 				gso->dir = u->frontdir;
