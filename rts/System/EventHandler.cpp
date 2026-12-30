@@ -283,6 +283,26 @@ bool CEventHandler::AllowUnitTransfer(const CUnit* unit, int newTeam, bool captu
 	return ControlIterateDefTrue(listAllowUnitTransfer, &CEventClient::AllowUnitTransfer, unit, newTeam, capture);
 }
 
+std::pair <bool, bool> CEventHandler::AllowAutoCommand(const CUnit* unit, int cmdID, const CSolidObject* target)
+{
+	ZoneScoped;
+
+	bool allow = true;
+	bool drop = true;
+
+	for (size_t i = 0; i < listAllowAutoCommand.size(); ) {
+		const auto ec = listAllowAutoCommand[i];
+		const auto [a, d] = ec->AllowAutoCommand(unit, cmdID, target);
+		allow &= a;
+		drop  &= d;
+
+		// the call-in may remove itself from the list
+		i += (i < listAllowAutoCommand.size() && ec == listAllowAutoCommand[i]);
+	}
+
+	return {allow, drop};
+}
+
 bool CEventHandler::AllowUnitBuildStep(const CUnit* builder, const CUnit* unit, float part)
 {
 	ZoneScoped;

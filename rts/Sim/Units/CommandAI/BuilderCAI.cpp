@@ -52,6 +52,7 @@ CR_REG_METADATA(CBuilderCAI , (
 	CR_MEMBER(lastPC1),
 	CR_MEMBER(lastPC2),
 	CR_MEMBER(lastPC3),
+	CR_IGNORED(keepOrder),
 	CR_POSTLOAD(PostLoad),
 	CR_PREALLOC(GetPreallocContainer)
 ))
@@ -87,6 +88,7 @@ CBuilderCAI::CBuilderCAI():
 	lastPC1(-1),
 	lastPC2(-1),
 	lastPC3(-1),
+	keepOrder(false),
 	range3D(true)
 {}
 
@@ -100,6 +102,7 @@ CBuilderCAI::CBuilderCAI(CUnit* owner):
 	lastPC1(-1),
 	lastPC2(-1),
 	lastPC3(-1),
+	keepOrder(false),
 	range3D(owner->unitDef->buildRange3D)
 {
 	ownerBuilder = static_cast<CBuilder*>(owner);
@@ -578,11 +581,29 @@ void CBuilderCAI::ReclaimFeature(CFeature* f)
 		// in the first place (in this case).
 		StopMoveAndFinishCommand();
 	} else {
+		keepOrder = false;
+
+		if (!AllowAutoCommand(CMD_RECLAIM, f)) {
+			if (!keepOrder)
+				StopMoveAndFinishCommand();
+
+			return;
+		}
+
 		commandQue.push_front(Command(CMD_RECLAIM, 0, f->id + unitHandler.MaxUnits()));
 		// this assumes that the reclaim command can never return directly
 		// without having reclaimed the target
 		SlowUpdate();
 	}
+}
+
+bool CBuilderCAI::AllowAutoCommand(int cmdID, const CSolidObject* target)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	const auto [allow, drop] = eventHandler.AllowAutoCommand(owner, cmdID, target);
+
+	keepOrder |= (!allow && !drop);
+	return allow;
 }
 
 
@@ -823,13 +844,14 @@ void CBuilderCAI::ExecuteRepair(Command& c)
 		const float radius = c.GetParam(3);
 
 		ownerBuilder->StopBuild();
+		keepOrder = false;
 		if (FindRepairTargetAndRepair(pos, radius, c.GetOpts(), false, (c.GetOpts() & META_KEY))) {
 			inCommand = CMD_STOP;
 			SlowUpdate();
 			return;
 		}
 
-		if (!(c.GetOpts() & ALT_KEY))
+		if (!(c.GetOpts() & ALT_KEY) && !keepOrder)
 			StopMoveAndFinishCommand();
 
 	} else {
@@ -878,6 +900,7 @@ void CBuilderCAI::ExecuteCapture(Command& c)
 		const float radius = c.GetParam(3);
 
 		ownerBuilder->StopBuild();
+		keepOrder = false;
 
 		if (FindCaptureTargetAndCapture(pos, radius, c.GetOpts(), (c.GetOpts() & META_KEY))) {
 			inCommand = CMD_STOP;
@@ -885,7 +908,7 @@ void CBuilderCAI::ExecuteCapture(Command& c)
 			return;
 		}
 
-		if (!(c.GetOpts() & ALT_KEY))
+		if (!(c.GetOpts() & ALT_KEY) && !keepOrder)
 			StopMoveAndFinishCommand();
 
 	} else {
@@ -924,13 +947,13 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 				StopSlowGuard();
 			}
 			return;
-		} else if (b->curReclaim && !b->curReclaim->detached && owner->canReclaim) {
+		} else if (b->curReclaim && !b->curReclaim->detached && owner->canReclaim && AllowAutoCommand(CMD_RECLAIM, b->curReclaim)) {
 			StopSlowGuard();
 			if (!ReclaimObject(b->curReclaim)) {
 				StopMove();
 			}
 			return;
-		} else if (b->curResurrect && !b->curResurrect->detached && owner->canResurrect) {
+		} else if (b->curResurrect && !b->curResurrect->detached && owner->canResurrect && AllowAutoCommand(CMD_RESURRECT, b->curResurrect)) {
 			StopSlowGuard();
 			if (!ResurrectObject(b->curResurrect)) {
 				StopMove();
@@ -944,7 +967,8 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 			(  b->curBuild != nullptr) &&
 			(  b->curBuild->soloBuilder == nullptr || b->curBuild->soloBuilder == owner) &&
 			(( b->curBuild->beingBuilt && owner->canAssist) ||
-			( !b->curBuild->beingBuilt && owner->canRepair));
+			( !b->curBuild->beingBuilt && owner->canRepair)) &&
+			AllowAutoCommand(CMD_REPAIR, b->curBuild);
 
 		if (pushRepairCommand) {
 			StopSlowGuard();
@@ -964,7 +988,8 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 			(  fac->curBuild != nullptr) &&
 			(  fac->curBuild->soloBuilder == nullptr || fac->curBuild->soloBuilder == owner) &&
 			(( fac->curBuild->beingBuilt && owner->canAssist) ||
-			 (!fac->curBuild->beingBuilt && owner->canRepair));
+			 (!fac->curBuild->beingBuilt && owner->canRepair)) &&
+			AllowAutoCommand(CMD_REPAIR, fac->curBuild);
 
 		if (pushRepairCommand) {
 			StopSlowGuard();
@@ -989,7 +1014,8 @@ void CBuilderCAI::ExecuteGuard(Command& c)
 			(  guardee->health < guardee->maxHealth) &&
 			(  guardee->soloBuilder == nullptr || guardee->soloBuilder == owner) &&
 			(( guardee->beingBuilt && owner->canAssist) ||
-			 (!guardee->beingBuilt && owner->canRepair));
+			 (!guardee->beingBuilt && owner->canRepair)) &&
+			AllowAutoCommand(CMD_REPAIR, guardee);
 
 		if (pushRepairCommand) {
 			StopSlowGuard();
@@ -1130,13 +1156,15 @@ void CBuilderCAI::ExecuteReclaim(Command& c)
 		if (recEnemyOnly) recopt |= REC_ENEMYONLY;
 		if (recSpecial)   recopt |= REC_SPECIAL;
 
+		keepOrder = false;
+
 		if (FindReclaimTargetAndReclaim(pos, radius, c.GetOpts(), recopt)) {
 			inCommand = CMD_STOP;
 			SlowUpdate();
 			return;
 		}
 
-		if (!(c.GetOpts() & ALT_KEY))
+		if (!(c.GetOpts() & ALT_KEY) && !keepOrder)
 			StopMoveAndFinishCommand();
 
 	} else {
@@ -1184,7 +1212,8 @@ void CBuilderCAI::ExecuteResurrect(Command& c)
 			} else {
 				CBuilderCaches::RemoveUnitFromResurrecters(owner);
 
-				if (ownerBuilder->lastResurrected && unitHandler.GetUnitUnsafe(ownerBuilder->lastResurrected) != nullptr && owner->canRepair) {
+				if (ownerBuilder->lastResurrected && unitHandler.GetUnitUnsafe(ownerBuilder->lastResurrected) != nullptr && owner->canRepair &&
+					AllowAutoCommand(CMD_REPAIR, unitHandler.GetUnitUnsafe(ownerBuilder->lastResurrected))) {
 					// resurrection finished, start repair (by overwriting the current order)
 					if (c.GetNumParams() == 5) {
 						float3 pos = c.GetPos(1);
@@ -1200,6 +1229,7 @@ void CBuilderCAI::ExecuteResurrect(Command& c)
 					return;
 				}
 
+				ownerBuilder->lastResurrected = 0;
 				StopMoveAndFinishCommand();
 			}
 		} else { // resurrect unit
@@ -1211,13 +1241,15 @@ void CBuilderCAI::ExecuteResurrect(Command& c)
 		const float3 pos = c.GetPos(0);
 		const float radius = c.GetParam(3);
 
+		keepOrder = false;
+
 		if (FindResurrectableFeatureAndResurrect(pos, radius, c.GetOpts(), (c.GetOpts() & META_KEY))) {
 			inCommand = CMD_STOP;
 			SlowUpdate();
 			return;
 		}
 
-		if (!(c.GetOpts() & ALT_KEY))
+		if (!(c.GetOpts() & ALT_KEY) && !keepOrder)
 			StopMoveAndFinishCommand();
 
 	} else {
@@ -1427,7 +1459,7 @@ bool CBuilderCAI::ReclaimObject(CSolidObject* object) {
 }
 
 
-int CBuilderCAI::FindReclaimTarget(const float3& pos, float radius, unsigned char cmdopt, ReclaimOption recoptions, float bestStartDist) const
+int CBuilderCAI::FindReclaimTarget(const float3& pos, float radius, unsigned char cmdopt, ReclaimOption recoptions, float bestStartDist)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	const bool noResCheck   = recoptions & REC_NORESCHECK;
@@ -1467,6 +1499,9 @@ int CBuilderCAI::FindReclaimTarget(const float3& pos, float radius, unsigned cha
 			const float dist = f3SqDist(u->pos, owner->pos);
 			if (dist < bestDist || (!stationary && !u->IsMoving())) {
 				if (owner->immobile && !IsInBuildRange(u))
+					continue;
+
+				if (!AllowAutoCommand(CMD_RECLAIM, u))
 					continue;
 
 				if (!stationary && !u->IsMoving())
@@ -1513,6 +1548,9 @@ int CBuilderCAI::FindReclaimTarget(const float3& pos, float radius, unsigned cha
 					continue;
 
 				if (CBuilderCaches::IsFeatureBeingResurrected(f->id, owner))
+					continue;
+
+				if (!AllowAutoCommand(CMD_RECLAIM, f))
 					continue;
 
 				metal |= (recSpecial && !metal && f->defResources.metal > 0.0f);
@@ -1586,6 +1624,9 @@ bool CBuilderCAI::FindResurrectableFeatureAndResurrect(
 			if (!(options & CONTROL_KEY) && CBuilderCaches::IsFeatureBeingReclaimed(f->id, owner))
 				continue;
 
+			if (!AllowAutoCommand(CMD_RESURRECT, f))
+				continue;
+
 			bestDist = dist;
 			best = f;
 		}
@@ -1638,6 +1679,9 @@ bool CBuilderCAI::FindCaptureTargetAndCapture(
 
 			if (dist < bestDist || (!stationary && !unit->IsMoving())) {
 				if (!owner->unitDef->canmove && !IsInBuildRange(unit))
+					continue;
+
+				if (!AllowAutoCommand(CMD_CAPTURE, unit))
 					continue;
 
 				stationary |= (!stationary && !unit->IsMoving());
@@ -1719,6 +1763,9 @@ bool CBuilderCAI::FindRepairTargetAndRepair(
 					if (!(options & CONTROL_KEY) && CBuilderCaches::IsUnitBeingReclaimed(unit, owner))
 						continue;
 
+					if (!AllowAutoCommand(CMD_REPAIR, unit))
+						continue;
+
 					stationary |= (!stationary && !unit->IsMoving());
 
 					bestDist = dist;
@@ -1750,6 +1797,9 @@ bool CBuilderCAI::FindRepairTargetAndRepair(
 
 	if (bestUnit == nullptr) {
 		if (!trySelfRepair || !owner->unitDef->canSelfRepair || (owner->health >= owner->maxHealth))
+			return false;
+
+		if (!AllowAutoCommand(CMD_REPAIR, owner))
 			return false;
 
 		bestUnit = owner;

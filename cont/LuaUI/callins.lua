@@ -117,6 +117,7 @@ CallInsList = {
 	"CommandFallback",
 	"AllowUnitCreation",
 	"AllowUnitTransfer",
+	"AllowAutoCommand",
 	"AllowUnitBuildStep",
 	"AllowUnitCaptureStep",
 	"AllowFeatureCreation",

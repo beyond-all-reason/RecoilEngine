@@ -1153,6 +1153,17 @@ function gadgetHandler:AllowUnitTransfer(unitID, unitDefID, oldTeam, newTeam, ca
 end
 
 
+function gadgetHandler:AllowAutoCommand(unitID, unitDefID, teamID, cmdID, targetID)
+  for _,g in r_ipairs(self.AllowAutoCommandList) do
+    local allow, drop = g:AllowAutoCommand(unitID, unitDefID, teamID, cmdID, targetID)
+    if not allow then
+      return false, drop
+    end
+  end
+  return true, true
+end
+
+
 function gadgetHandler:AllowUnitBuildStep(builderID, builderTeam, unitID, unitDefID, part)
   for _,g in r_ipairs(self.AllowUnitBuildStepList) do
     if (not g:AllowUnitBuildStep(builderID, builderTeam, unitID, unitDefID, part)) then
