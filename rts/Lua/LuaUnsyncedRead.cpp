@@ -3090,6 +3090,7 @@ int LuaUnsyncedRead::GetMapSquareTexture(lua_State* L)
 	}
 
 	lua_pushboolean(L, groundTextures->GetSquareLuaTexture(texSquareX, texSquareY, tid, txs, tys, lodMin, lodMax));
+	luaTexture->ContentChanged();
 	return 1;
 }
 

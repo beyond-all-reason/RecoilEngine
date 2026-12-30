@@ -36,6 +36,9 @@
 #include <RmlUi/Core/RenderInterface.h>
 #include <RmlUi/Core/Types.h>
 #include <bitset>
+#include <cstdint>
+#include <variant>
+#include <vector>
 
 enum class ProgramId;
 enum class UniformId;
@@ -43,6 +46,63 @@ enum class UniformId;
 namespace Gfx {
 	struct ProgramData;
 	struct FramebufferData;
+
+	// The render calls of a frame. IDs are never reused, unlike handles and OpenGL names.
+	struct RenderGeometryCall {
+		Rml::CompiledGeometryHandle geometry;
+		uint64_t geometry_id;
+		Rml::Vector2f translation;
+		Rml::TextureHandle texture;
+		uint64_t texture_content_id;
+		bool operator==(const RenderGeometryCall&) const = default;
+	};
+	struct RenderShaderCall {
+		Rml::CompiledShaderHandle shader;
+		uint64_t shader_id;
+		Rml::CompiledGeometryHandle geometry;
+		uint64_t geometry_id;
+		Rml::Vector2f translation;
+		bool operator==(const RenderShaderCall&) const = default;
+	};
+	struct SetScissorCall {
+		Rml::Rectanglei region;
+		bool operator==(const SetScissorCall&) const = default;
+	};
+	struct EnableClipMaskCall {
+		bool enable;
+		bool operator==(const EnableClipMaskCall&) const = default;
+	};
+	struct RenderToClipMaskCall {
+		Rml::ClipMaskOperation operation;
+		Rml::CompiledGeometryHandle geometry;
+		uint64_t geometry_id;
+		Rml::Vector2f translation;
+		bool operator==(const RenderToClipMaskCall&) const = default;
+	};
+	struct SetTransformCall {
+		bool has_transform;
+		Rml::Matrix4f transform;
+		bool operator==(const SetTransformCall&) const = default;
+	};
+	struct PushLayerCall {
+		bool operator==(const PushLayerCall&) const = default;
+	};
+	struct CompositeLayersCall {
+		Rml::LayerHandle source;
+		Rml::LayerHandle destination;
+		Rml::BlendMode blend_mode;
+		std::vector<Rml::CompiledFilterHandle> filters;
+		std::vector<uint64_t> filter_ids;
+		bool operator==(const CompositeLayersCall&) const = default;
+	};
+	struct PopLayerCall {
+		bool operator==(const PopLayerCall&) const = default;
+	};
+
+	using RenderCall = std::variant<
+		RenderGeometryCall, RenderShaderCall, SetScissorCall, EnableClipMaskCall, RenderToClipMaskCall,
+		SetTransformCall, PushLayerCall, CompositeLayersCall, PopLayerCall
+	>;
 }
 
 namespace Shader
@@ -69,6 +129,9 @@ public:
 
 	// Optional, can be used to clear the framebuffer.
 	void Clear();
+
+	// Renders with a texture that RmlUi does not know. The content ID is described in TextureContentID.h.
+	void RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation, unsigned int texture, uint64_t texture_content_id);
 
 	// -- Inherited from Rml::RenderInterface --
 
@@ -105,12 +168,42 @@ public:
 					  Rml::TextureHandle texture) override;
 	void ReleaseShader(Rml::CompiledShaderHandle effect_handle) override;
 
-	// Can be passed to RenderGeometry() to enable texture rendering without changing the bound texture.
-	static constexpr Rml::TextureHandle TextureEnableWithoutBinding = Rml::TextureHandle(-1);
-	// Can be passed to RenderGeometry() to leave the bound texture and used program unchanged.
+private:
+	// Can be passed to DrawGeometry() to draw with the texture program although the texture is 0.
+	static constexpr Rml::TextureHandle TextureNone = Rml::TextureHandle(-1);
+	// Can be passed to DrawGeometry() to leave the bound texture and used program unchanged.
 	static constexpr Rml::TextureHandle TexturePostprocess = Rml::TextureHandle(-2);
 
-private:
+	/*
+	    The render calls of a frame are only collected until it ends. If they are the same as those of the picture in
+	    the postprocess framebuffer, that picture is shown again. Otherwise they are executed, or earlier if something
+	    needs their result or releases what they use.
+	*/
+	void Submit(Gfx::RenderCall&& call);
+	void ExecuteCalls();
+	void Execute(const Gfx::RenderCall& call);
+	// The current frame can not be shown again, because it depends on more than its render calls.
+	void ForbidReuse() { frame_reusable = false; }
+
+	void DrawGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation, Rml::TextureHandle texture);
+	void DrawShader(Rml::CompiledShaderHandle shader_handle, Rml::CompiledGeometryHandle geometry_handle, Rml::Vector2f translation);
+	void DrawToClipMask(Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation);
+	void ApplyTransform(const Rml::Matrix4f* new_transform);
+	void DrawLayers(Rml::LayerHandle source, Rml::LayerHandle destination, Rml::BlendMode blend_mode,
+					Rml::Span<const Rml::CompiledFilterHandle> filters);
+
+	std::vector<Gfx::RenderCall> calls;
+	std::vector<Gfx::RenderCall> picture_calls;
+	// how many of the calls were executed
+	size_t num_executed = 0;
+	// whether calls are only collected at the moment
+	bool collecting = false;
+	bool frame_reusable = false;
+	// whether the postprocess framebuffer shows the result of picture_calls
+	bool picture_valid = false;
+	// number of layers after all calls, including those not executed yet
+	int num_layers = 0;
+
 	Shader::IProgramObject* UseProgram(ProgramId program_id);
 	int GetUniformLocation(const char* name) const;
 	void SubmitTransformUniform(Rml::Vector2f translation);

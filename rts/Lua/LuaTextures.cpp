@@ -155,6 +155,7 @@ std::string LuaTextures::Create(const Texture& tex)
 	newTex.id = texID;
 	newTex.fbo = fbo;
 	newTex.fboDepth = fboDepth;
+	newTex.contentID = compilingList ? TextureContentID::UNKNOWN : TextureContentID::New();
 
 	if (freeIndices.empty()) {
 		textureMap.emplace(str, textureVec.size());
@@ -193,6 +194,7 @@ bool LuaTextures::Free(const std::string& name)
 		// before the delete: GL may reuse the name for an unrelated texture
 		Unpublish(tex.id);
 		glDeleteTextures(1, &tex.id);
+		tex.ContentUntracked();
 
 		if (FBO::IsSupported()) {
 			glDeleteFramebuffersEXT(1, &tex.fbo);
@@ -330,6 +332,7 @@ void LuaTextures::ChangeParams(const Texture& tex)  const
 {
 	auto texBind = GL::TexBind(tex.target, tex.id);
 	ApplyParams(tex);
+	tex.ContentChanged();
 }
 
 

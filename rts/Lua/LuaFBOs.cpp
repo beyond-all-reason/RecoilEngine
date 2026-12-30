@@ -317,6 +317,7 @@ bool LuaFBOs::AttachObject(
 
 		try {
 			AttachObjectTexTarget(funcName, fbo->target, attachTarget, tex->id, attachID, attachLevel);
+			tex->ContentUntracked();
 		}
 		catch (const opengl_error& e) {
 			luaL_error(L, "%s", e.what());

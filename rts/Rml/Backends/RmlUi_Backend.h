@@ -81,6 +81,9 @@ namespace RmlGui
 	void BeginFrame();
 	void PresentFrame();
 
+	// The content ID is described in TextureContentID.h.
+	void RenderTexture(Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation, unsigned int texture, uint64_t contentID);
+
 }  // namespace RmlGui
 
 #endif

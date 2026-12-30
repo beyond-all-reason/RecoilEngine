@@ -38,6 +38,7 @@
 #include "Rendering/Shaders/Shader.h"
 #include "Rendering/Shaders/ShaderHandler.h"
 #include "Rendering/Textures/Bitmap.h"
+#include "Rendering/Textures/TextureContentID.h"
 #include "System/Log/ILog.h"
 #include "RmlUi/Core/Mesh.h"
 #include "RmlUi/Core/Colour.h"
@@ -472,7 +473,14 @@ struct CompiledGeometryData
 	std::unique_ptr<VBO> vbo;
 	std::unique_ptr<VBO> ibo;
 	GLsizei num_indices = 0;
+	uint64_t id = 0;
 };
+
+static uint64_t NewResourceID()
+{
+	static uint64_t last_id = 0;
+	return ++last_id;
+}
 
 struct FramebufferData
 {
@@ -525,6 +533,34 @@ struct CheckGLToken {
 private:
 	const char* opn = nullptr;
 };
+
+// What this file last bound during the current frame, so that equal binds can be skipped.
+// The texture is the GL_TEXTURE_2D binding of texture unit 0. Code that binds either of them
+// in another way has to call the matching Forget function afterwards.
+static constexpr GLuint UNKNOWN_BINDING = GLuint(-1);
+static GLuint bound_texture = UNKNOWN_BINDING;
+static GLuint bound_vertex_array = UNKNOWN_BINDING;
+
+static void ForgetTexture() { bound_texture = UNKNOWN_BINDING; }
+static void ForgetVertexArray() { bound_vertex_array = UNKNOWN_BINDING; }
+
+static void BindTexture(GLuint texture)
+{
+	if (bound_texture == texture)
+		return;
+
+	glBindTexture(GL_TEXTURE_2D, texture);
+	bound_texture = texture;
+}
+
+static void BindVertexArray(GLuint vertex_array)
+{
+	if (bound_vertex_array == vertex_array)
+		return;
+
+	glBindVertexArray(vertex_array);
+	bound_vertex_array = vertex_array;
+}
 
 [[nodiscard]] static CheckGLToken CheckGLError(const char* operation_name)
 {
@@ -603,12 +639,14 @@ static bool CreateFramebuffer(
 	if (framebuffer_status != GL_FRAMEBUFFER_COMPLETE) {
 		Rml::Log::Message(Rml::Log::LT_ERROR, "OpenGL framebuffer could not be generated. Error code %x.",
 						  framebuffer_status);
+		ForgetTexture();
 		return false;
 	}
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glBindTexture(GL_TEXTURE_2D, 0);
 	glBindRenderbuffer(GL_RENDERBUFFER, 0);
+	ForgetTexture();
 
 	out_fb = {};
 	out_fb.width = width;
@@ -643,7 +681,7 @@ static void BindTexture(const FramebufferData& fb)
 			"blit step first.")
 	}
 
-	glBindTexture(GL_TEXTURE_2D, fb.color_tex_buffer);
+	BindTexture(fb.color_tex_buffer);
 }
 
 static bool CreateShaders(ProgramData& data)
@@ -710,6 +748,7 @@ void RenderInterface_GL3_Recoil::SetViewport(int width, int height, int offset_x
 {
 	viewport_width = Rml::Math::Max(width, 1);
 	viewport_height = Rml::Math::Max(height, 1);
+	picture_valid = false;
 	viewport_offset_x = offset_x;
 	viewport_offset_y = offset_y;
 	projection = Rml::Matrix4f::ProjectOrtho(0, (float) viewport_width, (float) viewport_height, 0, -10000, 10000);
@@ -785,30 +824,61 @@ void RenderInterface_GL3_Recoil::BeginFrame()
 
 	glDisable(GL_DEPTH_TEST);
 
-	SetTransform(nullptr);
+	ApplyTransform(nullptr);
 
 	render_layers.BeginFrame(viewport_width, viewport_height);
-	glBindFramebuffer(GL_FRAMEBUFFER, render_layers.GetTopLayer().framebuffer);
-	glClear(GL_COLOR_BUFFER_BIT);
+
+	calls.clear();
+	num_executed = 0;
+	num_layers = 1;
+	collecting = true;
+	frame_reusable = true;
 
 	UseProgram(ProgramId::None);
+	Gfx::ForgetTexture();
+	Gfx::ForgetVertexArray();
 	program_transform_dirty.set();
 	scissor_state = Rml::Rectanglei::MakeInvalid();
+
+	// These change how or when the picture is drawn, but only as long as the caller has them set.
+	const auto& mask = glstate_backup.color_writemask;
+	GLint polygon_mode[2] = {GL_FILL, GL_FILL};
+	GLint display_list = 0;
+	glGetIntegerv(GL_POLYGON_MODE, polygon_mode);
+	glGetIntegerv(GL_LIST_INDEX, &display_list);
+
+	if (!mask[0] || !mask[1] || !mask[2] || !mask[3] || polygon_mode[0] != GL_FILL ||
+		polygon_mode[1] != GL_FILL || display_list != 0 || glIsEnabled(GL_ALPHA_TEST) ||
+		glIsEnabled(GL_COLOR_LOGIC_OP) || glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE))
+		ForbidReuse();
 }
 
 void RenderInterface_GL3_Recoil::EndFrame()
 {
 	auto tok = Gfx::CheckGLError("EndFrame");
 
-	const Gfx::FramebufferData& fb_active = render_layers.GetTopLayer();
+	if (!collecting || !frame_reusable || !picture_valid || calls != picture_calls) {
+		ExecuteCalls();
+
+		const Gfx::FramebufferData& fb_active = render_layers.GetTopLayer();
+		const Gfx::FramebufferData& fb_picture = render_layers.GetPostprocessPrimary();
+
+		// Resolve MSAA to postprocess framebuffer.
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, fb_active.framebuffer);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb_picture.framebuffer);
+
+		glBlitFramebuffer(0, 0, fb_active.width, fb_active.height, 0, 0, fb_picture.width, fb_picture.height,
+						  GL_COLOR_BUFFER_BIT, GL_NEAREST);
+
+		std::swap(calls, picture_calls);
+		picture_valid = frame_reusable;
+	}
+	collecting = false;
+	calls.clear();
+	num_executed = 0;
+	num_layers = 0;
+
 	const Gfx::FramebufferData& fb_postprocess = render_layers.GetPostprocessPrimary();
-
-	// Resolve MSAA to postprocess framebuffer.
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, fb_active.framebuffer);
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb_postprocess.framebuffer);
-
-	glBlitFramebuffer(0, 0, fb_active.width, fb_active.height, 0, 0, fb_postprocess.width, fb_postprocess.height,
-					  GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
 	// Draw to backbuffer
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -824,6 +894,7 @@ void RenderInterface_GL3_Recoil::EndFrame()
 	render_layers.EndFrame();
 
 	UseProgram(ProgramId::None);
+	Gfx::BindVertexArray(0);
 
 	// Restore GL state.
 	if (glstate_backup.enable_cull_face)
@@ -882,6 +953,67 @@ void RenderInterface_GL3_Recoil::EndFrame()
 						glstate_backup.stencil_back.pass_depth_pass);
 }
 
+void RenderInterface_GL3_Recoil::Submit(Gfx::RenderCall&& call)
+{
+	if (!frame_reusable) {
+		// no need to keep it
+		ExecuteCalls();
+		Execute(call);
+		return;
+	}
+
+	calls.emplace_back(std::move(call));
+
+	if (!collecting)
+		ExecuteCalls();
+}
+
+void RenderInterface_GL3_Recoil::ExecuteCalls()
+{
+	if (collecting) {
+		collecting = false;
+		glBindFramebuffer(GL_FRAMEBUFFER, render_layers.GetTopLayer().framebuffer);
+		glClear(GL_COLOR_BUFFER_BIT);
+	}
+
+	while (num_executed < calls.size())
+		Execute(calls[num_executed++]);
+}
+
+void RenderInterface_GL3_Recoil::Execute(const Gfx::RenderCall& render_call)
+{
+	std::visit([this](const auto& call) {
+		using T = std::decay_t<decltype(call)>;
+
+		if constexpr (std::is_same_v<T, Gfx::RenderGeometryCall>) {
+			DrawGeometry(call.geometry, call.translation, call.texture);
+		} else if constexpr (std::is_same_v<T, Gfx::RenderShaderCall>) {
+			DrawShader(call.shader, call.geometry, call.translation);
+		} else if constexpr (std::is_same_v<T, Gfx::SetScissorCall>) {
+			SetScissor(call.region);
+		} else if constexpr (std::is_same_v<T, Gfx::EnableClipMaskCall>) {
+			if (call.enable)
+				glEnable(GL_STENCIL_TEST);
+			else
+				glDisable(GL_STENCIL_TEST);
+		} else if constexpr (std::is_same_v<T, Gfx::RenderToClipMaskCall>) {
+			DrawToClipMask(call.operation, call.geometry, call.translation);
+		} else if constexpr (std::is_same_v<T, Gfx::SetTransformCall>) {
+			ApplyTransform(call.has_transform ? &call.transform : nullptr);
+		} else if constexpr (std::is_same_v<T, Gfx::PushLayerCall>) {
+			const Rml::LayerHandle layer_handle = render_layers.PushLayer();
+			glBindFramebuffer(GL_FRAMEBUFFER, render_layers.GetLayer(layer_handle).framebuffer);
+			glClear(GL_COLOR_BUFFER_BIT);
+		} else if constexpr (std::is_same_v<T, Gfx::CompositeLayersCall>) {
+			DrawLayers(call.source, call.destination, call.blend_mode, {call.filters.data(), call.filters.size()});
+		} else {
+			static_assert(std::is_same_v<T, Gfx::PopLayerCall>);
+			render_layers.PopLayer();
+			glBindFramebuffer(GL_FRAMEBUFFER, render_layers.GetTopLayer().framebuffer);
+		}
+	}, render_call);
+}
+
 void RenderInterface_GL3_Recoil::Clear()
 {
 	glClearColor(0, 0, 0, 1);
@@ -914,14 +1046,32 @@ RenderInterface_GL3_Recoil::CompileGeometry(Rml::Span<const Rml::Vertex> vertice
 
 	glBindVertexArray(0);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	Gfx::ForgetVertexArray();
 
 	return (Rml::CompiledGeometryHandle) new Gfx::CompiledGeometryData{
-		std::move(vao), std::move(vbo), std::move(ibo), (GLsizei) indices.size()
+		std::move(vao), std::move(vbo), std::move(ibo), (GLsizei) indices.size(), Gfx::NewResourceID()
 	};
 }
 
 void RenderInterface_GL3_Recoil::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation,
 												Rml::TextureHandle texture)
+{
+	// RmlUi never changes a texture, and releasing one is seen by ReleaseTexture
+	Submit(Gfx::RenderGeometryCall{handle, ((Gfx::CompiledGeometryData*) handle)->id, translation, texture, 0});
+}
+
+void RenderInterface_GL3_Recoil::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation,
+												unsigned int texture, uint64_t texture_content_id)
+{
+	if (texture_content_id == TextureContentID::UNKNOWN)
+		ForbidReuse();
+
+	Submit(Gfx::RenderGeometryCall{handle, ((Gfx::CompiledGeometryData*) handle)->id, translation,
+								   texture ? Rml::TextureHandle(texture) : TextureNone, texture_content_id});
+}
+
+void RenderInterface_GL3_Recoil::DrawGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation,
+											  Rml::TextureHandle texture)
 {
 	auto tok = Gfx::CheckGLError("RenderCompiledGeometry");
 
@@ -932,31 +1082,27 @@ void RenderInterface_GL3_Recoil::RenderGeometry(Rml::CompiledGeometryHandle hand
 	} else if (texture) {
 		UseProgram(ProgramId::Texture);
 		SubmitTransformUniform(translation);
-		if (texture != TextureEnableWithoutBinding)
-			glBindTexture(GL_TEXTURE_2D, (GLuint) texture);
+		Gfx::BindTexture(texture != TextureNone ? (GLuint) texture : 0);
 	} else {
 		UseProgram(ProgramId::Color);
-		glBindTexture(GL_TEXTURE_2D, 0);
 		SubmitTransformUniform(translation);
 	}
 
-	geometry->vao->Bind();
+	Gfx::BindVertexArray(geometry->vao->GetId());
 	glDrawElements(GL_TRIANGLES, geometry->num_indices, GL_UNSIGNED_INT, nullptr);
-	geometry->vao->Unbind();
-
-	if (texture != TexturePostprocess) {
-		UseProgram(ProgramId::None);
-		glBindTexture(GL_TEXTURE_2D, 0);
-	}
 }
 
 void RenderInterface_GL3_Recoil::ReleaseGeometry(Rml::CompiledGeometryHandle handle)
 {
 	auto geometry = (Gfx::CompiledGeometryData*) handle;
 
+	if (collecting)
+		ExecuteCalls();
+
 	geometry->vao->Delete();
 	geometry->vbo->Release();
 	geometry->ibo->Release();
+	Gfx::ForgetVertexArray();
 
 	delete geometry;
 }
@@ -1002,25 +1148,29 @@ void RenderInterface_GL3_Recoil::EnableScissorRegion(bool enable)
 {
 	// Assume enable is immediately followed by a SetScissorRegion() call, and ignore it here.
 	if (!enable)
-		SetScissor(Rml::Rectanglei::MakeInvalid(), false);
+		Submit(Gfx::SetScissorCall{Rml::Rectanglei::MakeInvalid()});
 }
 
 void RenderInterface_GL3_Recoil::SetScissorRegion(Rml::Rectanglei region)
 {
-	SetScissor(region);
+	Submit(Gfx::SetScissorCall{region});
 }
 
 void RenderInterface_GL3_Recoil::EnableClipMask(bool enable)
 {
-	if (enable)
-		glEnable(GL_STENCIL_TEST);
-	else
-		glDisable(GL_STENCIL_TEST);
+	Submit(Gfx::EnableClipMaskCall{enable});
 }
 
 void
 RenderInterface_GL3_Recoil::RenderToClipMask(Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry,
 											 Rml::Vector2f translation)
+{
+	Submit(Gfx::RenderToClipMaskCall{operation, geometry, ((Gfx::CompiledGeometryData*) geometry)->id, translation});
+}
+
+void
+RenderInterface_GL3_Recoil::DrawToClipMask(Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry,
+										   Rml::Vector2f translation)
 {
 	RMLUI_ASSERT(glIsEnabled(GL_STENCIL_TEST))
 	using Rml::ClipMaskOperation;
@@ -1054,7 +1204,7 @@ RenderInterface_GL3_Recoil::RenderToClipMask(Rml::ClipMaskOperation operation, R
 	glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
 	glStencilFunc(GL_ALWAYS, stencil_write_value, GLuint(-1));
 
-	RenderGeometry(geometry, translation, {});
+	DrawGeometry(geometry, translation, {});
 
 	// Restore state
 	// @performance Cache state so we don't toggle it unnecessarily.
@@ -1071,7 +1221,9 @@ Rml::TextureHandle RenderInterface_GL3_Recoil::LoadTexture(Rml::Vector2i& textur
 	}
 	texture_dimensions.x = bmp.xsize;
 	texture_dimensions.y = bmp.ysize;
-	return bmp.CreateTexture();
+	const GLuint texture_id = bmp.CreateTexture();
+	Gfx::ForgetTexture();
+	return texture_id;
 }
 
 Rml::TextureHandle
@@ -1095,13 +1247,14 @@ RenderInterface_GL3_Recoil::GenerateTexture(Rml::Span<const Rml::byte> source_da
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 
 	glBindTexture(GL_TEXTURE_2D, 0);
+	Gfx::ForgetTexture();
 
 	return (Rml::TextureHandle) texture_id;
 }
 
 void RenderInterface_GL3_Recoil::DrawFullscreenQuad()
 {
-	RenderGeometry(fullscreen_quad_geometry, {}, RenderInterface_GL3_Recoil::TexturePostprocess);
+	DrawGeometry(fullscreen_quad_geometry, {}, RenderInterface_GL3_Recoil::TexturePostprocess);
 }
 
 void RenderInterface_GL3_Recoil::DrawFullscreenQuad(Rml::Vector2f uv_offset, Rml::Vector2f uv_scaling)
@@ -1113,7 +1266,7 @@ void RenderInterface_GL3_Recoil::DrawFullscreenQuad(Rml::Vector2f uv_offset, Rml
 			vertex.tex_coord = (vertex.tex_coord * uv_scaling) + uv_offset;
 	}
 	const Rml::CompiledGeometryHandle geometry = CompileGeometry(mesh.vertices, mesh.indices);
-	RenderGeometry(geometry, {}, RenderInterface_GL3_Recoil::TexturePostprocess);
+	DrawGeometry(geometry, {}, RenderInterface_GL3_Recoil::TexturePostprocess);
 	ReleaseGeometry(geometry);
 }
 
@@ -1285,10 +1438,23 @@ void RenderInterface_GL3_Recoil::RenderBlur(float sigma, const Gfx::FramebufferD
 
 void RenderInterface_GL3_Recoil::ReleaseTexture(Rml::TextureHandle texture_handle)
 {
+	if (collecting)
+		ExecuteCalls();
+
+	// the next texture can get the same name
+	picture_valid = false;
+	ForbidReuse();
+
 	glDeleteTextures(1, (GLuint*) &texture_handle);
+	Gfx::ForgetTexture();
 }
 
 void RenderInterface_GL3_Recoil::SetTransform(const Rml::Matrix4f* new_transform)
+{
+	Submit(Gfx::SetTransformCall{new_transform != nullptr, new_transform ? *new_transform : Rml::Matrix4f::Identity()});
+}
+
+void RenderInterface_GL3_Recoil::ApplyTransform(const Rml::Matrix4f* new_transform)
 {
 	transform = (new_transform ? (projection * (*new_transform)) : projection);
 	program_transform_dirty.set();
@@ -1314,6 +1480,8 @@ struct CompiledFilter
 
 	// ColorMatrix
 	Rml::Matrix4f color_matrix;
+
+	uint64_t id = Gfx::NewResourceID();
 };
 
 Rml::CompiledFilterHandle
@@ -1412,6 +1580,9 @@ RenderInterface_GL3_Recoil::CompileFilter(const Rml::String& name, const Rml::Di
 
 void RenderInterface_GL3_Recoil::ReleaseFilter(Rml::CompiledFilterHandle filter)
 {
+	if (collecting)
+		ExecuteCalls();
+
 	delete reinterpret_cast<CompiledFilter*>(filter);
 }
 
@@ -1432,6 +1603,8 @@ struct CompiledShader
 
 	// Shader
 	Rml::Vector2f dimensions;
+
+	uint64_t id = Gfx::NewResourceID();
 };
 
 Rml::CompiledShaderHandle
@@ -1502,6 +1675,19 @@ void RenderInterface_GL3_Recoil::RenderShader(Rml::CompiledShaderHandle shader_h
 {
 	RMLUI_ASSERT(shader_handle && geometry_handle)
 
+	const CompiledShader& shader = *reinterpret_cast<CompiledShader*>(shader_handle);
+
+	// changes with the time
+	if (shader.type == CompiledShaderType::Creation)
+		ForbidReuse();
+
+	Submit(Gfx::RenderShaderCall{shader_handle, shader.id, geometry_handle,
+								 ((Gfx::CompiledGeometryData*) geometry_handle)->id, translation});
+}
+
+void RenderInterface_GL3_Recoil::DrawShader(Rml::CompiledShaderHandle shader_handle,
+											Rml::CompiledGeometryHandle geometry_handle, Rml::Vector2f translation)
+{
 	auto tok = Gfx::CheckGLError("RenderShader");
 	const CompiledShader& shader = *reinterpret_cast<CompiledShader*>(shader_handle);
 	const CompiledShaderType type = shader.type;
@@ -1521,9 +1707,8 @@ void RenderInterface_GL3_Recoil::RenderShader(Rml::CompiledShaderHandle shader_h
 			gradient_prog->SetUniform4v(Uniform::StopColors, num_stops, (float*) &shader.stop_colors[0]);
 
 			SubmitTransformUniform(translation);
-			geometry->vao->Bind();
+			Gfx::BindVertexArray(geometry->vao->GetId());
 			glDrawElements(GL_TRIANGLES, geometry->num_indices, GL_UNSIGNED_INT, nullptr);
-			geometry->vao->Unbind();
 		}
 			break;
 		case CompiledShaderType::Creation: {
@@ -1534,9 +1719,8 @@ void RenderInterface_GL3_Recoil::RenderShader(Rml::CompiledShaderHandle shader_h
 			creation_prog->SetUniform(Uniform::Dimensions, shader.dimensions.x, shader.dimensions.y);
 
 			SubmitTransformUniform(translation);
-			geometry->vao->Bind();
+			Gfx::BindVertexArray(geometry->vao->GetId());
 			glDrawElements(GL_TRIANGLES, geometry->num_indices, GL_UNSIGNED_INT, nullptr);
-			geometry->vao->Unbind();
 		}
 			break;
 		case CompiledShaderType::Invalid: {
@@ -1548,6 +1732,9 @@ void RenderInterface_GL3_Recoil::RenderShader(Rml::CompiledShaderHandle shader_h
 
 void RenderInterface_GL3_Recoil::ReleaseShader(Rml::CompiledShaderHandle shader_handle)
 {
+	if (collecting)
+		ExecuteCalls();
+
 	delete reinterpret_cast<CompiledShader*>(shader_handle);
 }
 
@@ -1660,7 +1847,7 @@ void RenderInterface_GL3_Recoil::RenderFilters(Rml::Span<const Rml::CompiledFilt
 
 				Gfx::BindTexture(source);
 				glActiveTexture(GL_TEXTURE1);
-				Gfx::BindTexture(blend_mask);
+				glBindTexture(GL_TEXTURE_2D, blend_mask.color_tex_buffer);
 				glActiveTexture(GL_TEXTURE0);
 
 				glBindFramebuffer(GL_FRAMEBUFFER, destination.framebuffer);
@@ -1681,17 +1868,27 @@ void RenderInterface_GL3_Recoil::RenderFilters(Rml::Span<const Rml::CompiledFilt
 
 Rml::LayerHandle RenderInterface_GL3_Recoil::PushLayer()
 {
-	const Rml::LayerHandle layer_handle = render_layers.PushLayer();
+	Submit(Gfx::PushLayerCall{});
 
-	glBindFramebuffer(GL_FRAMEBUFFER, render_layers.GetLayer(layer_handle).framebuffer);
-	glClear(GL_COLOR_BUFFER_BIT);
-
-	return layer_handle;
+	// same as what the layer stack returns when the call is executed
+	return static_cast<Rml::LayerHandle>(num_layers++);
 }
 
 void RenderInterface_GL3_Recoil::CompositeLayers(Rml::LayerHandle source_handle, Rml::LayerHandle destination_handle,
 												 Rml::BlendMode blend_mode,
 												 Rml::Span<const Rml::CompiledFilterHandle> filters)
+{
+	Gfx::CompositeLayersCall call = {source_handle, destination_handle, blend_mode, {filters.begin(), filters.end()}, {}};
+
+	for (const Rml::CompiledFilterHandle filter: filters)
+		call.filter_ids.push_back(reinterpret_cast<const CompiledFilter*>(filter)->id);
+
+	Submit(std::move(call));
+}
+
+void RenderInterface_GL3_Recoil::DrawLayers(Rml::LayerHandle source_handle, Rml::LayerHandle destination_handle,
+											Rml::BlendMode blend_mode,
+											Rml::Span<const Rml::CompiledFilterHandle> filters)
 {
 	using Rml::BlendMode;
 
@@ -1725,13 +1922,16 @@ void RenderInterface_GL3_Recoil::CompositeLayers(Rml::LayerHandle source_handle,
 
 void RenderInterface_GL3_Recoil::PopLayer()
 {
-	render_layers.PopLayer();
-	glBindFramebuffer(GL_FRAMEBUFFER, render_layers.GetTopLayer().framebuffer);
+	Submit(Gfx::PopLayerCall{});
+	num_layers -= 1;
 }
 
 Rml::TextureHandle RenderInterface_GL3_Recoil::SaveLayerAsTexture()
 {
 	auto tok = Gfx::CheckGLError("SaveLayerAsTexture");
+
+	ForbidReuse();
+	ExecuteCalls();
 
 	RMLUI_ASSERT(scissor_state.Valid());
 	const Rml::Rectanglei bounds = scissor_state;
@@ -1742,7 +1942,7 @@ Rml::TextureHandle RenderInterface_GL3_Recoil::SaveLayerAsTexture()
 
 	BlitLayerToPostprocessPrimary(render_layers.GetTopLayerHandle());
 
-	EnableScissorRegion(false);
+	SetScissor(Rml::Rectanglei::MakeInvalid());
 
 	const Gfx::FramebufferData& source = render_layers.GetPostprocessPrimary();
 	const Gfx::FramebufferData& destination = render_layers.GetPostprocessSecondary();
@@ -1758,7 +1958,7 @@ Rml::TextureHandle RenderInterface_GL3_Recoil::SaveLayerAsTexture()
 		GL_COLOR_BUFFER_BIT, GL_NEAREST                 //
 	);
 
-	glBindTexture(GL_TEXTURE_2D, (GLuint) render_texture);
+	Gfx::BindTexture((GLuint) render_texture);
 
 	const Gfx::FramebufferData& texture_source = destination;
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, texture_source.framebuffer);
@@ -1773,6 +1973,9 @@ Rml::TextureHandle RenderInterface_GL3_Recoil::SaveLayerAsTexture()
 Rml::CompiledFilterHandle RenderInterface_GL3_Recoil::SaveLayerAsMaskImage()
 {
 	auto tok = Gfx::CheckGLError("SaveLayerAsMaskImage");
+
+	ForbidReuse();
+	ExecuteCalls();
 
 	BlitLayerToPostprocessPrimary(render_layers.GetTopLayerHandle());
 

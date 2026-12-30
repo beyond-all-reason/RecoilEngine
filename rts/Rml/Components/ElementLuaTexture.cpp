@@ -36,9 +36,9 @@
 #include "ElementLuaTexture.h"
 
 #include "Lua/LuaOpenGLUtils.h"
+#include "Rendering/GL/TexBind.h"
 #include "Rendering/GL/myGL.h"
 #include "Rml/Backends/RmlUi_Backend.h"
-#include "Rml/Backends/RmlUi_Renderer_GL3_Recoil.h"
 
 #include "RmlUi/Core/ComputedValues.h"
 #include "RmlUi/Core/ElementUtilities.h"
@@ -110,11 +110,15 @@ void ElementLuaTexture::OnRender()
 	if (geometry_dirty)
 		GenerateGeometry();
 
-	glBindTexture(GL_TEXTURE_2D, luaTexture.GetTextureID());
-	GetRenderInterface()->RenderGeometry(
+	// only 2D textures can be shown, others count as no texture
+	const GLuint textureID = luaTexture.GetTextureID();
+	const bool is2D = luaTexture.GetTextureTarget() == GL_TEXTURE_2D;
+
+	RmlGui::RenderTexture(
 		geometry_handle,
 		GetAbsoluteOffset(Rml::BoxArea::Content).Round(),
-		RenderInterface_GL3_Recoil::TextureEnableWithoutBinding
+		is2D ? textureID : 0,
+		luaTexture.GetContentID()
 	);
 }
 
@@ -281,6 +285,8 @@ bool ElementLuaTexture::LoadTexture()
 		rect_source = RectSource::None;
 	}
 
+	// loading a file changes the binding, which the renderer relies on
+	auto texBind = GL::TexBind(GL_TEXTURE_2D, 0);
 	return LuaOpenGLUtils::ParseTextureImage(RmlGui::GetLuaState(), luaTexture, source_name);
 }
 
