@@ -21,6 +21,9 @@ void InputHandler::PushEvents()
 {
 	SCOPED_TIMER("Misc::InputHandler::PushEvents");
 
+	prevFetchTime = currFetchTime;
+	currFetchTime = spring_gettime();
+
 	SDL_Event event;
 
 	while (SDL_PollEvent(&event)) {

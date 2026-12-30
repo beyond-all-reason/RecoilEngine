@@ -660,10 +660,10 @@ void CMiniMap::SelectUnits(int x, int y)
 			unit = CGameHelper::GetClosestFriendlyUnit(nullptr, pos, unitSelectRadius, gu->myAllyTeam);
 		}
 
-		selectedUnitsHandler.HandleSingleUnitClickSelection(lastClicked = unit, false, bp.lastRelease >= (gu->gameTime - mouse->doubleClickTime) && unit == _lastClicked);
+		selectedUnitsHandler.HandleSingleUnitClickSelection(lastClicked = unit, false, mouse->IsDoubleClick(bp) && unit == _lastClicked);
 	}
 
-	bp.lastRelease = gu->gameTime;
+	bp.lastRelease = spring_gettime();
 }
 
 /******************************************************************************/

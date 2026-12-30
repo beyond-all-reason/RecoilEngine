@@ -7,6 +7,8 @@
 #include <functional>
 #include <SDL_events.h>
 
+#include "System/Misc/SpringTime.h"
+
 /**
  * @brief Simple thing: events go in, events come out
  *
@@ -54,8 +56,14 @@ public:
 	void PushEvents();
 
 	HandlerTokenT AddHandler(HandlerFuncT func);
+
+	/// when the previous batch of events was fetched; the events being handled now arrived after this
+	spring_time GetPrevFetchTime() const { return prevFetchTime; }
 private:
 	std::vector<HandlerFuncT> eventHandlers;
+
+	spring_time prevFetchTime;
+	spring_time currFetchTime;
 };
 
 extern InputHandler input;

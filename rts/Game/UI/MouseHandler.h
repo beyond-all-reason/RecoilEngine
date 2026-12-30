@@ -8,6 +8,7 @@
 
 #include "Rendering/GL/RenderBuffersFwd.h"
 #include "System/float3.h"
+#include "System/Misc/SpringTime.h"
 #include "System/type2.h"
 #include "System/UnorderedMap.hpp"
 #include "MouseCursor.h"
@@ -170,11 +171,15 @@ public:
 		float3 camPos;
 		float3 dir;
 		float time = 0.0f;
-		float lastRelease = -20.0f;
+		spring_time lastRelease; ///< real time, see IsDoubleClick
 		int movement = 0;
 	};
 
 	ButtonPressEvt buttons[NUM_BUTTONS + 1]; /// One-bottomed.
+
+	/// whether the release being handled can have followed bp.lastRelease within doubleClickTime
+	bool IsDoubleClick(const ButtonPressEvt& bp) const;
+
 	float3 dir;
 
 private:

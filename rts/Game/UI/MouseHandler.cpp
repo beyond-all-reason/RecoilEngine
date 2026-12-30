@@ -37,6 +37,7 @@
 #include "System/SpringMath.h"
 #include "System/SafeUtil.h"
 #include "System/StringUtil.h"
+#include "System/Input/InputHandler.h"
 #include "System/Input/KeyInput.h"
 #include "System/Input/MouseInput.h"
 #include "Rml/Backends/RmlUi_Backend.h"
@@ -629,13 +630,22 @@ void CMouseHandler::MouseRelease(int x, int y, int button)
 			TraceRay::GuiTraceRay(camera->GetPos(), dir, camera->GetFarPlaneDist() * 1.4f, nullptr, unit, feature, false);
 			lastClicked = unit;
 
-			const bool selectType = (bp.lastRelease >= (gu->gameTime - doubleClickTime) && unit == _lastClicked);
+			const bool selectType = (IsDoubleClick(bp) && unit == _lastClicked);
 
 			selectedUnitsHandler.HandleSingleUnitClickSelection(const_cast<CUnit*>(unit), true, selectType);
 		}
 
-		bp.lastRelease = gu->gameTime;
+		bp.lastRelease = spring_gettime();
 	}
+}
+
+bool CMouseHandler::IsDoubleClick(const ButtonPressEvt& bp) const
+{
+	// Input is only handled once per frame, so both releases are seen some time after they happened.
+	// The last one happened before it was handled, and this one after the previous events were fetched.
+	// Use the time between those two, the shortest it can have been, so that a long frame during a
+	// double click does not turn it into two single clicks.
+	return ((input.GetPrevFetchTime() - bp.lastRelease).toSecsf() <= doubleClickTime);
 }
 
 bool CMouseHandler::ButtonPressed()
