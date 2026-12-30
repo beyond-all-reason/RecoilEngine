@@ -562,6 +562,17 @@ endif()
 	add_spring_test(${test_name} "${test_src}" "${test_libs}" "${test_flags}")
 
 ################################################################################
+### UnorderedMap
+	set(test_name UnorderedMap)
+	set(test_src
+			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testUnorderedMap.cpp"
+			${test_Common_sources}
+		)
+	set(test_libs "")
+	set(test_flags "-DNOT_USING_CREG -DNOT_USING_STREFLOP -DBUILDING_AI")
+	add_spring_test(${test_name} "${test_src}" "${test_libs}" "${test_flags}")
+
+################################################################################
 ### SaturatingArithmetic
 	set(test_name SaturatingArithmetic)
 	set(test_src "${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testSaturatingArithmetic.cpp" ${test_Common_sources})
@@ -668,6 +679,25 @@ endif()
 	set(test_name LuaAbsIndex)
 	set(test_src
 			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testLuaAbsIndex.cpp"
+			"${ENGINE_SOURCE_DIR}/Lua/LuaMemPool.cpp"
+			"${ENGINE_SOURCE_DIR}/System/Misc/SpringTime.cpp"
+			${sources_engine_System_Threading}
+			${test_Common_sources}
+		)
+	set(test_libs
+			lua
+			headlessStubs
+			smmalloc
+		)
+	add_spring_test(${test_name} "${test_src}" "${test_libs}" "")
+	target_include_directories(test_${test_name} PRIVATE ${ENGINE_SOURCE_DIR}/lib/)
+	target_include_directories(test_${test_name} PRIVATE ${ENGINE_SOURCE_DIR}/lib/lua/include)
+
+################################################################################
+### LuaTableAssignment
+	set(test_name LuaTableAssignment)
+	set(test_src
+			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testLuaTableAssignment.cpp"
 			"${ENGINE_SOURCE_DIR}/Lua/LuaMemPool.cpp"
 			"${ENGINE_SOURCE_DIR}/System/Misc/SpringTime.cpp"
 			${sources_engine_System_Threading}
