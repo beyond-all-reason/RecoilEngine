@@ -217,6 +217,12 @@ bool CSMFGroundDrawer::HaveLuaRenderState() const
 	return (smfRenderStates[RENDER_STATE_SEL] == smfRenderStates[RENDER_STATE_LUA]);
 }
 
+bool CSMFGroundDrawer::HasDrawEvents(const DrawPass::e& drawPass) const
+{
+	// same condition as the forward pass, but leaves the selected render state alone
+	return (alwaysDispatchEvents || smfRenderStates[RENDER_STATE_LUA]->HasValidShader(drawPass));
+}
+
 
 
 void CSMFGroundDrawer::DrawDeferredPass(const DrawPass::e& drawPass, bool alphaTest, bool combined)

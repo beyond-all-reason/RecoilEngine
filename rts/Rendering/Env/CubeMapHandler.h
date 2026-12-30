@@ -47,6 +47,11 @@ private:
 	unsigned int currReflectionFace;
 	unsigned int specularTexIter;
 
+	// frames to skip before the next reflection face, see CubeTexUpdateInterval
+	int reflectionUpdateInterval;
+	int reflectionUpdateCountdown;
+
+	bool reflectionCycleDone;
 	bool mapSkyReflections;
 	bool generateMipMaps;
 

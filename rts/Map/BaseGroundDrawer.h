@@ -46,6 +46,8 @@ public:
 	virtual int GetGroundDetail(const DrawPass::e& drawPass = DrawPass::Normal) const = 0;
 
 	virtual void SetLuaShader(const LuaMapShaderData*) {}
+	// true if drawing this pass can send DrawGround* events to Lua
+	virtual bool HasDrawEvents(const DrawPass::e& drawPass) const { return false; }
 	virtual void SetDrawForwardPass(bool b) { drawForward = b; }
 	virtual void SetDrawDeferredPass(bool) {}
 
