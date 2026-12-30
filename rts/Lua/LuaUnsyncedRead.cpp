@@ -2164,7 +2164,9 @@ int LuaUnsyncedRead::GetVisibleUnits(lua_State* L)
 		if (!teamHandler.IsValidTeam(teamID))
 			return 0;
 
-		allyTeamID = teamHandler.AllyTeam(teamID);
+		// filtering by another allyteam's LOS needs full read access
+		if (CLuaHandle::GetHandleFullRead(L))
+			allyTeamID = teamHandler.AllyTeam(teamID);
 	}
 	if (allyTeamID < 0) {
 		if (!CLuaHandle::GetHandleFullRead(L)) {
@@ -2254,10 +2256,12 @@ int LuaUnsyncedRead::GetVisibleFeatures(lua_State* L)
 		}
 	} else {
 		allyTeamID = -1;
+	}
 
-		if (!CLuaHandle::GetHandleFullRead(L)) {
-			allyTeamID = CLuaHandle::GetHandleReadAllyTeam(L);
-		}
+	// without full read access, only the caller's own allyteam's view
+	if (!CLuaHandle::GetHandleFullRead(L)) {
+		if ((allyTeamID = CLuaHandle::GetHandleReadAllyTeam(L)) < 0)
+			return 0;
 	}
 
 	const bool noIcons = !luaL_optboolean(L, 3, true);
@@ -2334,10 +2338,12 @@ int LuaUnsyncedRead::GetVisibleProjectiles(lua_State* L)
 		}
 	} else {
 		allyTeamID = -1;
+	}
 
-		if (!CLuaHandle::GetHandleFullRead(L)) {
-			allyTeamID = CLuaHandle::GetHandleReadAllyTeam(L);
-		}
+	// without full read access, only the caller's own allyteam's view
+	if (!CLuaHandle::GetHandleFullRead(L)) {
+		if ((allyTeamID = CLuaHandle::GetHandleReadAllyTeam(L)) < 0)
+			return 0;
 	}
 
 	static CVisProjectileQuadDrawer projQuadIter;
@@ -2704,6 +2710,9 @@ int LuaUnsyncedRead::GetFeaturesInScreenRectangle(lua_State* L)
 	uint32_t count = 0;
 	for (auto visFeatureList : featureQuadIter.GetObjectLists()) {
 		for ( CFeature* feature : *visFeatureList ) {
+			if (!LuaUtils::IsFeatureVisible(L, feature))
+				continue;
+
 			if (feature->tempNum == tempNum)
 				continue;
 
