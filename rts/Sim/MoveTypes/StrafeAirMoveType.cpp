@@ -25,7 +25,6 @@ CR_BIND_DERIVED(CStrafeAirMoveType, AAirMoveType, (nullptr))
 CR_REG_METADATA(CStrafeAirMoveType, (
 	CR_MEMBER(maneuverBlockTime),
 	CR_MEMBER(maneuverState),
-	CR_MEMBER(maneuverSubState),
 
 	CR_MEMBER(loopbackAttack),
 	CR_MEMBER(isFighter),
@@ -344,27 +343,15 @@ static float3 GetControlSurfaceAngles(
 }
 
 
-static int SelectLoopBackManeuver(
-	const SyncedFloat3& frontdir,
-	const SyncedFloat3& rightdir,
-	const float4& spd,
-	float turnRadius,
-	float groundDist
-) {
+static int SelectLoopBackManeuver(const SyncedFloat3& frontdir, const SyncedFloat3& rightdir)
+{
 	RECOIL_DETAILED_TRACY_ZONE;
 	// do not start looping if already banked
 	if (math::fabs(rightdir.y) > 0.05f)
 		return CStrafeAirMoveType::MANEUVER_FLY_STRAIGHT;
 
-	if (groundDist > TurnRadius(turnRadius, spd.w)) {
-		if (math::fabs(frontdir.y) <= 0.2f && gsRNG.NextFloat() > 0.3f)
-			return CStrafeAirMoveType::MANEUVER_IMMELMAN_INV;
-
-	} else {
-		if (frontdir.y > -0.2f && gsRNG.NextFloat() > 0.7f)
-			return CStrafeAirMoveType::MANEUVER_IMMELMAN;
-
-	}
+	if (frontdir.y > -0.2f && gsRNG.NextFloat() > 0.7f)
+		return CStrafeAirMoveType::MANEUVER_IMMELMAN;
 
 	return CStrafeAirMoveType::MANEUVER_FLY_STRAIGHT;
 }
@@ -501,10 +488,7 @@ bool CStrafeAirMoveType::Update()
 							const SyncedFloat3& rightdir = owner->rightdir;
 							const SyncedFloat3& frontdir = owner->frontdir;
 
-							const float altitude = CGround::GetHeightAboveWater(owner->pos.x, owner->pos.z) - lastPos.y;
-
-							if ((maneuverState = SelectLoopBackManeuver(frontdir, rightdir, lastSpd, turnRadius, altitude)) == MANEUVER_IMMELMAN_INV)
-								maneuverSubState = 0;
+							maneuverState = SelectLoopBackManeuver(frontdir, rightdir);
 						}
 					}
 				} else {
@@ -703,26 +687,6 @@ void CStrafeAirMoveType::UpdateManeuver()
 
 			// [?] some seem to report that the "unlimited altitude" thing is because of these maneuvers
 			if ((owner->pos.y - CGround::GetApproximateHeight(owner->pos.x, owner->pos.z)) > (wantedHeight * 4.0f))
-				maneuverState = MANEUVER_FLY_STRAIGHT;
-
-		} break;
-
-		case MANEUVER_IMMELMAN_INV: {
-			// inverted Immelman
-			float aileron = 0.0f;
-			float elevator = 0.0f;
-
-			aileron -= (1.0f * (maneuverSubState == 0) * (owner->rightdir.y >= 0.0f));
-			aileron += (1.0f * (maneuverSubState == 0) * (owner->rightdir.y <  0.0f));
-
-			if (owner->frontdir.y < -0.7f)
-				maneuverSubState = 1;
-			if (maneuverSubState == 1 || owner->updir.y < 0.0f)
-				elevator = 1.0f;
-
-			UpdateAirPhysics({0.0f, elevator, aileron, 1.0f}, owner->frontdir);
-
-			if ((owner->updir.y > 0.0f && owner->frontdir.y > 0.0f && maneuverSubState == 1) || speedf < 0.2f)
 				maneuverState = MANEUVER_FLY_STRAIGHT;
 
 		} break;
