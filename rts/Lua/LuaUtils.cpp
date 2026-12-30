@@ -1331,6 +1331,33 @@ int LuaUtils::Next(const ParamMap& paramMap, lua_State* L)
 }
 
 
+// Called from the __index closure of a definition. The table is the same for
+// the whole game (definitions do not change after loading), so it is built on
+// the first read and kept in the closure; scripts read e.g. customParams of
+// every definition many times while loading. It is kept in an upvalue and not
+// in the proxy table, where Next() would take it for a user parameter.
+// The table is a plain one: a script that writes to it changes what later
+// reads in the same Lua state return.
+int LuaUtils::PushCachedObjectDefTable(lua_State* L, const DataElement& elem, const void* data)
+{
+	lua_pushvalue(L, lua_upvalueindex(OBJECT_DEF_CACHE_UPVALUE));
+
+	if (lua_istable(L, -1))
+		return 1;
+
+	lua_pop(L, 1);
+
+	const int numValues = elem.func(L, data);
+
+	if (numValues == 1 && lua_istable(L, -1)) {
+		lua_pushvalue(L, -1);
+		lua_replace(L, lua_upvalueindex(OBJECT_DEF_CACHE_UPVALUE));
+	}
+
+	return numValues;
+}
+
+
 /******************************************************************************/
 /******************************************************************************/
 

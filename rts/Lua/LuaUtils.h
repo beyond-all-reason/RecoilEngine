@@ -147,6 +147,9 @@ class LuaUtils {
 		// (helper for the Next() iteration routine)
 		static int Next(const ParamMap& paramMap, lua_State* L);
 
+		// (helper for their __index routines, CACHED_FUNCTION_TYPE)
+		static int PushCachedObjectDefTable(lua_State* L, const DataElement& elem, const void* data);
+
 		// from LuaParser.cpp / LuaUnsyncedCtrl.cpp
 		// (implementation copied from lua/src/lib/lbaselib.c)
 		static int Echo(lua_State* L);
@@ -231,7 +234,8 @@ static void PushObjectDefProxyTable(
 		for (size_t n = 0; n < indxFuncsSize; n++) {
 			indxOpers[n].Push(L);
 			lua_pushlightuserdata(L, (void*) def);
-			lua_pushcclosure(L, indxFuncs[n], 1);
+			lua_pushnil(L); // OBJECT_DEF_CACHE_UPVALUE
+			lua_pushcclosure(L, indxFuncs[n], OBJECT_DEF_CACHE_UPVALUE);
 			lua_rawset(L, -3); // closure
 		}
 

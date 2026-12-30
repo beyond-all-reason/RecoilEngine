@@ -161,6 +161,9 @@ static int FeatureDefIndex(lua_State* L)
 		case FUNCTION_TYPE: {
 			return elem.func(L, p);
 		}
+		case CACHED_FUNCTION_TYPE: {
+			return LuaUtils::PushCachedObjectDefTable(L, elem, p);
+		}
 		case ERROR_TYPE: {
 			LOG_L(L_ERROR, "[%s] ERROR_TYPE for key \"%s\" in FeatureDefs __index", __func__, name);
 			lua_pushnil(L);
@@ -204,6 +207,7 @@ static int FeatureDefNewIndex(lua_State* L)
 
 	switch (elem.type) {
 		case FUNCTION_TYPE:
+		case CACHED_FUNCTION_TYPE:
 		case READONLY_TYPE: {
 			luaL_error(L, "Can not write to %s", name);
 			return 0;
@@ -341,7 +345,7 @@ static bool InitParamMap()
 	ADD_FUNCTION("radius", fd, ModelRadius);
 	ADD_FUNCTION("drawTypeString", fd, ModelDrawType);
 
-	ADD_FUNCTION("customParams", fd.customParams, CustomParamsTable);
+	ADD_CACHED_FUNCTION("customParams", fd.customParams, CustomParamsTable);
 
 	ADD_INT("id", fd.id);
 	ADD_INT("deathFeatureID", fd.deathFeatureDefID);

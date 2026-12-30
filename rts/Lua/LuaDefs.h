@@ -14,12 +14,19 @@ enum DataType {
 	FLOAT_TYPE,
 	STRING_TYPE,
 	FUNCTION_TYPE,
+	// like FUNCTION_TYPE, but the table it returns is built once per
+	// definition and Lua state and returned again on later reads
+	CACHED_FUNCTION_TYPE,
 	READONLY_TYPE,
 	ERROR_TYPE
 };
 
 struct lua_State;
 typedef int (*AccessFunc)(lua_State* L, const void* data);
+
+// second upvalue of the __index, __newindex and __metatable closures of a
+// definition (the first is the definition): nil, or the CACHED_FUNCTION_TYPE table
+inline constexpr int OBJECT_DEF_CACHE_UPVALUE = 2;
 
 
 struct DataElement {
@@ -75,6 +82,12 @@ namespace {
 
 #define ADD_FUNCTION(lua, cpp, func) \
 	paramMap[lua] = DataElement(FUNCTION_TYPE, ADDRESS(cpp) - start, func)
+
+// The result is kept in upvalue OBJECT_DEF_CACHE_UPVALUE of the definition's
+// __index closure (see PushObjectDefProxyTable). There is one such slot,
+// so at most one key per definition type may be added through this macro.
+#define ADD_CACHED_FUNCTION(lua, cpp, func) \
+	paramMap[lua] = DataElement(CACHED_FUNCTION_TYPE, ADDRESS(cpp) - start, func)
 
 #define ADD_DEPRECATED_FUNCTION(lua, cpp, func) \
 	paramMap[lua] = DataElement(FUNCTION_TYPE, ADDRESS(cpp) - start, func, true)

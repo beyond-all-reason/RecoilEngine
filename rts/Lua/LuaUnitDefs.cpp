@@ -137,6 +137,9 @@ static int UnitDefIndex(lua_State* L)
 		case FUNCTION_TYPE: {
 			return elem.func(L, p);
 		}
+		case CACHED_FUNCTION_TYPE: {
+			return LuaUtils::PushCachedObjectDefTable(L, elem, p);
+		}
 		case ERROR_TYPE: {
 			LOG_L(L_ERROR, "[%s] ERROR_TYPE for key \"%s\" in UnitDefs __index", __func__, name);
 			lua_pushnil(L);
@@ -180,6 +183,7 @@ static int UnitDefNewIndex(lua_State* L)
 
 	switch (elem.type) {
 		case FUNCTION_TYPE:
+		case CACHED_FUNCTION_TYPE:
 		case READONLY_TYPE: {
 			luaL_error(L, "Can not write to %s", name);
 			return 0;
@@ -590,7 +594,7 @@ ADD_BOOL("canAttackWater",  canAttackWater); // CUSTOM
 	ADD_FUNCTION("springCategories",   ud.category,        CategorySetFromBits);
 	ADD_FUNCTION("noChaseCategories",  ud.noChaseCategory, CategorySetFromBits);
 
-	ADD_FUNCTION("customParams",       ud.customParams,       CustomParamsTable);
+	ADD_CACHED_FUNCTION("customParams", ud.customParams, CustomParamsTable);
 	ADD_FUNCTION("buildOptions",       ud.buildOptions,       BuildOptions);
 	ADD_FUNCTION("decoyDef",           ud.decoyDef,           UnitDefToID);
 	ADD_FUNCTION("weapons",            ud.weapons,            WeaponsTable);
