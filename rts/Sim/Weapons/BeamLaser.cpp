@@ -228,14 +228,6 @@ float3 CBeamLaser::GetFireDir(bool sweepFire, bool scriptCall)
 
 			dir += SalvoErrorExperience();
 			dir.SafeNormalize();
-
-			// NOTE:
-			//  on units with (extremely) long weapon barrels the muzzle
-			//  can be on the far side of the target unit such that <dir>
-			//  would point away from it
-			if ((currentTargetPos - weaponMuzzlePos).dot(currentTargetPos - owner->aimPos) < 0.0f) {
-				dir = -dir;
-			}
 		}
 	} else {
 		// need to emit the sweeping beams from the right place
