@@ -1637,11 +1637,15 @@ int LuaUnsyncedRead::GetUnitIconData(lua_State* L)
  *
  * @function Spring.GetUnitIcon
  * @param unitID UnitID
- * @return string iconName
+ * @return string? iconName `nil` if the unit does not exist or is not visible
  */
 int LuaUnsyncedRead::GetUnitIcon(lua_State* L)
 {
 	const CUnit* unit = ParseUnit(L, __func__, 1);
+
+	if (unit == nullptr)
+		return 0;
+
 	const auto iconIdx = unit->currentIconIndex;
 
 	if (iconIdx == icon::INVALID_ICON_INDEX) {
