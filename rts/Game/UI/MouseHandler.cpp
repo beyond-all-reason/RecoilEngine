@@ -1136,6 +1136,9 @@ bool CMouseHandler::AssignMouseCursor(
 	// cursor is already loaded but not assigned, reuse it
 	if (haveFile) {
 		cursorCommandMap[cmdName] = fileIt->second;
+		// Unmapped commands use the default cursor but keep their own name.
+		if (activeCursorName == cmdName || (cmdName.empty() && !cursorCommandMap.contains(activeCursorName)))
+			SetCursor(activeCursorName, true);
 		return true;
 	}
 
