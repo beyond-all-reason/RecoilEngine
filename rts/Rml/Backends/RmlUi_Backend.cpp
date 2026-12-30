@@ -52,6 +52,7 @@
 #include "RmlUi_Renderer_Headless.h"
 #endif
 
+#include "RmlUi_FontEngineInterface.h"
 #include "RmlUi_SystemInterface.h"
 #include "RmlUi_VFSFileInterface.h"
 #include "System/Input/InputHandler.h"
@@ -96,6 +97,7 @@ public:
 	RenderInterface_Headless render_interface;
 #endif
 	VFSFileInterface file_interface;
+	RmlFontEngineInterface font_interface;
 
 	std::vector<Rml::Context*> contexts;
 	std::unordered_set<Rml::Context*> contexts_to_remove;
@@ -153,6 +155,7 @@ bool RmlGui::Initialize()
 	Rml::SetFileInterface(&state->file_interface);
 	Rml::SetSystemInterface(RmlGui::GetSystemInterface());
 	Rml::SetRenderInterface(RmlGui::GetRenderInterface());
+	Rml::SetFontEngineInterface(&state->font_interface);
 
 	state->render_interface.SetViewport(winX, winY);
 	state->winX = winX;

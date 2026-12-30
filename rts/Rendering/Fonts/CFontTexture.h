@@ -61,6 +61,7 @@ struct FontFileBytes {
 	}
 	using FT_Byte = unsigned char;
 	FT_Byte* data();
+	size_t size() const { return vec.size(); }
 private:
 	std::vector<FT_Byte> vec;
 };
