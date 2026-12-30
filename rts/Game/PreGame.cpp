@@ -482,7 +482,7 @@ void CPreGame::UpdateClientNet()
 }
 
 
-void CPreGame::StartServerForDemo(const std::string& demoName)
+void CPreGame::StartServerForDemo(const std::string& demoName, std::unique_ptr<CDemoReader> demoReader)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	TdfParser script((gameData->GetSetupText()).c_str(), (gameData->GetSetupText()).size());
@@ -529,7 +529,7 @@ void CPreGame::StartServerForDemo(const std::string& demoName)
 	LOG("[PreGame::%s] starting GameServer", __func__);
 	good_fpu_control_registers("before CGameServer creation");
 
-	gameServer = new CGameServer(clientSetup, gameData, demoGameSetup);
+	gameServer = new CGameServer(clientSetup, gameData, demoGameSetup, std::move(demoReader));
 	gameServer->AddLocalClient(clientSetup->myPlayerName, SpringVersion::GetSync(), Platform::GetPlatformStr());
 
 	good_fpu_control_registers("after CGameServer creation");
@@ -541,16 +541,17 @@ void CPreGame::ReadDataFromDemo(const std::string& demoName)
 	SCOPED_ONCE_TIMER("PreGame::ReadDataFromDemo");
 	assert(gameServer == nullptr);
 	LOG("[PreGame::%s] pre-scanning demo file \"%s\" for game data...", __func__, demoName.c_str());
-	CDemoReader scanner(demoName, 0.0f);
+	auto scanner = std::make_unique<CDemoReader>(demoName, 0.0f);
 
 	{
 		// this does not extract the RNG preseed, use first packet
-		// gameData.reset(new GameData(scanner.GetSetupScript()));
-		gameData.reset(new GameData(std::shared_ptr<netcode::RawPacket>(scanner.GetData(0.0f))));
-		assert(gameData->GetSetupText() == scanner.GetSetupScript());
+		// gameData.reset(new GameData(scanner->GetSetupScript()));
+		gameData.reset(new GameData(std::shared_ptr<netcode::RawPacket>(scanner->GetData(0.0f))));
+		assert(gameData->GetSetupText() == scanner->GetSetupScript());
 
 		if (CGameSetup::LoadReceivedScript(gameData->GetSetupText(), true)) {
-			StartServerForDemo(demoName);
+			// the server plays the demo from the scanner's copy of the file
+			StartServerForDemo(demoName, std::move(scanner));
 		} else {
 			throw content_error("Demo contains incorrect script");
 		}
