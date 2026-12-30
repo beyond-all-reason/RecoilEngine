@@ -531,14 +531,18 @@ void CGame::Load(const std::string& mapFileName)
 	if (forcedQuit)
 		spring::exitCode = spring::EXIT_CODE_NOLOAD;
 
-	// set before the message box: on the main thread it does not return, and
-	// KillSimulation() needs globalQuit to skip the half-loaded simulation
-	globalQuit = globalQuit | forcedQuit;
+	// On the main thread the message box does not return, and KillSimulation()
+	// needs globalQuit to skip the half-loaded simulation. A loading thread
+	// leaves it to ErrorMessageBox(), which sets globalQuit after it stored
+	// the error that SpringApp::Run() shows when its loop ends.
+	if (Threading::IsMainThread())
+		globalQuit = globalQuit | forcedQuit;
 
 	if (!contentErrors.empty())
 		ErrorMessageBox(fmt::format("Errors:\n{}", fmt::join(contentErrors, "\n")).c_str(), "Recoil: caught content_error(s)", MBF_OK | MBF_CRASH);
 
 	loadDone = true;
+	globalQuit = globalQuit | forcedQuit;
 }
 
 
