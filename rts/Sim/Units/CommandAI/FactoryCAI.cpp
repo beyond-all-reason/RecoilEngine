@@ -182,7 +182,13 @@ void CFactoryCAI::GiveCommandReal(const Command& c, bool fromSynced)
 		}
 
 		if (cmdID == CMD_INSERT || cmdID == CMD_REMOVE) {
+			const bool hadOrders = !commandQue.empty();
 			CCommandAI::GiveAllowedCommand(c);
+
+			// not sent for each removed order, Lua can queue new ones in response
+			if (cmdID == CMD_REMOVE && hadOrders && commandQue.empty())
+				SendUnitIdle();
+
 			return;
 		}
 
@@ -410,6 +416,9 @@ void CFactoryCAI::SlowUpdate()
 					 * otherwise last unit stays being built. */
 					if (oldQueueSize == 1 || commandQue[1].GetID() != CMD_STOP) {
 						ExecuteStop(c);
+
+						if (commandQue.empty())
+							SendUnitIdle();
 					} else {
 						commandQue.pop_front();
 					}
@@ -435,6 +444,16 @@ void CFactoryCAI::ExecuteStop(Command& c)
 	fac->StopBuild();
 
 	commandQue.pop_front();
+}
+
+
+void CFactoryCAI::SendUnitIdle()
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	if (owner->GetGroup() == nullptr)
+		eoh->UnitIdle(*owner);
+
+	eventHandler.UnitIdle(owner);
 }
 
 
