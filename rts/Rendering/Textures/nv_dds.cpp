@@ -160,6 +160,8 @@
 
 #include <cstring>
 #include <cassert>
+#include <cstdint>
+#include <utility>
 
 #include <nowide/cstdio.hpp>
 
@@ -1228,8 +1230,8 @@ void CDDSImage::flip_blocks_dxtc1(DXTColBlock *line, unsigned int numBlocks) con
 
     for (unsigned int i = 0; i < numBlocks; i++)
     {
-        swap(&curblock->row[0], &curblock->row[3], sizeof(unsigned char));
-        swap(&curblock->row[1], &curblock->row[2], sizeof(unsigned char));
+        std::swap(curblock->row[0], curblock->row[3]);
+        std::swap(curblock->row[1], curblock->row[2]);
 
         curblock++;
     }
@@ -1247,13 +1249,13 @@ void CDDSImage::flip_blocks_dxtc3(DXTColBlock *line, unsigned int numBlocks) con
     {
         alphablock = reinterpret_cast<DXT3AlphaBlock*>(curblock);
 
-        swap(&alphablock->row[0], &alphablock->row[3], sizeof(unsigned short));
-        swap(&alphablock->row[1], &alphablock->row[2], sizeof(unsigned short));
+        std::swap(alphablock->row[0], alphablock->row[3]);
+        std::swap(alphablock->row[1], alphablock->row[2]);
 
         curblock++;
 
-        swap(&curblock->row[0], &curblock->row[3], sizeof(unsigned char));
-        swap(&curblock->row[1], &curblock->row[2], sizeof(unsigned char));
+        std::swap(curblock->row[0], curblock->row[3]);
+        std::swap(curblock->row[1], curblock->row[2]);
 
         curblock++;
     }
@@ -1264,60 +1266,19 @@ void CDDSImage::flip_blocks_dxtc3(DXTColBlock *line, unsigned int numBlocks) con
 void CDDSImage::flip_dxt5_alpha(DXT5AlphaBlock *block) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-    unsigned char gBits[4][4];
+    // 8 bytes: two 8-bit alpha endpoints, then four pixel rows of four
+    // 3-bit indices (12 bits per row).
+    static_assert(sizeof(DXT5AlphaBlock) == sizeof(std::uint64_t));
+    std::uint64_t bits = 0;
+    memcpy(&bits, block, sizeof(bits));
 
-    const unsigned int mask = 0x00000007;          // bits = 00 00 01 11
-    unsigned int bits = 0;
-    memcpy(&bits, &block->row[0], sizeof(unsigned char) * 3);
+    bits = (bits & 0xFFFF)
+         | (((bits >> 52) & 0xFFF) << 16)
+         | (((bits >> 40) & 0xFFF) << 28)
+         | (((bits >> 28) & 0xFFF) << 40)
+         | (((bits >> 16) & 0xFFF) << 52);
 
-    gBits[0][0] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[0][1] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[0][2] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[0][3] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[1][0] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[1][1] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[1][2] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[1][3] = (unsigned char)(bits & mask);
-
-    bits = 0;
-    memcpy(&bits, &block->row[3], sizeof(unsigned char) * 3);
-
-    gBits[2][0] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[2][1] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[2][2] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[2][3] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[3][0] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[3][1] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[3][2] = (unsigned char)(bits & mask);
-    bits >>= 3;
-    gBits[3][3] = (unsigned char)(bits & mask);
-
-    // The packed rows are unaligned 24-bit groups. A fourth byte at row[3]
-    // belongs to the next block (or lies beyond the final BC4/BC5 block).
-    bits = (gBits[3][0] << 0)  | (gBits[3][1] << 3)
-         | (gBits[3][2] << 6)  | (gBits[3][3] << 9)
-         | (gBits[2][0] << 12) | (gBits[2][1] << 15)
-         | (gBits[2][2] << 18) | (gBits[2][3] << 21);
-    memcpy(&block->row[0], &bits, sizeof(unsigned char) * 3);
-
-    bits = (gBits[1][0] << 0)  | (gBits[1][1] << 3)
-         | (gBits[1][2] << 6)  | (gBits[1][3] << 9)
-         | (gBits[0][0] << 12) | (gBits[0][1] << 15)
-         | (gBits[0][2] << 18) | (gBits[0][3] << 21);
-    memcpy(&block->row[3], &bits, sizeof(unsigned char) * 3);
+    memcpy(block, &bits, sizeof(bits));
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1336,8 +1297,8 @@ void CDDSImage::flip_blocks_dxtc5(DXTColBlock *line, unsigned int numBlocks) con
 
         curblock++;
 
-        swap(&curblock->row[0], &curblock->row[3], sizeof(unsigned char));
-        swap(&curblock->row[1], &curblock->row[2], sizeof(unsigned char));
+        std::swap(curblock->row[0], curblock->row[3]);
+        std::swap(curblock->row[1], curblock->row[2]);
 
         curblock++;
     }
