@@ -2040,7 +2040,14 @@ void CMobileCAI::UnloadDrop(Command& c)
 		SetGoal(pos, owner->pos);
 
 	CHoverAirMoveType* am = dynamic_cast<CHoverAirMoveType*>(owner->moveType);
-	CUnit* transportee = owner->transportedUnits[0].unit;
+
+	const auto& transportees = owner->transportedUnits;
+	const auto transportee = GetTransporteeFromUnloadOrder(c, transportees);
+	
+	if (transportee == nullptr) {
+		FinishCommand();
+		return;
+	}
 
 	if (am != nullptr) {
 		pos.y = CGround::GetHeightAboveWater(pos.x, pos.z);

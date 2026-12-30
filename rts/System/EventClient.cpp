@@ -47,6 +47,7 @@ bool CEventClient::WantsEvent(const std::string& eventName)
 void CEventClient::Save(zipFile archive) {}
 
 void CEventClient::Update() {}
+void CEventClient::UpdateTimeOffset(float& timeOffset, float drawSimRatio, float& presentedUpdateSecs) {}
 void CEventClient::UnsyncedHeightMapUpdate(const SRectangle& rect) {}
 
 void CEventClient::SunChanged() {}
@@ -102,6 +103,10 @@ bool CEventClient::GameSetup(const std::string& state, bool& ready,
 std::string CEventClient::WorldTooltip(const CUnit* unit,
                                  const CFeature* feature,
                                  const float3* groundPos) { return ""; }
+
+std::optional<BuildPosShape> CEventClient::GetBuildShape(int unitDefID, int facing,
+                                  const float3& startPos,
+                                  const float3& endPos) { return std::nullopt; }
 
 bool CEventClient::MapDrawCmd(int playerID, int type,
                         const float3* pos0,

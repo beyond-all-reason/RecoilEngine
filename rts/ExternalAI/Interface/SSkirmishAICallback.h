@@ -2256,6 +2256,10 @@ struct SSkirmishAICallback {
 
 	bool              (CALLING_CONV *Debug_GraphDrawer_isEnabled)(int skirmishAIId);
 
+	bool              (CALLING_CONV *Unit_isReclaimable)(int skirmishAIId, int unitId);
+
+	bool              (CALLING_CONV *Feature_isReclaimable)(int skirmishAIId, int featureId);
+
 };
 
 #if	defined(__cplusplus)

@@ -10,6 +10,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
+#include <string>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 
 #define DCHECK_EQ_F(a, b)
@@ -23,6 +26,16 @@ template<typename T>
 struct HashMapEqualTo
 {
 	constexpr bool operator()(const T &lhs, const T &rhs) const
+	{
+		return lhs == rhs;
+	}
+};
+
+// strings can be compared to a view without a temporary
+template<>
+struct HashMapEqualTo<std::string>
+{
+	constexpr bool operator()(std::string_view lhs, std::string_view rhs) const
 	{
 		return lhs == rhs;
 	}
@@ -43,6 +56,13 @@ public:
 	using value_type      = PairT;
 	using reference       = PairT&;
 	using const_reference = const PairT&;
+
+	// string keys can be looked up by view if the hash accepts one, which saves a temporary string
+	using LookupT = std::conditional_t<
+		std::is_same_v<KeyT, std::string> &&
+		std::is_invocable_v<HashT, std::string_view> &&
+		std::is_invocable_v<CompT, std::string_view, std::string_view>,
+		std::string_view, KeyT>;
 
 	class iterator
 	{
@@ -282,7 +302,7 @@ public:
 
 	// ------------------------------------------------------------
 
-	iterator find(const KeyT& key)
+	iterator find(const LookupT& key)
 	{
 		auto bucket = this->find_filled_bucket(key);
 		if (bucket == (size_t)-1) {
@@ -291,7 +311,7 @@ public:
 		return iterator(this, bucket);
 	}
 
-	const_iterator find(const KeyT& key) const
+	const_iterator find(const LookupT& key) const
 	{
 		auto bucket = this->find_filled_bucket(key);
 		if (bucket == (size_t)-1)
@@ -301,18 +321,18 @@ public:
 		return const_iterator(this, bucket);
 	}
 
-	bool contains(const KeyT& k) const
+	bool contains(const LookupT& k) const
 	{
 		return find_filled_bucket(k) != (size_t)-1;
 	}
 
-	size_t count(const KeyT& k) const
+	size_t count(const LookupT& k) const
 	{
 		return find_filled_bucket(k) != (size_t)-1 ? 1 : 0;
 	}
 
 	// Returns the matching ValueT or nullptr if k isn't found.
-	ValueT* try_get(const KeyT& k)
+	ValueT* try_get(const LookupT& k)
 	{
 		auto bucket = find_filled_bucket(k);
 		if (bucket != (size_t)-1) {
@@ -323,7 +343,7 @@ public:
 	}
 
 	// Const version of the above
-	const ValueT* try_get(const KeyT& k) const
+	const ValueT* try_get(const LookupT& k) const
 	{
 		auto bucket = find_filled_bucket(k);
 		if (bucket != (size_t)-1) {
@@ -430,7 +450,7 @@ public:
 	}
 
 	// Like std::map<KeyT,ValueT>::operator[].
-	ValueT& operator[](const KeyT& key)
+	ValueT& operator[](const LookupT& key)
 	{
 		check_expand_need();
 
@@ -450,7 +470,7 @@ public:
 
 	/* Erase an element from the hash table.
 	   return false if element was not found */
-	bool erase(const KeyT& key)
+	bool erase(const LookupT& key)
 	{
 		auto bucket = find_filled_bucket(key);
 		if (bucket != (size_t)-1) {
@@ -545,7 +565,7 @@ private:
 	}
 
 	// Find the bucket with this key, or return nullptr
-	size_t find_filled_bucket(const KeyT& key) const
+	size_t find_filled_bucket(const LookupT& key) const
 	{
 		if (empty()) { return (size_t)-1; } // Optimization
 
@@ -564,7 +584,7 @@ private:
 
 	// Find the bucket with this key, or return a good empty bucket to place the key in.
 	// In the latter case, the bucket is expected to be filled.
-	size_t find_or_allocate(const KeyT& key)
+	size_t find_or_allocate(const LookupT& key)
 	{
 		auto hash_value = _hasher(key);
 		size_t hole = (size_t)-1;

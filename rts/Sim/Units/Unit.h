@@ -3,9 +3,11 @@
 #ifndef UNIT_H
 #define UNIT_H
 
+#include <optional>
 #include <vector>
 
 #include "Sim/Objects/SolidObject.h"
+#include "Sim/Misc/ModInfo.h"
 #include "Sim/Misc/Resource.h"
 #include "Sim/Weapons/WeaponTarget.h"
 #include "System/Matrix44f.h"
@@ -96,6 +98,7 @@ public:
 	void DropCurrentAttackTarget();
 
 	int GetBlockingMapID() const override { return id; }
+	const YardMapStatus* GetBlockMap() const override;
 
 	void ChangeLos(int losRad, int airRad);
 
@@ -118,6 +121,7 @@ public:
 	void DependentDied(CObject* o) override;
 
 	bool AllowedReclaim(CUnit* builder) const;
+	void SetWorkerCapabilities(bool assist, bool repair, bool reclaim, bool resurrect, bool capture, bool restore);
 
 	void SetStorage(const SResourcePack& newstorage);
 	bool HaveResources(const SResourcePack& res) const;
@@ -157,9 +161,6 @@ public:
 
 	bool FloatOnWater() const;
 
-	// Checks only dead/crashing state against fireAtKilled and fireAtCrashing.
-	bool CanBeFiredAt() const;
-
 	bool IsNeutral() const { return neutral; }
 	bool IsCloaked() const { return isCloaked; }
 	bool IsStunned() const { return stunned; }
@@ -169,6 +170,15 @@ public:
 	bool CanUpdateWeapons() const {
 		return (forceUseWeapons || (allowUseWeapons && !onTempHoldFire && !isDead && !beingBuilt && !IsStunned()));
 	}
+
+	bool IsDead() const { return isDead; }
+	// Individual callers still test LOS, category, allegiance, etc. separately.
+	bool IsTargetable() const {
+		return (!isDead || modInfo.fireAtKilled) && (!IsCrashing() || modInfo.fireAtCrashing);
+	}
+	bool CanTakeDamage() const { return (!isDead && !IsCrashing() && !IsInVoid()); }
+	bool CanChangeTeam() const { return !isDead; }
+	bool CanAcceptBuildPower() const { return (!isDead && !IsCrashing()); }
 
 	void SetNeutral(bool b);
 	void SetStunned(bool stun);
@@ -235,8 +245,13 @@ public:
 
 public:
 	void KilledScriptFinished(int wreckLevel) { deathScriptFinished = true; delayedWreckLevel = wreckLevel; }
-	void ForcedKillUnit(CUnit* attacker, bool selfDestruct, bool reclaimed, int weaponDefID = 0);
-	virtual void KillUnit(CUnit* attacker, bool selfDestruct, bool reclaimed, int weaponDefID = 0);
+	void ForcedKillUnit(CUnit* attacker, bool selfDestruct, bool reclaimed, int weaponDefID);
+	virtual void KillUnit(CUnit* attacker, bool selfDestruct, bool reclaimed, int weaponDefID);
+
+	void StartSelfD(float seconds);
+	void CancelSelfD();
+	void FinishSelfD();
+	std::optional<float> GetSelfDSecondsLeft() const;
 	virtual void IncomingMissile(CMissileProjectile* missile);
 	CFeature* CreateWreck(int wreckLevel, int smokeTime);
 
@@ -483,7 +498,8 @@ public:
 	// Used for calling setSFXoccupy which TA scripts want
 	int curTerrainType = 0;
 
-	int selfDCountdown = 0;
+	// Frame number when self-destruct occurs, 0 means inactive
+	int selfDTargetFrame = 0;
 
 	// the damage value passed to CEGs spawned by this unit's script
 	int cegDamage = 0;
@@ -523,6 +539,13 @@ public:
 	bool upright = true;
 	// whether the ground below this unit has been terraformed
 	bool groundLevelled = true;
+	// worker capabilities, initialized from the UnitDef flags of the same names
+	bool canAssist = false;
+	bool canRepair = false;
+	bool canReclaim = false;
+	bool canResurrect = false;
+	bool canCapture = false;
+	bool canRestore = false;
 
 	// true if the unit is currently cloaked (has enough energy etc)
 	bool isCloaked = false;
@@ -533,6 +556,7 @@ public:
 
 	// unsynced vars
 	bool noMinimap = false;
+	bool drawAsQueueOrigin = true;
 	bool leaveTracks = false;
 
 	bool isSelected = false;
