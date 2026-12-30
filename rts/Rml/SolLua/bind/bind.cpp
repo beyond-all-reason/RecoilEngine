@@ -31,11 +31,18 @@
 
 #include "bind.h"
 
+#include "Lua/LuaHandle.h"
+
 #include <functional>
 
 
 namespace Rml::SolLua
 {
+
+	lua_State* getMainThread(lua_State* L)
+	{
+		return CLuaHandle::GetHandle(L)->GetLuaState();
+	}
 
 	sol::object makeObjectFromVariant(const Rml::Variant* variant, sol::state_view s)
 	{

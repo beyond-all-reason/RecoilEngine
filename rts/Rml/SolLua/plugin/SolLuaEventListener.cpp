@@ -32,6 +32,7 @@
 #include "SolLuaEventListener.h"
 
 #include "SolLuaDocument.h"
+#include "../bind/bind.h"
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Log.h>
@@ -99,7 +100,7 @@ namespace Rml::SolLua
 			if (obj.get_type() == sol::type::function)
 			{
 				auto func = obj.as<sol::protected_function>();
-				m_func = func;
+				m_func = sol::protected_function(getMainThread(lua.lua_state()), func);
 			}
 			else
 			{
@@ -109,27 +110,22 @@ namespace Rml::SolLua
 	}
 
 	SolLuaEventListener::SolLuaEventListener(sol::protected_function func, Rml::Element* element)
-		: m_func(func), m_element(element)
+		: m_func(getMainThread(func.lua_state()), func), m_element(element)
 	{
 	}
 
 	void SolLuaEventListener::OnDetach(Rml::Element* element)
 	{
-		// Mark as detached but don't delete immediately.
-		// Deletion will happen when ProcessEvent completes or on next ProcessEvent call.
 		m_detached = true;
 		m_element = nullptr;
+
+		// If the function itself caused this, ProcessEvent deletes the listener when the function returns.
+		if (m_running_calls == 0)
+			delete this;
 	}
 
 	void SolLuaEventListener::ProcessEvent(Rml::Event& event)
 	{
-		// If we were detached, delete ourselves now that it's safe
-		if (m_detached)
-		{
-			delete this;
-			return;
-		}
-
 		// Check if element is still valid (may have been destroyed during event processing)
 		if (m_element == nullptr)
 			return;
@@ -151,15 +147,19 @@ namespace Rml::SolLua
 				env.set(ident, document->GetId());
 
 			// Call the event!
+			++m_running_calls;
+			struct CallEnd {
+				SolLuaEventListener& listener;
+				~CallEnd() {
+					if (--listener.m_running_calls == 0 && listener.m_detached)
+						delete &listener;
+				}
+			} callEnd{*this}; // also runs on an exception
 			auto result = m_func.call(event, m_element, document);
 			if (!result.valid()){
 				ErrorHandler(m_func.lua_state(), std::move(result));
 			}
 		}
-
-		// After processing, check if we were detached during the callback
-		if (m_detached)
-			delete this;
 	}
 
 } // namespace Rml::SolLua
