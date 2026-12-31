@@ -214,6 +214,7 @@ bool LuaUnsyncedCtrl::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(SetSkyBoxTexture);
 
 	REGISTER_LUA_CFUNC(SetUnitNoDraw);
+	REGISTER_LUA_CFUNC(SetUnitDrawCommandQueueOrigin);
 	REGISTER_LUA_CFUNC(SetUnitEngineDrawMask);
 	REGISTER_LUA_CFUNC(SetUnitAlwaysUpdateMatrix);
 	REGISTER_LUA_CFUNC(SetUnitNoMinimap);
@@ -2200,6 +2201,27 @@ int LuaUnsyncedCtrl::SetUnitNoDraw(lua_State* L)
 
 
 /***
+ * Controls whether the command queue connects the unit to its first waypoint.
+ * Command icons and connections between waypoints are unaffected.
+ *
+ * @function Spring.SetUnitDrawCommandQueueOrigin
+ * @param unitID UnitID
+ * @param draw boolean Defaults to true for newly created units.
+ * @return nil
+ */
+int LuaUnsyncedCtrl::SetUnitDrawCommandQueueOrigin(lua_State* L)
+{
+	CUnit* unit = ParseCtrlUnit(L, __func__, 1);
+
+	if (unit == nullptr)
+		return 0;
+
+	unit->drawAsQueueOrigin = luaL_checkboolean(L, 2);
+	return 0;
+}
+
+
+/***
  *
  * @function Spring.SetUnitEngineDrawMask
  * @param unitID UnitID
@@ -3485,12 +3507,11 @@ int LuaUnsyncedCtrl::SetUnitGroup(lua_State* L)
 	if (gs->noHelperAIs)
 		return 0;
 
+	const int groupID = luaL_checkint(L, 2);
 	CUnit* unit = ParseRawUnit(L, __func__, 1);
 
 	if (unit == nullptr)
 		return 0;
-
-	const int groupID = luaL_checkint(L, 2);
 
 	if (groupID == -1) {
 		unit->SetGroup(nullptr);
@@ -3552,9 +3573,6 @@ static void ParseUnitArray(lua_State* L, const char* caller,
 
 static bool CanGiveOrders(const lua_State* L)
 {
-	if (gs->PreSimFrame())
-		return false;
-
 	if (gs->noHelperAIs)
 		return false;
 

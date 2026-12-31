@@ -511,6 +511,13 @@ int LuaFBOs::CreateFBO(lua_State* L)
 	luaL_getmetatable(L, "FBO");
 	lua_setmetatable(L, -2);
 
+	// listed before parsing, which can raise: __gc then frees an FBO that Free() expects to find here
+	LuaFBOs& activeFBOs = CLuaHandle::GetActiveFBOs(L);
+	auto& fbos = activeFBOs.fbos;
+
+	fbos.push_back(fboPtr);
+	fboPtr->index = fbos.size() - 1;
+
 	// parse the initialization table
 	if (lua_istable(L, table)) {
 		for (lua_pushnil(L); lua_next(L, table) != 0; lua_pop(L, 1)) {
@@ -538,14 +545,6 @@ int LuaFBOs::CreateFBO(lua_State* L)
 
 	// revert to the old fbo
 	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, currentFBO);
-
-	if (fboPtr->luaRef != LUA_NOREF) {
-		LuaFBOs& activeFBOs = CLuaHandle::GetActiveFBOs(L);
-		auto& fbos = activeFBOs.fbos;
-
-		fbos.push_back(fboPtr);
-		fboPtr->index = fbos.size() - 1;
-	}
 
 	return 1;
 }

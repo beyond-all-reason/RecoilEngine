@@ -12,6 +12,8 @@
 #include "Map/MetalMap.h"
 #include "Map/ReadMap.h"
 #include "Rendering/Fonts/glFont.h"
+#include "Rendering/Fonts/FontHandler.h"
+#include "Rendering/Fonts/FontConstants.hpp"
 #include "Sim/Misc/ModInfo.h"
 #include "Sim/Misc/CategoryHandler.h"
 #include "Sim/Misc/DamageArrayHandler.h"
@@ -22,7 +24,6 @@
 #include "System/FileSystem/ArchiveScanner.h"
 #include "System/FileSystem/FileSystem.h"
 #include "System/StringUtil.h"
-#include "Rendering/Fonts/FontHandler.h"
 
 /******************************************************************************
  * Game constants
@@ -332,6 +333,8 @@ bool LuaConstGame::PushEntries(lua_State* L)
 			LuaPushNamedNumber(L, "OutOfBounds"      , -CSolidObject::DAMAGE_KILLED_OOB         );
 			/*** @field Game.envDamageTypes.KilledByCheat integer */
 			LuaPushNamedNumber(L, "KilledByCheat"    , -CSolidObject::DAMAGE_KILLED_CHEAT       );
+			/*** @field Game.envDamageTypes.ForceDeleted integer */
+			LuaPushNamedNumber(L, "ForceDeleted"     , -CSolidObject::DAMAGE_FORCE_DELETED      );
 			/*** @field Game.envDamageTypes.KilledByLua integer The lowest index. Games can add their own types below it, e.g. `KilledByLua - 1`. */
 			LuaPushNamedNumber(L, "KilledByLua"      , -CSolidObject::DAMAGE_KILLED_LUA         );
 		lua_rawset(L, -3);
@@ -407,9 +410,9 @@ bool LuaConstGame::PushEntries(lua_State* L)
 		 */
 		lua_pushliteral(L, "textColorCodes");
 		lua_createtable(L, 0, 3);
-			LuaPushNamedChar(L, "Color"          , static_cast<char>(newIndicators ? CglFont::ColorCodeIndicator : CglFont::OldColorCodeIndicator)  );
-			LuaPushNamedChar(L, "ColorAndOutline", static_cast<char>(newIndicators ? CglFont::ColorCodeIndicatorEx : CglFont::OldColorCodeIndicatorEx));
-			LuaPushNamedChar(L, "Reset"          , static_cast<char>(CglFont::ColorResetIndicator) );
+			LuaPushNamedChar(L, "Color"          , static_cast<char>(newIndicators ? ColorCodeIndicator : OldColorCodeIndicator)  );
+			LuaPushNamedChar(L, "ColorAndOutline", static_cast<char>(newIndicators ? ColorCodeIndicatorEx : OldColorCodeIndicatorEx));
+			LuaPushNamedChar(L, "Reset"          , static_cast<char>(ColorResetIndicator) );
 		lua_rawset(L, -3);
 	}
 

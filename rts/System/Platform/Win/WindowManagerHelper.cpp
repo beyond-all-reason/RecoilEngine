@@ -87,8 +87,10 @@ void LowerWindow(SDL_Window* window)
 
 void SetNoInitialFocus(SDL_Window* window)
 {
+#ifndef HEADLESS
 	// on Windows the hint alone keeps the focus away
 	assert(SDL_GetHintBoolean(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, SDL_FALSE));
+#endif
 }
 
 

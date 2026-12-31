@@ -37,6 +37,10 @@ if (USE_MIMALLOC)
 	ADD_SUBDIRECTORY(mimalloc)
 
 	if(MINGW)
+		# GCC reports a false -Warray-bounds for every read of the thread block
+		# (NtCurrentTeb, __readgsqword) that mimalloc v3.7 does in its own sources.
+		target_compile_options(mimalloc-static PRIVATE -Wno-array-bounds)
+
 		# Restore _WIN32_WINNT definition after mimalloc
 		add_definitions(-D_WIN32_WINNT=0x0601)
 	endif()
@@ -191,6 +195,23 @@ option(TRACY_ON_DEMAND "Enable tracy profiling" ON)
 option(TRACY_PROFILE_MEMORY "Profile memory allocations" OFF)
 
 add_subdirectory(tracy)
+
+if (WIN32 AND NOT MSVC)
+	# Since 0.14.0 Tracy defines WINVER and _WIN32_WINNT as 0x0A00 (Windows 10)
+	# for MinGW, also for everything that links it. The engine sets its own
+	# minimum (see the top-level CMakeLists.txt): keep Tracy's value to Tracy
+	# and the engine's value to the engine.
+	get_target_property(tracyInterfaceDefs TracyClient INTERFACE_COMPILE_DEFINITIONS)
+	if (tracyInterfaceDefs)
+		list(FILTER tracyInterfaceDefs EXCLUDE REGEX "^(WINVER|_WIN32_WINNT)=")
+		set_target_properties(TracyClient PROPERTIES INTERFACE_COMPILE_DEFINITIONS "${tracyInterfaceDefs}")
+	endif()
+	get_directory_property(tracyDirDefs DIRECTORY tracy COMPILE_DEFINITIONS)
+	if (tracyDirDefs)
+		list(FILTER tracyDirDefs EXCLUDE REGEX "^(WINVER|_WIN32_WINNT)=")
+		set_property(DIRECTORY tracy PROPERTY COMPILE_DEFINITIONS "${tracyDirDefs}")
+	endif()
+endif()
 
 if (TRACY_ENABLE)
 	option(RMLUI_TRACY_PROFILING "Enable RmlUi profiling with Tracy." ON)

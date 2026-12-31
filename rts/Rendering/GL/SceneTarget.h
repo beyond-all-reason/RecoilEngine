@@ -61,6 +61,7 @@ public:
 	void Kill();
 
 	bool IsWorldPhase() const { return worldPhase; }
+	bool IsHDRActive() const { return sceneFBO != 0; }
 
 	// The framebuffer standing for "the window" (0 outside the world phase).
 	GLuint GetDefaultFBO() const { return worldPhase? sceneFBO: 0; }
@@ -76,6 +77,8 @@ public:
 
 	// For screen copies: if `readFBO` is the multisampled scene, resolves it and returns the resolve FBO instead.
 	GLuint ResolvedReadFBO(GLuint readFBO);
+	// Format for depth copies of the framebuffer standing for the window: float while the scene depth is float.
+	GLint GetDepthCopyFormat() const;
 
 	// While on, every fragment shader drawn must write output location 1 (1 = scene-linear, tone mapped; 0 = display-referred).
 	// Only acts while the scene target is the bound draw framebuffer; returns whether the mask is written.

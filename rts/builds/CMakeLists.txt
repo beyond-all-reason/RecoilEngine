@@ -8,6 +8,11 @@
 include_directories(${CMAKE_BINARY_DIR}/src-generated/engine)
 include_directories(${gflags_BINARY_DIR}/include)
 
+include(CheckLinkerFlag)
+if (UNIX AND NOT APPLE AND NOT MINGW)
+	check_linker_flag(CXX "LINKER:--exclude-libs,ALL" HAVE_EXCLUDE_LIBS_ALL)
+endif ()
+
 # Only install the given engine target executable & dependencies
 # example:
 # 	create_engine_build_and_install_target(headless)
@@ -68,6 +73,13 @@ macro    (create_engine_build_and_install_target targetName)
 		set_target_properties(engine-${targetName} PROPERTIES OUTPUT_NAME "spring")
 	else()
 		set_target_properties(engine-${targetName} PROPERTIES OUTPUT_NAME "spring-${targetName}")
+	endif ()
+
+	# Prevent statically-linked archive libraries (e.g. fontconfig, libpng, freetype, expat, openssl)
+	# from being exported into .dynsym when ENABLE_EXPORTS (-rdynamic) is set, which otherwise causes
+	# ELF symbol interposition crashes with system libraries loaded at runtime (e.g. libdecor/pangoft2).
+	if (HAVE_EXCLUDE_LIBS_ALL)
+		target_link_options(engine-${targetName} PRIVATE "LINKER:--exclude-libs,ALL")
 	endif ()
 endmacro (create_engine_build_and_install_target targetName)
 

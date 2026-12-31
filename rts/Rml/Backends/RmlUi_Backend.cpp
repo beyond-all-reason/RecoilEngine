@@ -30,7 +30,6 @@
  */
 
 #include <RmlUi/Core.h>
-#include <RmlUi/Core/Profiling.h>
 #include <RmlUi/Debugger.h>
 #include <SDL.h>
 #include <functional>
@@ -424,7 +423,6 @@ void RmlGui::BeginFrame()
 void RmlGui::PresentFrame()
 {
 	state->render_interface.EndFrame();
-	RMLUI_FrameMark;
 }
 
 /*

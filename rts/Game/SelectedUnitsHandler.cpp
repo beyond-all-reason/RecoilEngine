@@ -780,11 +780,14 @@ static const CUnit* targetUnit = nullptr;
 static const CFeature* targetFeature = nullptr;
 
 
-static inline bool IsBetterLeader(const UnitDef* newDef, const UnitDef* oldDef)
+static inline bool IsBetterLeader(const CUnit* newUnit, const CUnit* oldUnit)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	// There is a lot more that could be done here to make better
 	// selections, but the users may prefer simplicity over smarts.
+
+	const UnitDef* newDef = newUnit->unitDef;
+	const UnitDef* oldDef = oldUnit->unitDef;
 
 	if (targetUnit != nullptr) {
 		if (targetIsEnemy) {
@@ -796,16 +799,16 @@ static inline bool IsBetterLeader(const UnitDef* newDef, const UnitDef* oldDef)
 			if (!newCanDamage &&  oldCanDamage)
 				return false;
 			if (!targetUnit->unitDef->CanDamage()) {
-				if ( newDef->canReclaim && !oldDef->canReclaim)
+				if ( newUnit->canReclaim && !oldUnit->canReclaim)
 					return true;
-				if (!newDef->canReclaim &&  oldDef->canReclaim)
+				if (!newUnit->canReclaim &&  oldUnit->canReclaim)
 					return false;
 			}
 		} else { // targetIsAlly
 			if (targetUnit->health < targetUnit->maxHealth) {
-				if ( newDef->canRepair && !oldDef->canRepair)
+				if ( newUnit->canRepair && !oldUnit->canRepair)
 					return true;
-				if (!newDef->canRepair &&  oldDef->canRepair)
+				if (!newUnit->canRepair &&  oldUnit->canRepair)
 					return false;
 			}
 
@@ -824,14 +827,14 @@ static inline bool IsBetterLeader(const UnitDef* newDef, const UnitDef* oldDef)
 	}
 	else if (targetFeature != nullptr) {
 		if (targetFeature->udef != nullptr) {
-			if ( newDef->canResurrect && !oldDef->canResurrect)
+			if ( newUnit->canResurrect && !oldUnit->canResurrect)
 				return true;
-			if (!newDef->canResurrect &&  oldDef->canResurrect)
+			if (!newUnit->canResurrect &&  oldUnit->canResurrect)
 				return false;
 		}
-		if ( newDef->canReclaim && !oldDef->canReclaim)
+		if ( newUnit->canReclaim && !oldUnit->canReclaim)
 			return true;
-		if (!newDef->canReclaim &&  oldDef->canReclaim)
+		if (!newUnit->canReclaim &&  oldUnit->canReclaim)
 			return false;
 	}
 
@@ -859,19 +862,13 @@ int CSelectedUnitsHandler::GetDefaultCmd(const CUnit* unit, const CFeature* feat
 
 	// find the best leader to pick the command
 	const CUnit* leaderUnit = unitHandler.GetUnit(*selectedUnits.begin());
-	const UnitDef* leaderDef = leaderUnit->unitDef;
 
 	for (const int unitID: selectedUnits) {
 		const CUnit* testUnit = unitHandler.GetUnit(unitID);
-		const UnitDef* testDef = testUnit->unitDef;
 
-		if (testDef == leaderDef)
+		if (!IsBetterLeader(testUnit, leaderUnit))
 			continue;
 
-		if (!IsBetterLeader(testDef, leaderDef))
-			continue;
-
-		leaderDef = testDef;
 		leaderUnit = testUnit;
 	}
 

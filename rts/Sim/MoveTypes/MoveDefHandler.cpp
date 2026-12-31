@@ -3,6 +3,7 @@
 #include "MoveDefHandler.h"
 #include "Lua/LuaParser.h"
 #include "Map/MapInfo.h"
+#include "Map/MapPosition.h"
 #include "MoveMath/MoveMath.h"
 #include "Sim/Misc/YardmapStatusEffectsMap.h"
 #include "Sim/Misc/GlobalConstants.h"
@@ -635,6 +636,8 @@ bool MoveDef::TestMoveSquareRange(
 ) const {
 	RECOIL_DETAILED_TRACY_ZONE;
 	assert(testTerrain || testObjects);
+	if (!IsSafeMapPosition(rangeMins))
+		return false;
 
 	const int xmid = int(rangeMins.x / SQUARE_SIZE);
 	const int zmid = int(rangeMins.z / SQUARE_SIZE);
@@ -689,6 +692,8 @@ bool MoveDef::TestMovePositionForObjects(
 	int thread
 ) const {
 	RECOIL_DETAILED_TRACY_ZONE;
+	if (!IsSafeMapPosition(testMovePos))
+		return false;
 	const int xmid = int(testMovePos.x / SQUARE_SIZE);
 	const int zmid = int(testMovePos.z / SQUARE_SIZE);
 
@@ -716,6 +721,8 @@ bool MoveDef::TestMovePositionForObjects(
 }
 
 bool MoveDef::IsInExitOnly(const float3 testMovePos) const {
+	if (!IsSafeMapPosition(testMovePos))
+		return false;
 	const int xmid = int(testMovePos.x / SQUARE_SIZE);
 	const int zmid = int(testMovePos.z / SQUARE_SIZE);
 

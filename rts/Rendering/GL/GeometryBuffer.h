@@ -39,6 +39,10 @@ namespace GL {
 		bool Create(const int2 size);
 		bool Update(const bool init);
 
+		// applied by the next Update: RGBA16F keeps emission above 1.0, RGBA8 clips it
+		void SetFloatEmissive(const bool on) { emitFormat = on? GL_RGBA16F: GL_RGBA8; }
+		const char* GetEmissiveFormatName() const { return (createdEmitFormat == GL_RGBA16F)? "rgba16f": "rgba8"; }
+
 		GLuint GetTextureTarget() const { return (msaa? GL_TEXTURE_2D_MULTISAMPLE: GL_TEXTURE_2D); }
 		GLuint GetBufferTexture(unsigned int idx) const { return bufferTextureIDs[idx]; }
 		GLuint GetBufferAttachment(unsigned int idx) const { return bufferAttachments[idx]; }
@@ -61,6 +65,9 @@ namespace GL {
 
 		GLuint bufferTextureIDs[ATTACHMENT_COUNT];
 		GLenum bufferAttachments[ATTACHMENT_COUNT];
+
+		GLenum emitFormat = GL_RGBA8;
+		GLenum createdEmitFormat = GL_RGBA8;
 
 		int2 prevBufferSize;
 		int2 currBufferSize;

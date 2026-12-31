@@ -519,6 +519,15 @@ void CSceneTarget::ResolveToneMapMask()
 	glReadBuffer(GL_COLOR_ATTACHMENT0);
 }
 
+GLint CSceneTarget::GetDepthCopyFormat() const
+{
+	// copying float depth into fixed point is slow, and blitting it there fails
+	if (worldPhase && res.desc.depthFormat == GL_DEPTH32F_STENCIL8)
+		return GL_DEPTH_COMPONENT32F;
+
+	return CGlobalRendering::DepthBitsToFormat(globalRendering->supportDepthBufferBitDepth);
+}
+
 GLuint CSceneTarget::GetColorTexture()
 {
 	if (res.sceneFBO == 0)

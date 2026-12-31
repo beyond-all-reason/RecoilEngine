@@ -8,6 +8,7 @@
 #include "Lua/LuaUI.h"
 #include "Map/Ground.h"
 #include "Map/MapDamage.h"
+#include "Map/MapPosition.h"
 #include "Map/ReadMap.h"
 #include "Sim/Features/Feature.h"
 #include "Sim/Features/FeatureDef.h"
@@ -1088,6 +1089,8 @@ float3 CGameHelper::ClosestBuildPos(
 	RECOIL_DETAILED_TRACY_ZONE;
 	if (unitDef == nullptr)
 		return -RgtVector;
+	if (!IsSafeMapPosition(worldPos))
+		return -RgtVector;
 
 	CFeature* feature = nullptr;
 
@@ -1266,6 +1269,8 @@ CGameHelper::BuildSquareStatus CGameHelper::TestUnitBuildSquare(
 
 	const float3 testPos = buildInfo.pos;
 	      float3 sqrPos;
+	if (!IsSafeMapPosition(testPos))
+		return BUILDSQUARE_BLOCKED;
 
 	const int x1 = int(testPos.x / SQUARE_SIZE) - (xsize >> 1), x2 = x1 + xsize;
 	const int z1 = int(testPos.z / SQUARE_SIZE) - (zsize >> 1), z2 = z1 + zsize;
@@ -1450,7 +1455,7 @@ CGameHelper::BuildSquareStatus CGameHelper::TestBuildSquare(
 
 		if (f != nullptr) {
 			if ((allyteam < 0) || f->IsInLosForAllyTeam(allyteam)) {
-				if (!f->def->reclaimable) {
+				if (!f->isReclaimable) {
 					ret = BUILDSQUARE_BLOCKED;
 				} else {
 					ret = BUILDSQUARE_RECLAIMABLE;

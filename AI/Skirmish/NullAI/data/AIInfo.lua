@@ -25,7 +25,7 @@ local infos = {
 	},
 	{
 		key    = 'name',
-		value  = 'Test AI using the new C interface',
+		value  = 'Inactive AI',
 		desc   = 'human readable name.',
 	},
 	{
