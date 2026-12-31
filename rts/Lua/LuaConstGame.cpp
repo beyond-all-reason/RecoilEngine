@@ -190,6 +190,8 @@ bool LuaConstGame::PushEntries(lua_State* L)
 		LuaPushNamedNumber(L, "fireAtCrashing" , modInfo.fireAtCrashing);
 		/*** @field Game.requireSonarUnderWater integer `1` if underwater units are not in LOS unless also in sonar, otherwise `0`. */
 		LuaPushNamedNumber(L, "requireSonarUnderWater", modInfo.requireSonarUnderWater);
+		/*** @field Game.sensorsRequireUpkeep boolean Whether units only get radar, sonar, seismic and jammer coverage while they pay their upkeep. */
+		LuaPushNamedBool  (L, "sensorsRequireUpkeep", modInfo.sensorsRequireUpkeep);
 
 		/*** @field Game.paralyzeOnMaxHealth boolean Whether paralysis depends on max health rather than current health. */
 		LuaPushNamedBool  (L, "paralyzeOnMaxHealth", modInfo.paralyzeOnMaxHealth);
