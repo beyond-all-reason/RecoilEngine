@@ -5,7 +5,7 @@ author = 'beherith'
 
 ## Using a prebuilt binary:
 
-1. Download Tracy, unzip it anywhere: https://github.com/wolfpld/tracy/releases/tag/v0.9.1
+1. Download Tracy, unzip it anywhere: https://github.com/wolfpld/tracy/releases/tag/v0.15.1 (the profiler must have the same version as the Tracy inside the engine, or it refuses to connect)
 
 2. Get the exact engine version we are currently using from https://engine-builds.beyondallreason.dev/index.html
 
@@ -31,8 +31,7 @@ The following options are available:
   where regular trace would just run out of memory because of size.
 - `TRACY_PROFILE_MEMORY`: Profile memory allocations. It's pretty expensive and
   some places that use raw malloc have to be used with care.
-- `RECOIL_DETAILED_TRACY_ZONING`: Enable additional detailed tracy zones (only enable this for testing/debugging).
-  This includes all zones inside RmlUi (several per element and frame).
+- `RECOIL_DETAILED_TRACY_ZONING`: Enable additional detailed tracy zones (only enable this for testing/debugging)
 
 For example, building with docker and tracy support enabled:
 

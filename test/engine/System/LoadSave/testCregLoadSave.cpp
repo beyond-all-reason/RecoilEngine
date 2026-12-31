@@ -2,9 +2,11 @@
 
 #include "System/creg/creg_cond.h"
 #include "System/creg/Serializer.h"
+#include "System/creg/STL_Map.h"
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <stdio.h>
 
@@ -49,6 +51,8 @@ struct TestObj {
 	std::string str;
 	int sarray[5];
 	std::vector<int> darray;
+	spring::unordered_map<std::string, int> strmap;
+	spring::unordered_map<int, std::string> intmap;
 
 	EmbeddedObj* embeddedPtr;
 	TestObj* children[2];
@@ -68,6 +72,8 @@ CR_REG_METADATA(TestObj, (
 	CR_MEMBER(str),
 	CR_MEMBER(sarray),
 	CR_MEMBER(darray),
+	CR_MEMBER(strmap),
+	CR_MEMBER(intmap),
 	CR_MEMBER(children),
 	CR_MEMBER(embedded),
 	CR_MEMBER(embeddedPtr)//,
@@ -81,6 +87,10 @@ static void savetest(std::ostream* os)
 	// root obj
 	TestObj* o = new TestObj;
 	o->darray.push_back(3);
+	for (int a = 0; a < 100; a++) {
+		o->strmap["key" + std::to_string(a)] = a;
+		o->intmap[a] = "value" + std::to_string(a);
+	}
 	o->bvar = true;
 	o->intvar = 1;
 	o->fvar = 666.666f;
@@ -135,6 +145,24 @@ static bool test_creg_members(TestObj* obj)
 }
 
 
+static bool test_creg_maps(TestObj* obj)
+{
+	if (obj->strmap.size() != 100 || obj->intmap.size() != 100) return false;
+
+	for (int a = 0; a < 100; a++) {
+		const std::string key = "key" + std::to_string(a);
+
+		const auto strIt = obj->strmap.find(std::string_view(key));
+		if (strIt == obj->strmap.end() || strIt->first != key || strIt->second != a) return false;
+
+		const auto intIt = obj->intmap.find(a);
+		if (intIt == obj->intmap.end() || intIt->second != "value" + std::to_string(a)) return false;
+	}
+
+	return true;
+}
+
+
 static bool test_creg_pointers(TestObj* obj)
 {
 	if (obj->children[0] != obj->children[1]) return false;
@@ -166,6 +194,8 @@ TEST_CASE("CregLoadSave")
 	CHECK(dynamic_cast<TestObj*>(root));
 	INFO("test class members");
 	CHECK(test_creg_members(root));
+	INFO("test class maps");
+	CHECK(test_creg_maps(root));
 	INFO("test class pointers");
 	CHECK(test_creg_pointers(root));
 

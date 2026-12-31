@@ -206,8 +206,7 @@ static float getRulesParamFloatValueByName(
 	const char* rulesParamName,
 	float defaultValue
 ) {
-	const std::string key(rulesParamName);
-	const auto it = params.find(key);
+	const auto it = params.find(rulesParamName);
 	if (it == params.end())
 		return defaultValue;
 
@@ -229,8 +228,7 @@ static const char* getRulesParamStringValueByName(
 	const char* rulesParamName,
 	const char* defaultValue
 ) {
-	const std::string key(rulesParamName);
-	const auto it = params.find(key);
+	const auto it = params.find(rulesParamName);
 	if (it == params.end())
 		return defaultValue;
 
@@ -672,8 +670,8 @@ EXPORT(int) skirmishAiCallback_Engine_handleCommand(
 			if (clbCheat != nullptr) {
 				ret = -2;
 
-				if (cmd->resourceId == resourceHandler->GetMetalId ()) { clbCheat->GiveMeMetal (cmd->amount); ret = 0; } break;
-				if (cmd->resourceId == resourceHandler->GetEnergyId()) { clbCheat->GiveMeEnergy(cmd->amount); ret = 0; } break;
+				if (cmd->resourceId == resourceHandler->GetMetalId ()) { clbCheat->GiveMeMetal (cmd->amount); ret = 0; break; }
+				if (cmd->resourceId == resourceHandler->GetEnergyId()) { clbCheat->GiveMeEnergy(cmd->amount); ret = 0; break; }
 			} else {
 				ret = -1;
 			}

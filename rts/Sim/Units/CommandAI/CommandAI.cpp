@@ -743,10 +743,10 @@ bool CCommandAI::AllowedCommand(const Command& c, bool fromSynced)
 			const CUnit* reclaimeeUnit = GetCommandUnit(c, 0);
 			const CFeature* reclaimeeFeature = nullptr;
 
-			if (c.IsAreaCommand())
-				return true;
 			if (!owner->canReclaim)
 				return false;
+			if (c.IsAreaCommand())
+				return true;
 
 			if (reclaimeeUnit != nullptr) {
 				if (!reclaimeeUnit->isReclaimable)
@@ -1664,7 +1664,7 @@ void CCommandAI::FinishCommand()
 	const Command cmd = commandQue.front(); // copy is needed here
 
 	const bool dontRepeat = (cmd.IsInternalOrder());
-	const bool pushCommand = (cmd.GetID() != CMD_STOP && cmd.GetID() != CMD_PATROL);
+	const bool pushCommand = (cmd.GetID() != CMD_STOP && cmd.GetID() != CMD_PATROL && cmd.GetID() != CMD_SELFD);
 
 	if (repeatOrders && !dontRepeat && pushCommand)
 		commandQue.push_back(cmd);
