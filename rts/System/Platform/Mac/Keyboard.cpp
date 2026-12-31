@@ -19,6 +19,8 @@
 
 CONFIG(bool, MacCommandAsCtrl).defaultValue(true).description("Command acts as Control, so Cmd+key works like Ctrl+key on other platforms. Also takes the key equivalents (Cmd+Q, Cmd+H, Cmd+M, ...) out of the application menu.");
 
+CONFIG(bool, MacCmdActsAsAlt).defaultValue(false).description("Swap Command and Option in game before applying MacCommandAsCtrl. Restart the engine after changing this setting.");
+
 namespace MacKeyboard {
 
 static constexpr unsigned long NSEventTypeKeyDown = 10;
@@ -50,6 +52,40 @@ static constexpr std::array<Alias, 2> aliases = {{
 }};
 
 static bool commandAsCtrl = false;
+static bool swapCommandOption = false;
+
+bool SwapsCommandOption()
+{
+	return swapCommandOption;
+}
+
+SDL_Scancode SwapCommandOption(SDL_Scancode code)
+{
+	if (!swapCommandOption)
+		return code;
+
+	switch (code) {
+		case SDL_SCANCODE_LGUI: return SDL_SCANCODE_LALT;
+		case SDL_SCANCODE_RGUI: return SDL_SCANCODE_RALT;
+		case SDL_SCANCODE_LALT: return SDL_SCANCODE_LGUI;
+		case SDL_SCANCODE_RALT: return SDL_SCANCODE_RGUI;
+		default: return code;
+	}
+}
+
+static SDL_Keymod SwapCommandOptionMods(SDL_Keymod mods)
+{
+	if (!swapCommandOption)
+		return mods;
+
+	// Read both sides from the original mask so a chord keeps both modifiers.
+	int swapped = mods & ~(KMOD_GUI | KMOD_ALT);
+	if (mods & KMOD_LGUI) swapped |= KMOD_LALT;
+	if (mods & KMOD_RGUI) swapped |= KMOD_RALT;
+	if (mods & KMOD_LALT) swapped |= KMOD_LGUI;
+	if (mods & KMOD_RALT) swapped |= KMOD_RGUI;
+	return SDL_Keymod(swapped);
+}
 
 static std::vector<SDL_Scancode> heldKeys;
 static std::vector<Alias> heldAliases;
@@ -220,11 +256,12 @@ void Init()
 		return;
 
 	commandAsCtrl = configHandler->GetBool("MacCommandAsCtrl");
+	swapCommandOption = configHandler->GetBool("MacCmdActsAsAlt");
 
 	if (sdlSendEvent == nullptr)
 		HookSendEvent(app);
 
-	if (!commandAsCtrl)
+	if (!commandAsCtrl && !swapCommandOption)
 		return;
 
 	if (id menu = Send(app, "mainMenu"); menu != nullptr)
@@ -254,7 +291,8 @@ void TranslateEvent(SDL_Event& event)
 		return;
 	}
 
-	const bool onlyCommand = ((keysym.mod & KMOD_GUI) != 0 && (keysym.mod & (KMOD_CTRL | KMOD_SHIFT | KMOD_ALT)) == 0);
+	const auto logicalMods = SwapCommandOptionMods(SDL_Keymod(keysym.mod));
+	const bool onlyCommand = ((logicalMods & KMOD_GUI) != 0 && (logicalMods & (KMOD_CTRL | KMOD_SHIFT | KMOD_ALT)) == 0);
 
 	if (event.type == SDL_KEYDOWN && onlyCommand) {
 		const auto aliasIt = std::find_if(aliases.begin(), aliases.end(), [&](const Alias& a) { return (a.from == keysym.scancode); });
@@ -268,6 +306,12 @@ void TranslateEvent(SDL_Event& event)
 
 	keysym.mod = TranslateMods(SDL_Keymod(keysym.mod));
 
+	const auto code = SwapCommandOption(keysym.scancode);
+	if (code != keysym.scancode) {
+		keysym.scancode = code;
+		keysym.sym = SDL_SCANCODE_TO_KEYCODE(code);
+	}
+
 	if (!commandAsCtrl)
 		return;
 
@@ -280,6 +324,8 @@ void TranslateEvent(SDL_Event& event)
 
 SDL_Keymod TranslateMods(SDL_Keymod mods)
 {
+	mods = SwapCommandOptionMods(mods);
+
 	// an alias stands in for a key pressed on its own
 	if (!heldAliases.empty())
 		return SDL_Keymod(mods & ~(KMOD_GUI | KMOD_CTRL));
