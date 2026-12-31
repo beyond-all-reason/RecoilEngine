@@ -57,7 +57,8 @@ CR_BIND(CCommandQueue, )
 CR_REG_METADATA(CCommandQueue, (
 	CR_MEMBER(queue),
 	CR_MEMBER(queueType),
-	CR_MEMBER(tagCounter)
+	CR_MEMBER(tagCounter),
+	CR_MEMBER(owner)
 ))
 
 CR_BIND_DERIVED(CCommandAI, CObject, )
@@ -111,6 +112,8 @@ CCommandAI::CCommandAI(CUnit* owner):
 	lastSelectedCommandPage(0),
 	targetLostTimer(TARGET_LOST_TIMER)
 {
+	commandQue.SetOwner(owner);
+
 	{
 		SCommandDescription c;
 
@@ -1868,7 +1871,15 @@ void CCommandAI::StopAttackingTargetIf(const std::function<bool(const CUnit*)>& 
 
 	const bool frontRemoved = (!commandQue.empty() && removeCmd(commandQue.front()));
 
-	commandQue.erase(std::remove_if(commandQue.begin(), commandQue.end(), removeCmd), commandQue.end());
+	// erase one at a time: a remove_if pass leaves the survivors at the front
+	// and the tail holding copies of them, so the range handed to erase() would
+	// not be the commands actually being dropped
+	for (size_t i = 0; i < commandQue.size(); /*NOOP*/) {
+		if (removeCmd(commandQue[i]))
+			commandQue.erase(commandQue.begin() + i);
+		else
+			++i;
+	}
 
 	// the order being executed was erased without FinishCommand; clear its
 	// execution state so the next queued order starts fresh instead of being

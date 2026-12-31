@@ -1424,6 +1424,116 @@ void CLuaHandle::UnitCmdDone(const CUnit* unit, const Command& command)
 }
 
 
+/***
+ * Every unit but a factory has a single order queue, `CMD.QUEUETYPE_ORDER`.
+ * This is an execution queue of commands that the unit attempts to perform.
+ *
+ * A factory instead has a rally queue and a build queue:
+ * `CMD.QUEUETYPE_BUILD` contains the factory's queue of units to produce.
+ * `CMD.QUEUETYPE_RALLY` contains orders given to factory-produced units.
+ * Fetched with `Spring.GetFactoryCommands` and `Spring.GetUnitCommands`.
+ *
+ * These queues do not neatly map `CMD_WAIT` and `CMD_SELFD` onto factories:
+ * WAIT is a BUILD, SELFD is an ORDER, and `OPT_SHIFT` pushes both to RALLY.
+ *
+ * @alias CommandQueueType
+ * | 0 # Order queue.
+ * | 1 # Rally queue, on factories only.
+ * | 2 # Build queue, on factories only.
+ */
+
+
+/*** Called when any command is added to any unit's command queue.
+ *
+ * Unlike `UnitCommand`, this fires for every insertion into the queue.
+ * It tracks engine-internal orders, builders queuing repairs, factories
+ * copying their rally orders to a finished unit, and any command queue
+ * re-insertions from `CMD_INSERT`, repeat mode, and wait commands.
+ *
+ * Not every order reaches a queue. Engine state commands (`CMD_FIRE_STATE`,
+ * `CMD_MOVE_STATE`, `CMD_REPEAT`, `CMD_TRAJECTORY`, `CMD_ONOFF`, `CMD_CLOAK`,
+ * `CMD_STOCKPILE`) apply directly and never fire, unless malformed parameters
+ * drop them through to the queue as ordinary commands. `CMD_INSERT` and
+ * `CMD_REMOVE` never fire for themselves, only for what they add or drop.
+ *
+ * Reissuing orders within this event from lua reenters this code, which does
+ * not have well-known effects at this time. The queue itself holds up okay,
+ * but the engine can be holding a reference into the queue across the call.
+ *
+ * @function Callins:UnitCommandAdded
+ * @param unitID UnitID
+ * @param unitDefID UnitDefID
+ * @param unitTeam TeamID
+ * @param cmdID integer
+ * @param cmdParams table
+ * @param options CommandOptions
+ * @param cmdTag integer
+ * @param queueType CommandQueueType
+ */
+void CLuaHandle::UnitCommandAdded(const CUnit* unit, const Command& command, int queueType)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	LUA_CALL_IN_CHECK(L);
+	luaL_checkstack(L, 11, __func__);
+
+	const LuaUtils::ScopedDebugTraceBack traceBack(L);
+
+	static const LuaHashString cmdStr(__func__);
+	if (!cmdStr.GetGlobalFunc(L))
+		return;
+
+	const int argc = LuaUtils::PushUnitAndCommand(L, unit, command);
+
+	lua_pushnumber(L, queueType);
+
+	// call the routine
+	RunCallInTraceback(L, cmdStr, argc + 1, 0, traceBack.GetErrFuncIdx(), false);
+}
+
+
+/*** Called when any command is removed from any unit's command queue.
+ *
+ * Counterpart to `UnitCommandAdded`. All changes to all command queues are
+ * covered, including all popped queues, `CMD_REMOVE`, `CMD_STOP`, etc.
+ *
+ * Unlike `UnitCmdDone`, this does not imply the command succeeded, and it
+ * calls from anywhere in the queue, not only from the front. Commands with
+ * a death dependence, enqueued duplicates that are removed, and so on, all
+ * commands always reach this event. It is extremely noisy to monitor.
+ *
+ * A queue that is cleared or replaced reports all its commands, front to back.
+ *
+ * @function Callins:UnitCommandRemoved
+ * @param unitID UnitID
+ * @param unitDefID UnitDefID
+ * @param unitTeam TeamID
+ * @param cmdID integer
+ * @param cmdParams table
+ * @param options CommandOptions
+ * @param cmdTag integer
+ * @param queueType CommandQueueType
+ */
+void CLuaHandle::UnitCommandRemoved(const CUnit* unit, const Command& command, int queueType)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	LUA_CALL_IN_CHECK(L);
+	luaL_checkstack(L, 11, __func__);
+
+	const LuaUtils::ScopedDebugTraceBack traceBack(L);
+
+	static const LuaHashString cmdStr(__func__);
+	if (!cmdStr.GetGlobalFunc(L))
+		return;
+
+	const int argc = LuaUtils::PushUnitAndCommand(L, unit, command);
+
+	lua_pushnumber(L, queueType);
+
+	// call the routine
+	RunCallInTraceback(L, cmdStr, argc + 1, 0, traceBack.GetErrFuncIdx(), false);
+}
+
+
 /*** Called when a unit is damaged (after UnitPreDamaged).
  *
  * @function Callins:UnitDamaged
