@@ -1984,6 +1984,11 @@ void CGlobalRendering::SaveWindowPosAndSize()
 	if (fullScreen)
 		return;
 
+	// the window manager can also make the window fullscreen without the engine asking,
+	// e.g. the green button on macOS, and that size is not the windowed one
+	if ((SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_FULLSCREEN) != 0)
+		return;
+
 	// do not save if minimized
 	// note that maximized windows are automagically restored; SDL2
 	// apparently detects if the resolution is maximal and sets the
