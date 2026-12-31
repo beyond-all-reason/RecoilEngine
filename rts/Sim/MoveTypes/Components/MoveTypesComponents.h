@@ -12,7 +12,7 @@ class CFeature;
 
 namespace MoveTypes {
 
-// For move types that need to be handled single threaded.
+// Aircraft and scripted move types, see GeneralMoveSystem.
 ALIAS_COMPONENT(GeneralMoveType, int);
 
 // Special multi-thread ground move type.
