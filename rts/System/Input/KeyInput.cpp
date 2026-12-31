@@ -133,13 +133,24 @@ namespace KeyInput {
 		std::sort(scanVec.begin(), scanVec.end(), keyCmp);
 
 #ifdef __APPLE__
+		// The left keycodes are normalized below. Update the right keycodes separately.
+		if (MacKeyboard::SwapsCommandOption()) {
+			SetKeyPressed(SDLK_RALT, GetKeyModState(KMOD_RALT));
+			SetKeyPressed(SDLK_RGUI, GetKeyModState(KMOD_RGUI));
+			SetKeyPressed(SDLK_RCTRL, GetKeyModState(KMOD_RCTRL));
+		}
 		for (const SDL_Scancode scanCode: MacKeyboard::GetHeldKeys()) {
 			ForcePressed(keyVec, SDL_GetKeyFromScancode(scanCode));
 			ForcePressed(scanVec, scanCode);
 		}
 #endif
 
-		SetKeyModState(KMOD_GUI, IsKeyPressed(fakeMetaKey));
+		bool meta = IsKeyPressed(fakeMetaKey);
+#ifdef __APPLE__
+		// Preserve Option as logical Command when MacCommandAsCtrl is off.
+		meta |= MacKeyboard::SwapsCommandOption() && GetKeyModState(KMOD_GUI);
+#endif
+		SetKeyModState(KMOD_GUI, meta);
 		// Modifier aliases apply to keycodes. Leave physical scancodes as polled.
 		SetKeyPressed(SDLK_LALT  , GetKeyModState(KMOD_ALT  ));
 		SetKeyPressed(SDLK_LCTRL , GetKeyModState(KMOD_CTRL ));
@@ -184,7 +195,15 @@ namespace KeyInput {
 			if (!KeyInput::IsKeyPressed(keycode))
 				continue;
 
-			SDL_Event event;
+#ifdef __APPLE__
+			// This release passes through TranslateEvent again. Queue a physical key.
+			const auto physical = MacKeyboard::SwapCommandOption(scancode);
+			if (physical != scancode) {
+				scancode = physical;
+				keycode = SDL_SCANCODE_TO_KEYCODE(physical);
+			}
+#endif
+			SDL_Event event = {};
 			event.type = event.key.type = SDL_KEYUP;
 			event.key.state = SDL_RELEASED;
 			event.key.keysym.sym = keycode;
