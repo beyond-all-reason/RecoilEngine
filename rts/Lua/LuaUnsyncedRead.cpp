@@ -2318,6 +2318,9 @@ int LuaUnsyncedRead::GetVisibleFeatures(lua_State* L)
 /***
  *
  * @function Spring.GetVisibleProjectiles
+ *
+ * Projectiles of the queried allyteam are included even outside its LOS, if the caller can read them.
+ *
  * @param allyTeamID AllyTeamID? (Default: `-1`)
  * @param addSyncedProjectiles boolean? (Default: `true`)
  * @param addWeaponProjectiles boolean? (Default: `true`)
@@ -2364,7 +2367,9 @@ int LuaUnsyncedRead::GetVisibleProjectiles(lua_State* L)
 			p->tempNum = tempNum;
 
 
-			if (allyTeamID >= 0 && !losHandler->InLos(p, allyTeamID))
+			// the allyteam's own projectiles need no LOS if the caller can read them
+			const bool ownProjectile = (p->GetAllyteamID() == allyTeamID && LuaUtils::IsProjectileVisible(L, p));
+			if (allyTeamID >= 0 && !ownProjectile && !losHandler->InLos(p, allyTeamID))
 				continue;
 
 			if (!camera->InView(p->pos, p->GetDrawRadius()))
