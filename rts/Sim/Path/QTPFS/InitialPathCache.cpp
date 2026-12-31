@@ -6,16 +6,24 @@
 #include "Map/MapInfo.h"
 #include "Map/ReadMap.h"
 #include "Sim/Misc/GroundBlockingObjectMap.h"
+#include "Sim/Misc/ModInfo.h"
 #include "Sim/Misc/YardmapStatusEffectsMap.h"
 #include "Sim/MoveTypes/MoveDefHandler.h"
 #include "System/FileSystem/FileSystem.h"
 #include "System/Log/ILog.h"
 #include "System/Misc/SpringTime.h"
 
+#include <algorithm>
+#include <array>
 #include <bit>
+#include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
+#include <string_view>
+#include <tuple>
 #include <type_traits>
+#include <utility>
 #include <zlib.h>
 
 namespace QTPFS {
@@ -182,6 +190,110 @@ namespace QTPFS {
 		return true;
 	}
 
+	// Rapid test releases such as test-32235-f9206a9 have a monotonic build
+	// number. Unknown version schemes have no ordering relative to those builds.
+	static unsigned GameBuild(std::string_view version) {
+		if (!version.starts_with("test-"))
+			return 0;
+		version.remove_prefix(5);
+		unsigned build = 0;
+		const auto [end, ec] = std::from_chars(version.data(), version.data() + version.size(), build);
+		if (ec != std::errc{} || end == version.data() + version.size() || *end != '-')
+			return 0;
+		return build;
+	}
+
+	struct CacheEntry {
+		std::filesystem::path path;
+		std::filesystem::file_time_type written;
+		std::uintmax_t bytes;
+		std::array<unsigned, 3> engine = {};
+		unsigned build = 0;
+
+		// Only collect complete snapshots, including the old map-game names.
+		bool Parse(std::string_view name) {
+			if (!name.starts_with("qtpfs-") || !name.ends_with(".gz"))
+				return false;
+			name.remove_prefix(6);
+			name.remove_suffix(3);
+
+			auto number = [&name](unsigned& value, char separator) {
+				const auto [end, ec] = std::from_chars(name.data(), name.data() + name.size(), value);
+				if (ec != std::errc{} || end == name.data() + name.size() || *end != separator)
+					return false;
+				name.remove_prefix(end - name.data() + 1);
+				return true;
+			};
+			const auto digest = [](std::string_view s) {
+				return s.size() == 16 && s.find_first_not_of("0123456789abcdef") == std::string_view::npos;
+			};
+
+			if (name.size() != 33) {
+				if (!number(engine[0], '.') || !number(engine[1], '.') || !number(engine[2], '-'))
+					return false;
+				if (name.size() < 17 || !digest(name.substr(0, 16)) || name[16] != '-')
+					return false;
+				name.remove_prefix(17);
+				if (!number(build, '-'))
+					return false;
+			}
+			return name.size() == 33 && name[16] == '-' && digest(name.substr(0, 16)) && digest(name.substr(17));
+		}
+	};
+
+	void InitialPathCache::Prune(unsigned maxMiB) const {
+		namespace fs = std::filesystem;
+		const std::uintmax_t budget = std::uintmax_t(maxMiB) << 20;
+		const fs::path active(file);
+		const fs::path dir = active.parent_path();
+		std::error_code ec;
+		if (!fs::is_directory(fs::symlink_status(dir, ec)))
+			return;
+
+		std::vector<CacheEntry> entries;
+		std::uintmax_t total = 0;
+		unsigned newestBuild = 0;
+		for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+			if (!fs::is_regular_file(it->symlink_status(ec)))
+				continue;
+			CacheEntry entry;
+			entry.path = it->path();
+			const auto name = entry.path.filename().u8string();
+			if (!entry.Parse({reinterpret_cast<const char*>(name.data()), name.size()}))
+				continue;
+			entry.bytes = it->file_size(ec);
+			if (ec)
+				continue;
+			entry.written = it->last_write_time(ec);
+			if (ec)
+				continue;
+			total += entry.bytes;
+			newestBuild = std::max(newestBuild, entry.build);
+			if (entry.path.filename() != active.filename())
+				entries.push_back(std::move(entry));
+		}
+		if (ec || total <= budget)
+			return;
+
+		// Opening an old replay must not make a newer release look obsolete.
+		// For unnumbered games use file age alongside the newest test build.
+		for (auto& entry: entries) {
+			if (entry.build == 0)
+				entry.build = newestBuild;
+		}
+		std::sort(entries.begin(), entries.end(), [](const CacheEntry& a, const CacheEntry& b) {
+			return std::tie(a.engine, a.build, a.written) < std::tie(b.engine, b.build, b.written);
+		});
+		for (const auto& entry: entries) {
+			if (total <= budget)
+				break;
+			if (!fs::is_regular_file(fs::symlink_status(entry.path, ec)) || fs::last_write_time(entry.path, ec) != entry.written || ec)
+				continue;
+			if (fs::remove(entry.path, ec))
+				total -= entry.bytes;
+		}
+	}
+
 	InitialPathCache::InitialPathCache() = default;
 	InitialPathCache::~InitialPathCache() = default;
 
@@ -202,10 +314,14 @@ namespace QTPFS {
 		inputs.push_back(version.size());
 		sha512::calc_digest(reinterpret_cast<const uint8_t*>(inputs.data()), inputs.size() * sizeof(uint32_t), key.data());
 
-		// FileSystem::GetCacheDir() is relative to the engine write directory.
-		// The short names select a slot. The full input digest validates it.
+		// Only numeric release components go into the path. Hash the full
+		// version so branch names and build flags also get distinct slots.
+		sha512::raw_digest engine;
+		sha512::calc_digest(reinterpret_cast<const uint8_t*>(version.data()), version.size(), engine.data());
 		const char sep = FileSystem::GetNativePathSeparator();
 		file = FileSystem::GetCacheDir() + sep + "paths" + sep + "qtpfs-" +
+			SpringVersion::GetMajor() + "." + SpringVersion::GetMinor() + "." + SpringVersion::GetPatchSet() + "-" +
+			sha512::dump_digest(engine).substr(0, 16) + "-" + std::to_string(GameBuild(modInfo.version)) + "-" +
 			sha512::dump_digest(map).substr(0, 16) + "-" + sha512::dump_digest(game).substr(0, 16) + ".gz";
 		snapshots.resize(count);
 		if (Read())

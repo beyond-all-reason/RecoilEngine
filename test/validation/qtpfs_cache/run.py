@@ -2,6 +2,7 @@
 # This file is part of the Spring engine (GPL v2 or later), see LICENSE.html.
 """Compare QTPFS cache hits and rebuilds on two headless loopback clients."""
 import argparse
+import os
 from pathlib import Path
 import re
 import shutil
@@ -23,13 +24,13 @@ for root in (host, guest):
     (root / "games/BAR.sdd").symlink_to(args.game.resolve(), target_is_directory=True)
     (root / "maps").mkdir()
     (root / "maps" / args.map.name).symlink_to(args.map.resolve())
-    (overlay / "modinfo.lua").write_text('return {name="QTPFS Test", version="1", modtype=1, depend={"Beyond All Reason $VERSION"}}\n')
+    (overlay / "modinfo.lua").write_text('return {name="QTPFS Test", version="test-300-abcdef0", modtype=1, depend={"Beyond All Reason $VERSION"}}\n')
     (overlay / "luaui.lua").write_text("-- no widgets\n")
     shutil.copyfile(Path(__file__).with_name("check.lua"), overlay / "luarules/gadgets/check.lua")
     (root / "springsettings.cfg").write_text("LogFlush=1\nNoSound=1\nWorkerThreadCount=4\nPathingThreadCount=4\n")
 
 (host / "start.txt").write_text("""[GAME] {
-    MapName=All That Glitters v2.2.3; GameType=QTPFS Test 1;
+    MapName=All That Glitters v2.2.3; GameType=QTPFS Test test-300-abcdef0;
     IsHost=1; HostIP=127.0.0.1; HostPort=0; MyPlayerName=Host;
     GameStartDelay=0; StartPosType=0; FixedRNGSeed=123; RecordDemo=0;
     MaxSpeed=10; MinSpeed=10;
@@ -99,3 +100,45 @@ for root, label in ((guest, "host-hit"), (host, "guest-hit")):
         stream.truncate(128)
     if run(label, root == guest, root == host) != reference:
         raise RuntimeError(f"{label} differs from cold start")
+
+
+def fill_cache(root, spare):
+    directory = root / "cache/paths"
+    active, = directory.glob("qtpfs-*.gz")
+    match = re.fullmatch(r"qtpfs-(\d+\.\d+\.\d+)-([0-9a-f]{16})-300-([0-9a-f]{16}-[0-9a-f]{16}\.gz)", active.name)
+    if not match:
+        raise RuntimeError(f"Expected release and game build in {active.name}")
+    release, engine, archives = match.groups()
+    mib = 1 << 20
+    limit = (active.stat().st_size + mib - 1) // mib + spare
+    with (root / "springsettings.cfg").open("a") as settings:
+        settings.write(f"\nQTPFSCacheMaxMB={limit}\n")
+
+    # Newest files first by write time, oldest first by release and game build.
+    candidates = [
+        directory / f"qtpfs-{archives}",
+        directory / f"qtpfs-0.0.1-{engine}-999-{archives}",
+        directory / f"qtpfs-{release}-{engine}-99-{archives}",
+        directory / f"qtpfs-{release}-{engine}-100-{archives}",
+        directory / f"qtpfs-9999.1.1-{engine}-1-{archives}",
+    ]
+    for index, path in enumerate(candidates):
+        with path.open("xb") as stream:
+            stream.truncate(mib)
+        os.utime(path, (10000 - index, 10000 - index))
+    os.utime(active, (1, 1))
+    unrelated = directory / "qtpfs-other.gz"
+    unrelated.write_bytes(b"keep")
+    link = directory / f"qtpfs-0.0.2-{engine}-1-{archives}"
+    link.symlink_to(unrelated)
+    return candidates[:-spare], [active, unrelated, link] + candidates[-spare:]
+
+
+# The host must keep the active file even though both other survivors have newer timestamps.
+# The guest must keep both older game builds ahead of an older engine.
+checks = [fill_cache(host, 2), fill_cache(guest, 3)]
+if run("prune", True, True) != reference:
+    raise RuntimeError("Pruning changed the simulation")
+for removed, kept in checks:
+    if any(path.exists() for path in removed) or not all(path.exists() for path in kept):
+        raise RuntimeError(f"Unexpected cache contents in {kept[0].parent}")
