@@ -39,7 +39,9 @@ if (USE_MIMALLOC)
 	if (APPLE AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
 		# mimalloc v3.7.3 uses patchable_function_entry on Apple Silicon. GCC puts that in an ELF
 		# section, which Apple's assembler rejects. This selects mimalloc's plain alignment.
-		target_compile_options(mimalloc-static PRIVATE -U__has_attribute -Wno-builtin-macro-redefined)
+		foreach(target mimalloc-static mimalloc-obj)
+			target_compile_options(${target} PRIVATE -U__has_attribute -Wno-builtin-macro-redefined)
+		endforeach()
 	endif()
 
 	if(MINGW)
