@@ -92,7 +92,7 @@ namespace Impl {
 					throw content_error("A GLTF model has invalid primitive type " + std::to_string(static_cast<uint32_t>(prim.type)));
 				}
 
-				for (const auto* primAttIt = prim.attributes.cbegin(); primAttIt != prim.attributes.cend(); ++primAttIt) {
+				for (auto primAttIt = prim.attributes.cbegin(); primAttIt != prim.attributes.cend(); ++primAttIt) {
 					auto& accessor = asset.accessors[primAttIt->accessorIndex];
 
 					if (primAttIt == prim.attributes.cbegin()) {
@@ -426,7 +426,6 @@ void CGLTFParser::Load(S3DModel& model, const std::string& modelFilePath)
 	}
 
 	static constexpr auto PARSER_OPTION =
-		fastgltf::Options::DontRequireValidAssetMember |
 		//fastgltf::Options::DecomposeNodeMatrices | // most likely sync unsafe, however this doesn't mean the transformation type is always matrix
 		fastgltf::Options::GenerateMeshIndices;
 
