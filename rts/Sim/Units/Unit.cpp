@@ -20,6 +20,8 @@
 #include "CommandAI/MobileCAI.h"
 #include "CommandAI/BuilderCaches.h"
 
+#include <limits>
+
 #include "ExternalAI/EngineOutHandler.h"
 #include "Game/GameHelper.h"
 #include "Game/GameSetup.h"
@@ -632,6 +634,13 @@ void CUnit::UpdatePosErrorParams(bool updateError, bool updateDelta)
 		posErrorVector += posErrorDelta;
 	if (!updateDelta)
 		return;
+
+	// Lua can set this timer to math.huge. Preserve the x86 decrement
+	// without signed overflow or an extra draw from the synced RNG.
+	if (nextPosErrorUpdate == std::numeric_limits<int>::min()) {
+		nextPosErrorUpdate = std::numeric_limits<int>::max();
+		return;
+	}
 
 	if ((--nextPosErrorUpdate) > 0)
 		return;
