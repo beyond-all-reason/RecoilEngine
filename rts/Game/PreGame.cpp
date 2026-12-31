@@ -36,6 +36,7 @@
 #include "System/Exceptions.h"
 #include "System/SafeUtil.h"
 #include "System/SpringExitCode.h"
+#include "System/SpringFormat.h"
 #include "System/TimeProfiler.h"
 #include "System/TdfParser.h"
 #include "System/Input/KeyInput.h"
@@ -121,6 +122,22 @@ void CPreGame::LoadDemoFile(const std::string& demo)
 	ReadDataFromDemo(demo);
 }
 
+void CPreGame::UseSavedPlayerName(const std::string& script)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	std::string& myName = clientSetup->myPlayerName;
+	const TdfParser file(script.c_str(), script.size());
+
+	for (int i = 0; i < MAX_PLAYERS && !myName.empty(); ++i) {
+		if (file.SGetValueDef("", spring::format("GAME\\PLAYER%i\\Name", i)) == myName)
+			return;
+	}
+
+	// under a name that isn't in the save, the server would add a new player
+	// who can't unpause or control the game; be the one who hosted it instead
+	myName = file.SGetValueDef(myName, "GAME\\MyPlayerName");
+}
+
 void CPreGame::LoadSaveFile(const std::string& save)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -129,6 +146,7 @@ void CPreGame::LoadSaveFile(const std::string& save)
 	saveFileHandler = ILoadSaveHandler::CreateHandler(save);
 
 	if (saveFileHandler->LoadGameStartInfo(save) || configHandler->GetBool("LoadBadSaves")) {
+		UseSavedPlayerName(saveFileHandler->GetScriptText());
 		StartServer(saveFileHandler->GetScriptText());
 		return;
 	}
