@@ -3,6 +3,8 @@
 #ifndef _FACTORY_H
 #define _FACTORY_H
 
+#include <optional>
+
 #include "Sim/Units/Unit.h"
 #include "Sim/Misc/NanoPieceCache.h"
 #include "Sim/Units/CommandAI/Command.h"
@@ -28,12 +30,14 @@ public:
 	unsigned int QueueBuild(const UnitDef* buildeeDef, const Command& buildCmd);
 
 	void Update();
+	void FinishedBuilding(bool postInit) override;
 
 	void DependentDied(CObject* o);
 	void CreateNanoParticle(bool highPriority = false);
 
 	/// supply the build piece to speed up
 	float3 CalcBuildPos(int buildPiece = -1);
+	std::optional<float3> GetBuildPlatformPos() const;
 
 	void KillUnit(CUnit* attacker, bool selfDestruct, bool reclaimed, int weaponDefID);
 	void PreInit(const UnitLoadParams& params);
@@ -43,6 +47,7 @@ public:
 	      NanoPieceCache& GetNanoPieceCache()       { return nanoPieceCache; }
 
 private:
+	int QueryBuildPiece();
 	void SendToEmptySpot(CUnit* unit);
 	void AssignBuildeeOrders(CUnit* unit);
 
@@ -68,6 +73,7 @@ public:
 private:
 	const UnitDef* curBuildDef;
 	int lastBuildUpdateFrame;
+	int buildPlatformPiece = -1;
 
 	Command finishedBuildCommand;
 

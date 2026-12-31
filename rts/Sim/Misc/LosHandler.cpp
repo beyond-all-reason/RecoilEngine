@@ -5,6 +5,7 @@
 #include "Sim/Units/Unit.h"
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Units/UnitHandler.h"
+#include "Sim/Units/UnitTypes/Factory.h"
 #include "Sim/Misc/TeamHandler.h"
 #include "Sim/Misc/ModInfo.h"
 #include "Map/ReadMap.h"
@@ -867,6 +868,17 @@ void CLosHandler::UpdateHeightMapSynced(SRectangle rect)
 }
 
 
+static bool InBuildPlatformLos(const CUnit* unit, int allyTeam, const ILosType& los)
+{
+	if (!unit->unitDef->IsFactoryUnit() || unit->beingBuilt)
+		return false;
+
+	// The platform can be in a different LOS square from the factory origin.
+	const auto pos = static_cast<const CFactory*>(unit)->GetBuildPlatformPos();
+	return pos.has_value() && los.InSight(*pos, allyTeam);
+}
+
+
 bool CLosHandler::InLos(const CUnit* unit, int allyTeam) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -901,7 +913,7 @@ bool CLosHandler::InLos(const CUnit* unit, int allyTeam) const
 		}
 	}
 
-	return (InLos(unit->pos, allyTeam) || InLos(unit->pos + unit->speed, allyTeam));
+	return (InLos(unit->pos, allyTeam) || InLos(unit->pos + unit->speed, allyTeam) || InBuildPlatformLos(unit, allyTeam, los));
 }
 
 

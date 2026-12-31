@@ -44,6 +44,7 @@ CR_REG_METADATA(CFactory, (
 	CR_MEMBER(boPerform),
 
 	CR_MEMBER(lastBuildUpdateFrame),
+	CR_MEMBER(buildPlatformPiece),
 	CR_MEMBER(curBuildDef),
 	CR_MEMBER(curBuild),
 	CR_MEMBER(finishedBuildCommand),
@@ -93,6 +94,34 @@ void CFactory::PreInit(const UnitLoadParams& params)
 }
 
 
+
+void CFactory::FinishedBuilding(bool postInit)
+{
+	RECOIL_DETAILED_TRACY_ZONE;
+	CUnit::FinishedBuilding(postInit);
+
+	// Cache the piece before the first order so LOS checks never call QueryBuildInfo.
+	if (!IsDead() && buildPlatformPiece < 0)
+		QueryBuildPiece();
+}
+
+int CFactory::QueryBuildPiece()
+{
+	buildPlatformPiece = script->QueryBuildInfo();
+	return buildPlatformPiece;
+}
+
+std::optional<float3> CFactory::GetBuildPlatformPos() const
+{
+	if (buildPlatformPiece < 0)
+		return std::nullopt;
+
+	const auto* piece = script->SafeGetPiece(buildPlatformPiece);
+	if (piece == nullptr)
+		return std::nullopt;
+
+	return GetObjectSpacePos(piece->GetAbsolutePos());
+}
 
 float3 CFactory::CalcBuildPos(int buildPiece)
 {
@@ -181,7 +210,7 @@ void CFactory::StartBuild(const UnitDef* buildeeDef) {
 	if (IsDead())
 		return;
 
-	const float3& buildPos = CalcBuildPos(script->QueryBuildInfo());
+	const float3& buildPos = CalcBuildPos(QueryBuildPiece());
 
 	// wait until buildPos is no longer blocked (eg. by a previous buildee)
 	//
@@ -242,7 +271,7 @@ void CFactory::UpdateBuild(CUnit* buildee) {
 	lastBuildUpdateFrame = gs->frameNum;
 
 	// buildPiece is the rotating platform
-	const int buildPiece = script->QueryBuildInfo();
+	const int buildPiece = QueryBuildPiece();
 
 	const float3& buildPos = CalcBuildPos(buildPiece);
 	const auto& buildPieceMat = script->GetPieceMatrix(buildPiece);
