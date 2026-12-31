@@ -309,35 +309,56 @@ bool CGroundBlockingObjectMap::CellInsertUnique(unsigned int sqr, CSolidObject* 
 bool CGroundBlockingObjectMap::CellErase(unsigned int sqr, CSolidObject* o) {
 	RECOIL_DETAILED_TRACY_ZONE;
 	ArrCell& ac = GetArrCell(sqr);
-	VecCell* vc = nullptr;
+
+	// the cell has spilled over into its vector
+	if (ac.GetVecIndx() != 0)
+		return CellEraseSpilled(sqr, o);
 
 	if (ac.Erase(o)) {
 		if (ac.GetVecIndx() == 0)
 			return true;
 
 		// never allow a hole between array and vector parts
-		assert(!vecCells[ac.GetVecIndx()].empty());
-		ac.Insert(spring::VectorBackPop(*(vc = &GetVecCell(sqr))));
-
-		goto CommonExit;
+		assert(false);
 	}
 
-	// failed to erase, but array-cell is not filled to capacity
-	// this means vc must be empty and can not contain the object
-	if (!ac.Full())
+	return false;
+}
+
+bool CGroundBlockingObjectMap::CellEraseSpilled(unsigned int sqr, CSolidObject* o) {
+	static_assert(CELL_SLOTS >= 1 && CELL_SLOTS <= ORDER_SLOTS, "");
+
+	ArrCell& ac = GetArrCell(sqr);
+	VecCell& vc = GetVecCell(sqr);
+
+	// the cell is the array part followed by the vector part, never with a hole between them
+	assert(ac.Full() && !vc.empty());
+
+	const size_t numArr = ac.GetNumObjs();
+	const size_t numObjs = numArr + vc.size();
+
+	const auto at = [&](size_t i) -> CSolidObject*& { return ((i < numArr)? ac.At(i): vc[i - numArr]); };
+
+	size_t idx = 0;
+
+	while (idx < numObjs && at(idx) != o)
+		++idx;
+
+	if (idx == numObjs)
 		return false;
 
-	// otherwise object must be in vc if(f) this cell contains it
-	// note that vc can still point to the dummy element if ac is
-	// full but never overflowed, which is fine since VectorErase
-	// will simply return false
-	if (!spring::VectorErase(*(vc = &GetVecCell(sqr)), o))
-		return false;
+	// The last object fills the gap. A cell used to hold its first ORDER_SLOTS
+	// objects in an array which closed its own gap first, and then took the last
+	// object; the order of objects in a cell is synced, so that is kept.
+	if (numObjs > ORDER_SLOTS && idx < ORDER_SLOTS) {
+		at(idx) = at(ORDER_SLOTS - 1);
+		idx = ORDER_SLOTS - 1;
+	}
 
-CommonExit:
+	at(idx) = vc.back();
+	vc.pop_back();
 
-	if (vc->empty()) {
-		assert(ac.GetVecIndx() != 0);
+	if (vc.empty()) {
 		vecIndcs.push_back(ac.GetVecIndx());
 		ac.SetVecIndx(0);
 	}

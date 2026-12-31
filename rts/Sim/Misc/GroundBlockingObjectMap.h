@@ -15,7 +15,13 @@ class CGroundBlockingObjectMap
 	CR_DECLARE_STRUCT(CGroundBlockingObjectMap)
 
 private:
-	template<typename T, uint32_t S = 8> struct ArrayCell {
+	// A cell is one map square. Nearly all cells hold no object or one, so only
+	// a few are stored inline (16 bytes per square); the rest spill into a vector.
+	// Erasing keeps the order that cells had with ORDER_SLOTS inline pointers.
+	static constexpr uint32_t CELL_SLOTS = 1;
+	static constexpr uint32_t ORDER_SLOTS = 8;
+
+	template<typename T, uint32_t S = CELL_SLOTS> struct ArrayCell {
 	public:
 		CR_DECLARE_STRUCT(ArrayCell)
 
@@ -57,6 +63,7 @@ private:
 		}
 
 		T* operator [] (size_t i) const { return arr[i]; }
+		T*& At(size_t i) { return arr[i]; }
 
 		uint32_t GetNumObjs() const { return numObjs; }
 		uint32_t GetVecIndx() const { return vecIndx; }
@@ -181,6 +188,7 @@ private:
 
 	bool CellInsertUnique(unsigned int sqr, CSolidObject* o);
 	bool CellErase(unsigned int sqr, CSolidObject* o);
+	bool CellEraseSpilled(unsigned int sqr, CSolidObject* o);
 
 private:
 	std::vector<ArrCell> arrCells;
