@@ -87,8 +87,11 @@ void CDemoRecorder::WriteDemoFile()
 	// functions use stdio library routines, and most of zlib's functions use the library memory
 	// allocation routines by default" (so code below should be OK)
 	// gz* should usually be finished before ctor runs again when reloading, but take no chances
+	// the writer takes the stream with it: the static string is left empty, so
+	// no memory stays allocated after the game, and a recorder that is created
+	// by a reload can not clear or append to data that is still being written
 	std::string& data = demoStreams[isServerDemo];
-	std::function<void(gzFile, std::string&)> func = [](gzFile file, std::string& data) {
+	std::function<void(gzFile, std::string)> func = [](gzFile file, std::string data) {
 		std::lock_guard<spring::mutex> lock(demoMutex);
 
 		gzwrite(file, data.c_str(), data.size());
@@ -101,10 +104,13 @@ void CDemoRecorder::WriteDemoFile()
 	#ifndef _WIN32
 	// NOTE: can not use ThreadPool for this directly here, workers are already gone
 	// FIXME: does not currently (august 2017) compile on Windows mingw buildbots
-	ThreadPool::AddExtJob(spring::thread(std::move(func), file, std::ref(data)));
+	ThreadPool::AddExtJob(spring::thread(std::move(func), file, std::move(data)));
 	#else
-	ThreadPool::AddExtJob(std::move(std::async(std::launch::async, std::move(func), file, std::ref(data))));
+	ThreadPool::AddExtJob(std::move(std::async(std::launch::async, std::move(func), file, std::move(data))));
 	#endif
+
+	// moved-from: make sure it holds nothing
+	std::string().swap(data);
 }
 
 void CDemoRecorder::WriteSetupText(const std::string& text)
