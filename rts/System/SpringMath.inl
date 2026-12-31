@@ -41,10 +41,7 @@ inline short int FloatToHeading(const float angle)
 // computes, on every platform.
 inline short int FloatToHeadingWrapped(const float angle)
 {
-	if (angle >= -2147483648.0f && angle < 2147483648.0f)
-		return static_cast<short int>(static_cast<int>(angle));
-
-	return static_cast<short int>(std::numeric_limits<int>::min());
+	return spring::SyncedFloatToShort(angle);
 }
 
 inline int GetFacingFromHeading(const short int heading)
