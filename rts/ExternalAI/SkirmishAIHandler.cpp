@@ -33,6 +33,7 @@ CR_REG_METADATA(CSkirmishAIHandler, (
 
 		CR_IGNORED(currentAIId),
 		CR_IGNORED(numSkirmishAIs),
+		CR_IGNORED(numTeamSkirmishAIs),
 
 		CR_IGNORED(gameInitialized),
 	CR_MEMBER_ENDFLAG(CM_NoSerialize),
@@ -77,6 +78,7 @@ void CSkirmishAIHandler::ResetState()
 	luaAIShortNames.clear();
 
 	numSkirmishAIs = 0;
+	numTeamSkirmishAIs.fill(0);
 	currentAIId = MAX_AIS;
 
 	gameInitialized = false;
@@ -193,6 +195,7 @@ bool CSkirmishAIHandler::AddSkirmishAI(const SkirmishAIData& data, const size_t 
 	CompleteSkirmishAI(skirmishAIId);
 
 	numSkirmishAIs += 1;
+	numTeamSkirmishAIs[data.team] += 1;
 	return true;
 }
 
@@ -201,6 +204,7 @@ bool CSkirmishAIHandler::RemoveSkirmishAI(const size_t skirmishAIId) {
 		return false;
 
 	localTeamAIs[ aiInstanceData[skirmishAIId].team ] = {};
+	numTeamSkirmishAIs[ aiInstanceData[skirmishAIId].team ] -= 1;
 
 	aiKillFlags[skirmishAIId] = -1;
 	aiLibraryKeys[skirmishAIId] = {};
