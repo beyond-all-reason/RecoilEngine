@@ -20,6 +20,7 @@ namespace QTPFS {
 		bool Load(const sha512::raw_digest& map, const sha512::raw_digest& game, unsigned rootSize, unsigned count);
 		void Restore(unsigned index, NodeLayer& layer);
 		bool Save(const std::vector<NodeLayer>& layers);
+		void Prune(unsigned maxMiB) const;
 		const std::string& GetFile() const { return file; }
 
 	private:

@@ -63,6 +63,7 @@
 #define MAP_RECTANGLE SRectangle(0, 0,  mapDims.mapx, mapDims.mapy)
 
 CONFIG(bool, QTPFSCache).defaultValue(true).safemodeValue(false).description("Cache initial QTPFS layers in cache/paths between games.");
+CONFIG(int, QTPFSCacheMaxMB).defaultValue(1024).minimumValue(1).description("Soft limit in MiB for QTPFS snapshots. Keep the active file and evict older engine and game versions first.");
 CONFIG(int, PathingThreadCount).defaultValue(0).safemodeValue(1).minimumValue(0);
 
 namespace QTPFS {
@@ -603,8 +604,10 @@ void QTPFS::PathManager::InitNodeLayersThreaded(const SRectangle& rect) {
 
 	if (hit)
 		LOG("[QTPFS] Restored %u initial layers", unsigned(nodeLayers.size()));
-	if (hit || cache.Save(nodeLayers))
+	if (hit || cache.Save(nodeLayers)) {
 		initialCacheFile = cache.GetFile();
+		cache.Prune(configHandler->GetInt("QTPFSCacheMaxMB"));
+	}
 
 	// Full map-wide allocations have been made, we shouldn't need that much memory in future.
 	for (int i = 0; i <ThreadPool::GetNumThreads(); ++i) {
