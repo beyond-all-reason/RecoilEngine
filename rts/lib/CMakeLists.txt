@@ -36,6 +36,12 @@ if (USE_MIMALLOC)
 
 	ADD_SUBDIRECTORY(mimalloc)
 
+	if (APPLE AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+		# mimalloc v3.7.3 uses patchable_function_entry on Apple Silicon. GCC puts that in an ELF
+		# section, which Apple's assembler rejects. This selects mimalloc's plain alignment.
+		target_compile_options(mimalloc-static PRIVATE -U__has_attribute -Wno-builtin-macro-redefined)
+	endif()
+
 	if(MINGW)
 		# GCC reports a false -Warray-bounds for every read of the thread block
 		# (NtCurrentTeb, __readgsqword) that mimalloc v3.7 does in its own sources.
