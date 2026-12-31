@@ -122,6 +122,7 @@ void GL::GeometryBuffer::DrawDebug(const unsigned int texID, const float2 texMin
 bool GL::GeometryBuffer::Create(const int2 size) {
 	RECOIL_DETAILED_TRACY_ZONE;
 	const unsigned int texTarget = GetTextureTarget();
+	createdEmitFormat = emitFormat;
 
 	for (unsigned int n = 0; n < ATTACHMENT_COUNT; n++) {
 		if (n == ATTACHMENT_COLORTEX && !hasColorTex)
@@ -145,10 +146,12 @@ bool GL::GeometryBuffer::Create(const int2 size) {
 
 			bufferAttachments[n] = GL_DEPTH_ATTACHMENT_EXT;
 		} else {
+			const GLenum format = (n == ATTACHMENT_EMITTEX)? emitFormat: GL_RGBA8;
+
 			if (texTarget == GL_TEXTURE_2D)
-				glTexImage2D(texTarget, 0, GL_RGBA8, size.x, size.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+				glTexImage2D(texTarget, 0, format, size.x, size.y, 0, GL_RGBA, (format == GL_RGBA16F)? GL_HALF_FLOAT: GL_UNSIGNED_BYTE, nullptr);
 			else
-				glTexImage2DMultisample(texTarget, globalRendering->msaaLevel, GL_RGBA8, size.x, size.y, GL_TRUE);
+				glTexImage2DMultisample(texTarget, globalRendering->msaaLevel, format, size.x, size.y, GL_TRUE);
 
 			bufferAttachments[n] = GL_COLOR_ATTACHMENT0_EXT + n;
 		}
@@ -196,7 +199,7 @@ bool GL::GeometryBuffer::Update(const bool init) {
 		// FBO was already initialized (during init or from Lua)
 		// so it will have attachments -> check if they need to
 		// be regenerated, eg. if a window resize event happened
-		if (prevBufferSize == currBufferSize)
+		if (prevBufferSize == currBufferSize && createdEmitFormat == emitFormat)
 			return true;
 
 		DetachTextures(init);

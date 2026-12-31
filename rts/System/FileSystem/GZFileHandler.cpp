@@ -77,7 +77,7 @@ bool CGZFileHandler::UncompressBuffer()
 	//+16 marks it's a gzip header
 	inflateInit2(&zstream, 15 + 16);
 
-	zstream.next_in   = &compressed[0];
+	zstream.next_in   = compressed.data();
 	zstream.avail_in  = compressed.size();
 
 	std::uint8_t unzipBuffer[BUFFER_SIZE];
@@ -86,7 +86,9 @@ bool CGZFileHandler::UncompressBuffer()
 		zstream.avail_out = BUFFER_SIZE;
 		zstream.next_out = unzipBuffer;
 		const int ret = inflate(&zstream, Z_NO_FLUSH);
-		if (ret != Z_OK) {
+		// the last chunk comes with Z_STREAM_END, not Z_OK
+		if (ret != Z_OK && ret != Z_STREAM_END) {
+			inflateEnd(&zstream);
 			fileBuffer.clear();
 			fileSize = -1;
 			return false;

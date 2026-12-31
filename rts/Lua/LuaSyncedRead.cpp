@@ -24,6 +24,7 @@
 #include "Map/MapDamage.h"
 #include "Map/MapInfo.h"
 #include "Map/MapParser.h"
+#include "Map/MapPosition.h"
 #include "Map/ReadMap.h"
 #include "Rendering/Env/GrassDrawer.h"
 #include "Rendering/Models/IModelParser.h"
@@ -215,6 +216,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetUnitTeam);
 	REGISTER_LUA_CFUNC(GetUnitAllyTeam);
 	REGISTER_LUA_CFUNC(GetUnitNeutral);
+	REGISTER_LUA_CFUNC(GetUnitReclaimable);
 	REGISTER_LUA_CFUNC(GetUnitHealth);
 	REGISTER_LUA_CFUNC(GetUnitIsDead);
 	REGISTER_LUA_CFUNC(GetUnitIsStunned);
@@ -250,6 +252,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetUnitBuildFacing);
 	REGISTER_LUA_CFUNC(GetUnitIsBuilding);
 	REGISTER_LUA_CFUNC(GetUnitWorkerTask);
+	REGISTER_LUA_CFUNC(GetUnitWorkerCapabilities);
 	REGISTER_LUA_CFUNC(GetUnitEffectiveBuildRange);
 	REGISTER_LUA_CFUNC(GetUnitCurrentBuildPower);
 	REGISTER_LUA_CFUNC(GetUnitHarvestStorage);
@@ -311,6 +314,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetFeatureTeam);
 	REGISTER_LUA_CFUNC(GetFeatureAllyTeam);
 	REGISTER_LUA_CFUNC(GetFeatureHealth);
+	REGISTER_LUA_CFUNC(GetFeatureReclaimable);
 	REGISTER_LUA_CFUNC(GetFeatureHeight);
 	REGISTER_LUA_CFUNC(GetFeatureRadius);
 	REGISTER_LUA_CFUNC(GetFeaturePosition);
@@ -746,7 +750,7 @@ static int GetRulesParam(lua_State* L, const char* caller, int index,
                           const LuaRulesParams::Params& params,
                           const int& losStatus)
 {
-	const std::string& key = luaL_checkstring(L, index);
+	const std::string_view key = luaL_checkstring(L, index);
 	const auto it = params.find(key);
 	if (it == params.end())
 		return 0;
@@ -4160,6 +4164,22 @@ int LuaSyncedRead::GetUnitNeutral(lua_State* L)
 	return 1;
 }
 
+/***
+ *
+ * @function Spring.GetUnitReclaimable
+ * @param unitID UnitID
+ * @return boolean? isReclaimable
+ */
+int LuaSyncedRead::GetUnitReclaimable(lua_State* L)
+{
+	const CUnit* unit = ParseInLosUnit(L, __func__, 1);
+	if (unit == nullptr)
+		return 0;
+
+	lua_pushboolean(L, unit->isReclaimable);
+	return 1;
+}
+
 
 /***
  *
@@ -4739,6 +4759,31 @@ int LuaSyncedRead::GetUnitWorkerTask(lua_State* L)
 		return GetFactoryWorkerTask(L, factory);
 
 	return 0;
+}
+
+/***
+ * @function Spring.GetUnitWorkerCapabilities
+ * @param unitID UnitID
+ * @return boolean? canAssist
+ * @return boolean canRepair
+ * @return boolean canReclaim
+ * @return boolean canResurrect
+ * @return boolean canCapture
+ * @return boolean canRestore
+ */
+int LuaSyncedRead::GetUnitWorkerCapabilities(lua_State* L)
+{
+	const CUnit* unit = ParseInLosUnit(L, __func__, 1);
+	if (unit == nullptr)
+		return 0;
+
+	lua_pushboolean(L, unit->canAssist);
+	lua_pushboolean(L, unit->canRepair);
+	lua_pushboolean(L, unit->canReclaim);
+	lua_pushboolean(L, unit->canResurrect);
+	lua_pushboolean(L, unit->canCapture);
+	lua_pushboolean(L, unit->canRestore);
+	return 6;
 }
 
 /***
@@ -7014,6 +7059,22 @@ int LuaSyncedRead::GetFeatureHealth(lua_State* L)
 	return 3;
 }
 
+/***
+ *
+ * @function Spring.GetFeatureReclaimable
+ * @param featureID FeatureID
+ * @return boolean? isReclaimable
+ */
+int LuaSyncedRead::GetFeatureReclaimable(lua_State* L)
+{
+	const CFeature* feature = ParseFeature(L, __func__, 1);
+	if (feature == nullptr || !LuaUtils::IsFeatureVisible(L, feature))
+		return 0;
+
+	lua_pushboolean(L, feature->isReclaimable);
+	return 1;
+}
+
 
 /***
  *
@@ -8154,6 +8215,10 @@ int LuaSyncedRead::TestMoveOrder(lua_State* L)
 	const bool testTerrain = luaL_optboolean(L, 8, true);
 	const bool testObjects = luaL_optboolean(L, 9, true);
 	const bool centerOnly = luaL_optboolean(L, 10, false);
+	if (!IsSafeMapPosition(pos)) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
 
 	bool los = false;
 	bool ret = false;
@@ -8205,6 +8270,10 @@ int LuaSyncedRead::TestBuildOrder(lua_State* L)
 	bi.buildFacing = LuaUtils::ParseFacing(L, __func__, 5);
 	bi.def = unitDef;
 	bi.pos = {luaL_checkfloat(L, 2), luaL_checkfloat(L, 3), luaL_checkfloat(L, 4)};
+	if (!IsSafeMapPosition(bi.pos)) {
+		lua_pushnumber(L, CGameHelper::BUILDSQUARE_BLOCKED);
+		return 1;
+	}
 	bi.pos = CGameHelper::Pos2BuildPos(bi, CLuaHandle::GetHandleSynced(L));
 	CFeature* feature;
 

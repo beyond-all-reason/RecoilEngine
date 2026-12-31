@@ -1290,7 +1290,10 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const 
 
 				if (noHelperAIs)
 					Message(spring::format(NoHelperAI, players[a].name.c_str(), a));
-				else if (demoReader == nullptr)
+				else
+				#ifndef ALLOW_DEMO_GODMODE
+				if (demoReader == nullptr)
+				#endif
 					Broadcast(packet); //forward data
 			} catch (const netcode::UnpackPacketException& ex) {
 				Message(spring::format("Player %s sent invalid AICommand: %s", players[a].name.c_str(), ex.what()));
@@ -1311,7 +1314,10 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const 
 
 				if (noHelperAIs)
 					Message(spring::format(NoHelperAI, players[a].name.c_str(), a));
-				else if (demoReader == nullptr)
+				else
+				#ifndef ALLOW_DEMO_GODMODE
+				if (demoReader == nullptr)
+				#endif
 					Broadcast(packet); //forward data
 			} catch (const netcode::UnpackPacketException& ex) {
 				Message(spring::format("Player %s sent invalid AICommands: %s", players[a].name.c_str(), ex.what()));
@@ -2831,9 +2837,16 @@ void CGameServer::UpdateLoop()
 
 		Broadcast(CBaseNetProtocol::Get().SendQuit("Server shutdown"));
 
+		// the sleeps give remote clients time to receive the quit messages; when reloading, or with
+		// only the local client (single player), there is nobody to wait for
+		bool remoteClients = false;
+		for (const GameParticipant& p: players) {
+			remoteClients |= (p.clientLink != nullptr && !p.isLocal);
+		}
+		const bool waitForClients = !reloadingServer && !myGameSetup->onlyLocal && remoteClients;
+
 		// this is to make sure the Flush has any effect at all (we don't want a forced flush)
-		// when reloading, we can assume there is only a local client and skip the sleep()'s
-		if (!reloadingServer && !myGameSetup->onlyLocal)
+		if (waitForClients)
 			spring_sleep(spring_msecs(500));
 
 		// flush the quit messages to reduce ugly network error messages on the client side
@@ -2843,7 +2856,7 @@ void CGameServer::UpdateLoop()
 		}
 
 		// now let clients close their connections
-		if (!reloadingServer && !myGameSetup->onlyLocal)
+		if (waitForClients)
 			spring_sleep(spring_msecs(1500));
 
 	} CATCH_SPRING_ERRORS

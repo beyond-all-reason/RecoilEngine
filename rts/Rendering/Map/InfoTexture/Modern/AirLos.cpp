@@ -101,19 +101,19 @@ void CAirLosTexture::Update()
 	}
 
 	const auto& myAirLos = losHandler->airLos.losMaps[gu->myAllyTeam].GetLosMap();
-	{
-		auto binding = uploadTex.ScopedBind();
-		UploadThroughPBO(uploadTex, uploadPBO, myAirLos.data(), myAirLos.size() * sizeof(myAirLos[0]));
-	}
+	auto binding = uploadTex.ScopedBind();
+	UploadThroughPBO(uploadTex, uploadPBO, myAirLos.data(), myAirLos.size() * sizeof(myAirLos[0]));
 
 	// do post-processing on the gpu (los-checking & scaling)
-	using namespace GL::State;
-	auto state = GL::SubState(
-		Blending(GL_FALSE)
-	);
-	RunFullScreenPass();
+	{
+		using namespace GL::State;
+		auto state = GL::SubState(
+			Blending(GL_FALSE)
+		);
+		RunFullScreenPass();
+	}
 
 	// generate mipmaps
-	auto binding = texture.ScopedBind();
+	texture.ScopedBind(binding);
 	texture.ProduceMipmaps();
 }
