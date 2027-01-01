@@ -73,9 +73,12 @@
 
 #define dummynode		(&dummynode_)
 
+/* on 64-bit builds the chain offset must fit in the padding of the key (see TKey) */
+static_assert(sizeof(void *) != 8 || sizeof(Node) == 2 * sizeof(TValue), "Node is larger than a value and a key");
+
 static const Node dummynode_ = {
   {{NULL}, LUA_TNIL},  /* value */
-  {{{NULL}, LUA_TNIL, NULL}}  /* key */
+  {{{NULL}, LUA_TNIL, 0}}  /* key */
 };
 
 
@@ -285,7 +288,7 @@ static void setnodevector (lua_State *L, Table *t, int size) {
     t->node = luaM_newvector(L, size, Node);
     for (i=0; i<size; i++) {
       Node *n = gnode(t, i);
-      gnext(n) = NULL;
+      gnextoff(n) = 0;
       setnilvalue(gkey(n));
       setnilvalue(gval(n));
     }
@@ -411,15 +414,18 @@ TValue *luaH_newkey (lua_State *L, Table *t, const TValue *key) {
     if (othern != mp) {  /* is colliding node out of its main position? */
       /* yes; move colliding node into free position */
       while (gnext(othern) != mp) othern = gnext(othern);  /* find previous */
-      gnext(othern) = n;  /* redo the chain with `n' in place of `mp' */
+      gnextoff(othern) = cast_int(n - othern);  /* redo the chain with `n' in place of `mp' */
       *n = *mp;  /* copy colliding node into free pos. (mp->next also goes) */
-      gnext(mp) = NULL;  /* now `mp' is free */
+      if (gnextoff(mp) != 0) {
+        gnextoff(n) += cast_int(mp - n);  /* the copied offset was relative to `mp' */
+        gnextoff(mp) = 0;  /* now `mp' is free */
+      }
       setnilvalue(gval(mp));
     }
     else {  /* colliding node is in its own main position */
       /* new node will go into free position */
-      gnext(n) = gnext(mp);  /* chain new position */
-      gnext(mp) = n;
+      gnextoff(n) = (gnextoff(mp) != 0) ? cast_int(gnext(mp) - n) : 0;  /* chain new position */
+      gnextoff(mp) = cast_int(n - mp);
       mp = n;
     }
   }
