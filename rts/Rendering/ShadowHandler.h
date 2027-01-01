@@ -4,6 +4,7 @@
 #define SHADOW_HANDLER_H
 
 #include <array>
+#include <cstdint>
 #include <limits>
 
 #include "Rendering/GL/FBO.h"
@@ -66,6 +67,12 @@ public:
 		SHADOWMAT_TYPE_DRAWING = 1,
 	};
 
+	// generic vertex attribute through which SHADOWGEN_PROGRAM_MAP receives
+	// the big-square coordinates of the terrain patch being drawn (mesh
+	// drawers either set it as a constant per patch or feed it from an
+	// instanced array); 0 and 1 are taken by the patch/border vertex data
+	static constexpr uint32_t SHADOWGEN_MAP_PATCH_SQUARE_ATTRIB = 2;
+
 	Shader::IProgramObject* GetShadowGenProg(ShadowGenProgram p) {
 		return shadowGenProgs[p];
 	}
@@ -121,6 +128,10 @@ private:
 	bool shadowsLoaded = false;
 	bool inShadowPass = false;
 	bool debugFrustum = false;
+
+	// whether anything wrote to the (transparent-shadow) color buffer during
+	// the last pass; if not it is still all-white and need not be cleared
+	bool shadowColorDirty = true;
 
 	inline static bool firstInit = true;
 	inline static bool shadowsSupported = false;

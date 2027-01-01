@@ -74,6 +74,7 @@ void CShadowHandler::Init()
 
 	shadowsLoaded = false;
 	inShadowPass = false;
+	shadowColorDirty = true;
 
 	shadowDepthTexture = 0;
 	shadowColorTexture = 0;
@@ -272,6 +273,7 @@ void CShadowHandler::LoadShadowGenShaders()
 		po->AttachShaderObject(sh->CreateShaderObject("GLSL/ShadowGenVertMapProg.glsl", versionDefs[0] + shadowGenProgDefines[SHADOWGEN_PROGRAM_MAP] + extraDefs, GL_VERTEX_SHADER));
 		po->AttachShaderObject(sh->CreateShaderObject("GLSL/ShadowGenFragProg.glsl"   , versionDefs[1] + shadowGenProgDefines[SHADOWGEN_PROGRAM_MAP] + extraDefs, GL_FRAGMENT_SHADER));
 		po->BindAttribLocation("vertexPos", 0);
+		po->BindAttribLocation("patchSquare", SHADOWGEN_MAP_PATCH_SQUARE_ATTRIB);
 		po->Link();
 		po->Enable();
 		po->SetUniform("alphaMaskTex", 0);
@@ -281,7 +283,6 @@ void CShadowHandler::LoadShadowGenShaders()
 			static_cast<float>(mapDims.mapx * SQUARE_SIZE), static_cast<float>(mapDims.mapy * SQUARE_SIZE),
 					   1.0f / (mapDims.mapx * SQUARE_SIZE),            1.0f / (mapDims.mapy * SQUARE_SIZE)
 		);
-		po->SetUniform("texSquare", 0, 0);
 		po->Disable();
 		po->Validate();
 
@@ -297,7 +298,6 @@ void CShadowHandler::LoadShadowGenShaders()
 				static_cast<float>(mapDims.mapx * SQUARE_SIZE), static_cast<float>(mapDims.mapy * SQUARE_SIZE),
 						   1.0f / (mapDims.mapx * SQUARE_SIZE),            1.0f / (mapDims.mapy * SQUARE_SIZE)
 			);
-			po->SetUniform("texSquare", 0, 0);
 			po->Disable();
 			po->Validate();
 		}
@@ -441,11 +441,20 @@ void CShadowHandler::DrawShadowPasses()
 	glEnable(GL_CULL_FACE);
 	glCullFace(GL_BACK);
 
-	eventHandler.DrawWorldShadow();
+	if (eventHandler.HasDrawWorldShadowClients()) {
+		eventHandler.DrawWorldShadow();
+		// its color writes are discarded, the buffer only holds the transparent-shadow layer
+		shadowColorDirty = true;
+	}
 
-	EnableColorOutput(true);
-	glClearColor(1.0f, 1.0f, 1.0f, 0.0f);
-	glClear(GL_COLOR_BUFFER_BIT);
+	if (shadowColorDirty) {
+		EnableColorOutput(true);
+		glClearColor(1.0f, 1.0f, 1.0f, 0.0f);
+		glClear(GL_COLOR_BUFFER_BIT);
+		shadowColorDirty = false;
+	}
+
+	// depth-only until the transparent pass
 	EnableColorOutput(false);
 
 	if ((shadowGenBits & SHADOWGEN_BIT_TREE) != 0) {
@@ -481,8 +490,12 @@ void CShadowHandler::DrawShadowPasses()
 
 	//transparent pass, comes last
 	if ((shadowGenBits & SHADOWGEN_BIT_PROJ) != 0) {
-		projectileDrawer->DrawShadowTransparent();
-		eventHandler.DrawShadowPassTransparent();
+		shadowColorDirty |= projectileDrawer->DrawShadowTransparent();
+
+		if (eventHandler.HasDrawShadowPassTransparentClients()) {
+			eventHandler.DrawShadowPassTransparent();
+			shadowColorDirty = true;
+		}
 	}
 
 	glPopAttrib();
@@ -641,7 +654,10 @@ void CShadowHandler::CreateShadows()
 	glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 	glDepthMask(GL_TRUE);
 	glEnable(GL_DEPTH_TEST);
+
+	// the color buffer is cleared in DrawShadowPasses, when needed
 	glClear(GL_DEPTH_BUFFER_BIT);
+	EnableColorOutput(false);
 
 
 	//flickers without it. Why?
@@ -653,7 +669,9 @@ void CShadowHandler::CreateShadows()
 		DrawShadowPasses();
 
 	CCameraHandler::SetActiveCamera(prvCam->GetCamType());
-	prvCam->Update();
+	// only the GL matrices need restoring; the camera itself was fully
+	// updated earlier this frame (Game::UpdateUnsynced) and is unchanged
+	prvCam->Update({false, false, false, false, false});
 
 
 	glShadeModel(GL_SMOOTH);
