@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <nowide/cstdio.hpp>
 
+#ifdef __APPLE__
+#include <SDL_keycode.h>
+#endif
+
 #include "KeyBindings.h"
 #include "KeyCodes.h"
 #include "ScanCodes.h"
@@ -456,6 +460,19 @@ ActionList CKeyBindings::GetActionList(const CKeyChain& kc, const CKeyChain& sc)
 	FilterByKeychain(GetActionList(sc.back(), true), sc, sList);
 
 	MergeActionListsByTrigger(kList, sList, merged);
+
+#ifdef __APPLE__
+	// German Mac keyboards can report the caret left of 1 as the ISO extra
+	// key. Preserve explicit bindings and the actual key/scan state for Lua.
+	if (merged.empty() && kc.back().Key() == SDLK_CARET && sc.back().Key() == SDL_SCANCODE_NONUSBACKSLASH) {
+		// Include repeated presses so double-tap bindings work too.
+		CKeyChain grave = sc;
+		for (auto it = grave.rbegin(); it != grave.rend() && it->Key() == SDL_SCANCODE_NONUSBACKSLASH; ++it)
+			*it = CKeySet(SDL_SCANCODE_GRAVE, it->Mod(), CKeySet::KSScanCode);
+
+		return GetActionList(kc, grave);
+	}
+#endif
 
 	if (debugEnabled) {
 		LOG(
