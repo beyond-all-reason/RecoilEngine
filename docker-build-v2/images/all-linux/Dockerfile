@@ -50,7 +50,7 @@ RUN curl -fsSL https://wayland.freedesktop.org/releases/wayland-1.19.0.tar.xz -o
  && tar xf wayland.tar.xz \
  && cd wayland-1.19.0 \
  && ./configure CC=gcc-13 CXX=g++-13 --disable-documentation --disable-dtd-validation \
- && make -j$(nproc) && make install \
+ && make -j$(nproc) && make install && ldconfig \
  && cd .. && rm -rf wayland.tar.xz wayland-1.19.0
 
 # Build SDL3 from source (Ubuntu 18.04 has no SDL3 package)
