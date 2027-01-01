@@ -1,0 +1,10 @@
+/* The functions that the C AI interface looks up. All but handleEvent are optional; the * makes linkers accept that. */
+{
+	global:
+		handleEvent;
+		init*;
+		release*;
+		getLevelOfSupportFor*;
+	local:
+		*;
+};

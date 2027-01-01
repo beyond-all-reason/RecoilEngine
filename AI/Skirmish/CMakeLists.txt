@@ -42,6 +42,13 @@ foreach    (skirmishAIDir ${SKIRMISH_AI_DIRS})
 	add_subdirectory(${skirmishAIDir})
 	if (TARGET ${skirmishAIDir})
 		list(APPEND DEPS_AI_SKIRMISH ${skirmishAIDir})
+		# Export only the functions that the AI interface looks up. The AIs contain a static libstdc++:
+		# exported, its locale IDs (STB_GNU_UNIQUE) are shared with every other libstdc++ in the process,
+		# and the engine's operator new and std templates replace some of the AI's own.
+		if (UNIX AND NOT APPLE AND NOT MINGW)
+			target_link_options(${skirmishAIDir} PRIVATE "LINKER:--version-script=${SKIRMISH_SRC}/exports.map")
+			set_property(TARGET ${skirmishAIDir} APPEND PROPERTY LINK_DEPENDS "${SKIRMISH_SRC}/exports.map")
+		endif ()
 		# Vendored Skirmish AI submodules (e.g. BARb, CircuitAI) don't compile
 		# cleanly under modern compilers; suppress the warnings here rather
 		# than patching the submodule CMakeLists.
