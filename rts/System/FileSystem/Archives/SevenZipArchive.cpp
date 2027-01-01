@@ -276,7 +276,7 @@ void CSevenZipArchive::OpenArchive(int tnum)
 	lookStream.buf = static_cast<Byte*>(ISzAlloc_Alloc(&allocImp, INPUT_BUF_SIZE));
 	assert(lookStream.buf != NULL);
 	lookStream.bufSize = INPUT_BUF_SIZE;
-	LookToRead2_Init(&lookStream);
+	LookToRead2_INIT(&lookStream);
 
 	auto& db = perThreadData[tnum]->db;
 	SzArEx_Init(&db);
