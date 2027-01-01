@@ -404,7 +404,7 @@ void CAirCAI::ExecuteAttack(Command& c)
 		if (orderTarget != nullptr) {
 			if (SkipCrashingTarget(orderTarget)) {
 				owner->DropCurrentAttackTarget();
-				StopMoveAndFinishCommand();
+				FinishAttackOnCrashingTarget(orderTarget);
 				return;
 			}
 			if (!(c.GetOpts() & ALT_KEY) && SkipParalyzeTarget(orderTarget)) {
@@ -424,7 +424,7 @@ void CAirCAI::ExecuteAttack(Command& c)
 				return;
 			}
 			if (targetUnit == owner) {
-				StopMoveAndFinishCommand();
+				StopMoveAndFinishCommand(true);
 				return;
 			}
 			if (targetUnit->GetTransporter() != nullptr && !modInfo.targetableTransportedUnits) {
@@ -432,7 +432,7 @@ void CAirCAI::ExecuteAttack(Command& c)
 				return;
 			}
 			if (SkipCrashingTarget(targetUnit)) {
-				StopMoveAndFinishCommand();
+				FinishAttackOnCrashingTarget(targetUnit);
 				return;
 			}
 
@@ -550,11 +550,11 @@ bool CAirCAI::IsValidTarget(const CUnit* enemy, CWeapon* weapon) const {
 
 
 
-void CAirCAI::FinishCommand()
+void CAirCAI::FinishCommand(bool dontRepeat)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	targetAge = 0;
-	CCommandAI::FinishCommand();
+	CCommandAI::FinishCommand(dontRepeat);
 }
 
 void CAirCAI::BuggerOff(const float3& pos, float radius)
