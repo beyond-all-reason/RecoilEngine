@@ -58,6 +58,8 @@ public:
 	void AddIncomingProjectile(int projID) { incomingProjectileIDs.push_back(projID); }
 
 public:
+	/// Eligibility for a regular attack order, independent of the attacker's current state.
+	bool CanTargetUnit(const CUnit& target) const;
 	/// test if the weapon is able to attack an enemy/mapspot just by its properties (no range check, no FreeLineOfFire check, ...)
 	virtual bool TestTarget(const float3& pos, const SWeaponTarget& trg) const;
 	/// test if the enemy/mapspot is in range/angle
