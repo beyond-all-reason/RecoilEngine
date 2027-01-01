@@ -15,6 +15,9 @@ namespace MacKeyboard {
 	void Init();
 
 	bool SwapsCommandOption();
+	// The text shortcut applies only while dispatching the current key down.
+	extern bool commandEdit;
+	bool IsCommandEdit(const SDL_Keysym& key);
 	// This exchange is its own inverse, including for synthetic key releases.
 	SDL_Scancode SwapCommandOption(SDL_Scancode code);
 	void TranslateEvent(SDL_Event& event);

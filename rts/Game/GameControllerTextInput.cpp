@@ -4,6 +4,9 @@
 #include <SDL2/SDL_keyboard.h>
 
 #include "GameControllerTextInput.h"
+#ifdef __APPLE__
+#include "System/Platform/Mac/Keyboard.h"
+#endif
 #include "Action.h"
 #include "ConsoleHistory.h"
 #include "Game.h"
@@ -417,6 +420,14 @@ bool GameControllerTextInput::ConsumePressedKey(int keyCode, int scanCode, const
 	RECOIL_DETAILED_TRACY_ZONE;
 	if (!userWriting)
 		return false;
+
+#ifdef __APPLE__
+	if (MacKeyboard::commandEdit && keyCode == SDLK_v) {
+		PasteClipboard();
+		ignoreNextChar = true;
+		return true;
+	}
+#endif
 
 	for (const Action& action: actions) {
 		if (!ProcessKeyPressAction(action))

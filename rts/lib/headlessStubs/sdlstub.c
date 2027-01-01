@@ -379,6 +379,10 @@ extern DECLSPEC void SDLCALL SDL_SetTextInputRect(SDL_Rect *rect) {
 extern DECLSPEC void SDLCALL SDL_StartTextInput(void) {
 }
 
+extern DECLSPEC SDL_bool SDLCALL SDL_IsTextInputActive(void) {
+	return SDL_FALSE;
+}
+
 extern DECLSPEC void SDLCALL SDL_StopTextInput(void) {
 }
 

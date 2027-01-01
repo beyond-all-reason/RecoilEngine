@@ -59,6 +59,25 @@ bool SwapsCommandOption()
 	return swapCommandOption;
 }
 
+bool commandEdit = false;
+
+bool IsCommandEdit(const SDL_Keysym& key)
+{
+	// After the swap, physical Command is the logical Alt key.
+	if (!swapCommandOption || !commandAsCtrl || !(key.mod & KMOD_ALT) || (key.mod & (KMOD_CTRL | KMOD_GUI | KMOD_SHIFT)))
+		return false;
+
+	switch (key.sym) {
+		case SDLK_a:
+		case SDLK_c:
+		case SDLK_x:
+		case SDLK_v:
+			return SDL_IsTextInputActive();
+		default:
+			return false;
+	}
+}
+
 SDL_Scancode SwapCommandOption(SDL_Scancode code)
 {
 	if (!swapCommandOption)

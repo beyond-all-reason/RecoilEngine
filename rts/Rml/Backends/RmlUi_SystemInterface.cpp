@@ -38,6 +38,7 @@
 
 #ifdef __APPLE__
 #include <System/Platform/Mac/Keyboard.h>
+#include <RmlUi/Core/Element.h>
 #endif
 
 RmlSystemInterface::RmlSystemInterface()
@@ -139,7 +140,15 @@ void RmlSystemInterface::ClearDocumentPathRequests(const Rml::String& document_p
 
 bool RmlSDLRecoil::EventKeyDown(Rml::Context* context, Rml::Input::KeyIdentifier key)
 {
-	bool result = context->ProcessKeyDown(key, GetKeyModifierState());
+	int mods = GetKeyModifierState();
+#ifdef __APPLE__
+	if (MacKeyboard::commandEdit) {
+		const auto* focus = context->GetFocusElement();
+		if (focus && (focus->GetTagName() == "input" || focus->GetTagName() == "textarea"))
+			mods = (mods & ~(Rml::Input::KM_ALT | Rml::Input::KM_SHIFT)) | Rml::Input::KM_CTRL;
+	}
+#endif
+	bool result = context->ProcessKeyDown(key, mods);
 	if (key == Rml::Input::KI_RETURN || key == Rml::Input::KI_NUMPADENTER)
 		result &= context->ProcessTextInput('\n');
 	return result;
