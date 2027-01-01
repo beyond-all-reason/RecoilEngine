@@ -13,6 +13,7 @@
 #include "Sim/Units/Unit.h"
 #include "Sim/Units/UnitHandler.h"
 #include "System/Matrix44f.h"
+#include "System/SpringMath.h"
 
 #include "System/Misc/TracyDefs.h"
 
@@ -214,7 +215,9 @@ CMatrix44f CProjectile::GetTransformMatrix(bool offsetPos) const {
 		xdir = dir.cross(UpVector);
 		xdir.SafeANormalize();
 	} else {
-		xdir.x = 1.0f;
+		// close to vertical; must stay perpendicular to dir, or the result is not a rotation
+		xdir = dir.cross(FwdVector) * Sign(dir.y);
+		xdir.SafeANormalize();
 	}
 
 	ydir = xdir.cross(dir);
