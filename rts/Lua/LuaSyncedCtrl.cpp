@@ -3605,7 +3605,7 @@ int LuaSyncedCtrl::SetUnitFlanking(lua_State* L)
 /***
  * @function Spring.SetUnitPhysicalStateBit
  * @param unitID UnitID
- * @param Physical number[bit] state bit
+ * @param mask integer Physical state bitmask, e.g. 128 for flying (`1 << 7`)
  * @return nil
  */
 int LuaSyncedCtrl::SetUnitPhysicalStateBit(lua_State* L)

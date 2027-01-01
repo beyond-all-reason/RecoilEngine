@@ -74,7 +74,7 @@ These are the important directories:
 - `README.md`: You are here!
 
 [Hugo]: https://gohugo.io/
-[lua-doc-extractor]: https://github.com/rhys-vdw/lua-doc-extractor
+[lua-doc-extractor]: https://github.com/rhys-vdw/lua-doc-extractor-rs
 [emmylua_doc_cli]: https://github.com/EmmyLuaLs/emmylua-analyzer-rust/tree/main/crates/emmylua_doc_cli
 [mise]: https://mise.jdx.dev
 [Install mise]: https://mise.jdx.dev/installing-mise.html
