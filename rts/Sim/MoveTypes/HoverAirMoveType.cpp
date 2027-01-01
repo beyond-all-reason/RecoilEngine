@@ -14,6 +14,7 @@
 #include "Sim/Units/Unit.h"
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Units/CommandAI/CommandAI.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 #include "System/Matrix44f.h"
 #include "System/SpringHash.h"
@@ -671,9 +672,11 @@ void CHoverAirMoveType::UpdateHeading()
 	const short deltaHeading = refHeading - owner->heading;
 
 	if (deltaHeading > 0) {
-		owner->AddHeading(std::min(deltaHeading, short( turnRate)), owner->IsOnGround(), false, 0.0f);
+		const short turn = spring::SyncedFloatToShort(turnRate);
+		owner->AddHeading(std::min(deltaHeading, turn), owner->IsOnGround(), false, 0.0f);
 	} else {
-		owner->AddHeading(std::max(deltaHeading, short(-turnRate)), owner->IsOnGround(), false, 0.0f);
+		const short turn = spring::SyncedFloatToShort(-turnRate);
+		owner->AddHeading(std::max(deltaHeading, turn), owner->IsOnGround(), false, 0.0f);
 	}
 }
 

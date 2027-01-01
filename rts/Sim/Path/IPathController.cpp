@@ -1,6 +1,7 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 #include "IPathController.h"
 #include "Sim/Units/Unit.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 
 float GMTDefaultPathController::GetDeltaSpeed(
@@ -54,9 +55,9 @@ short GMTDefaultPathController::GetDeltaHeading(
 	short deltaHeading = newHeading - oldHeading;
 
 	if (deltaHeading > 0) {
-		deltaHeading = std::min(deltaHeading, short( maxTurnRate));
+		deltaHeading = std::min(deltaHeading, spring::SyncedFloatToShort(maxTurnRate));
 	} else {
-		deltaHeading = std::max(deltaHeading, short(-maxTurnRate));
+		deltaHeading = std::max(deltaHeading, spring::SyncedFloatToShort(-maxTurnRate));
 	}
 
 	// no orientation changes if not on ground
@@ -79,7 +80,7 @@ short GMTDefaultPathController::GetDeltaHeading(
 	// add lookahead term to avoid overshooting target heading
 	// note that turnBrakeDist is always positive
 	const short brakeDistFactor = (absTurnSpeed >= maxTurnAccel);
-	const short brakeDist = FloatToHeading(turnBrakeDist * Sign(curTurnSpeed));
+	const short brakeDist = spring::SyncedFloatToShort(turnBrakeDist * Sign(curTurnSpeed));
 	const short stopTurnHeading = oldHeading + (brakeDist * brakeDistFactor);
 	const short curDeltaHeading = newHeading - stopTurnHeading;
 
@@ -91,7 +92,8 @@ short GMTDefaultPathController::GetDeltaHeading(
 
 	// less realistic to nullify speed in air, but saves headaches
 	// (high-turnrate units leaving the ground do not behave well)
-	return (*curTurnSpeedPtr = std::clamp(curTurnSpeed * (1 - owner->IsInAir()), -maxTurnSpeed, maxTurnSpeed));
+	*curTurnSpeedPtr = std::clamp(curTurnSpeed * (1 - owner->IsInAir()), -maxTurnSpeed, maxTurnSpeed);
+	return spring::SyncedFloatToShort(*curTurnSpeedPtr);
 }
 
 bool GMTDefaultPathController::IgnoreTerrain(const MoveDef& md, const float3& pos) const {
