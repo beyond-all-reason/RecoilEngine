@@ -198,6 +198,26 @@ CSevenZipArchive::~CSevenZipArchive()
 	}
 }
 
+void CSevenZipArchive::FreeBuffers()
+{
+	// every read holds one permit (see CBufferedArchive::GetFile), take all of them to keep readers out
+	for (uint32_t i = 0; i < parallelAccessNum; ++i)
+		sem->acquire();
+
+	// SzArEx_Extract() decodes the block again when it finds no buffer
+	for (auto& data : perThreadData) {
+		if (!data || data->outBuffer == nullptr)
+			continue;
+
+		ISzAlloc_Free(&allocImp, data->outBuffer);
+		data->outBuffer = nullptr;
+		data->outBufferSize = 0;
+		data->blockIndex = 0xFFFFFFFF;
+	}
+
+	sem->release(parallelAccessNum);
+}
+
 int CSevenZipArchive::GetFileImpl(uint32_t fid, std::vector<std::uint8_t>& buffer)
 {
 	assert(IsFileId(fid));

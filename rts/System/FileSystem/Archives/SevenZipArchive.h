@@ -48,6 +48,8 @@ public:
 	SFileInfo FileInfo(uint32_t fid) const override;
 
 	bool CheckForSolid() const override { return considerSolid; }
+
+	void FreeBuffers() override;
 protected:
 	int GetFileImpl(uint32_t fid, std::vector<std::uint8_t>& buffer) override;
 private:

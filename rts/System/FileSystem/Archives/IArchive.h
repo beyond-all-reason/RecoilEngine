@@ -138,6 +138,12 @@ public:
 	 * Fetches the (SHA512) hash of a file by its ID.
 	 */
 	virtual bool CalcHash(uint32_t fid, sha512::raw_digest& hash, std::vector<std::uint8_t>& fb);
+
+	/**
+	 * Frees memory that only makes further reads faster, the archive stays usable.
+	 * Called for a stashed map archive when another map is loaded.
+	 */
+	virtual void FreeBuffers() {}
 protected:
 	static uint32_t GetSpinningDiskParallelAccessNum();
 	auto AcquireSemaphoreScoped() const { // fake const
