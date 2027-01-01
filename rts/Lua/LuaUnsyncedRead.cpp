@@ -265,6 +265,7 @@ bool LuaUnsyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetMouseButtonsPressed);
 	REGISTER_LUA_CFUNC(GetMouseState);
 	REGISTER_LUA_CFUNC(GetMouseCursor);
+	REGISTER_LUA_CFUNC(GetDefaultCommandCursorEnabled);
 	REGISTER_LUA_CFUNC(GetMouseStartPosition);
 
 	REGISTER_LUA_CFUNC(GetKeyFromScanSymbol);
@@ -4125,6 +4126,20 @@ int LuaUnsyncedRead::GetMouseCursor(lua_State* L)
 	lua_pushsstring(L, mouse->GetCurrentCursor());
 	lua_pushnumber(L, mouse->GetCurrentCursorScale());
 	return 2;
+}
+
+
+/***
+ * Returns whether the engine looks up the default command for the hover cursor.
+ *
+ * @function Spring.GetDefaultCommandCursorEnabled
+ * @return boolean enabled True by default.
+ * @see Spring.SetDefaultCommandCursorEnabled
+ */
+int LuaUnsyncedRead::GetDefaultCommandCursorEnabled(lua_State* L)
+{
+	lua_pushboolean(L, guihandler == nullptr || guihandler->GetDefaultCommandCursorEnabled());
+	return 1;
 }
 
 

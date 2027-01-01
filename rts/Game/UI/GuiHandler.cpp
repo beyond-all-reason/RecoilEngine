@@ -1142,11 +1142,11 @@ void CGuiHandler::SetCursorIcon() const
 		}
 	}
 	else if (!useMinimap || minimap->FullProxy()) {
-		int defcmd;
+		int defcmd = -1;
 
 		if (mouse->buttons[SDL_BUTTON_RIGHT].pressed && ((activeReceiver == this) || (minimap->ProxyMode()))) {
 			defcmd = defaultCmdMemory;
-		} else {
+		} else if (defaultCommandCursorEnabled) {
 			defcmd = GetDefaultCommand(mouse->lastx, mouse->lasty);
 		}
 
