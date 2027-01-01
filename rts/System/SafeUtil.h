@@ -51,7 +51,8 @@ namespace spring {
 		return (a / b);
 	}
 
-	// Keep the signed minimum unchanged: its magnitude cannot be represented in T.
+	/// Keep the signed minimum when its magnitude cannot be represented in T.
+	/// For example, spring::abs(-3) == 3 and spring::abs(INT_MIN) == INT_MIN.
 	template<std::signed_integral T>
 	constexpr T abs(T value)
 	{
@@ -61,6 +62,8 @@ namespace spring {
 	// INT_MAX rounds up to this first positive float outside the int range.
 	inline constexpr float FLOAT_TO_INT_EXCLUSIVE_LIMIT = 0x1p31f;
 
+	/// Truncate toward zero and clamp to [minValue, maxValue]. NaN maps to minValue.
+	/// For example, ClampFloatToInt(12.75f, 0, 10) == 10.
 	constexpr int ClampFloatToInt(float value, int minValue, int maxValue)
 	{
 		// Clamp as integers so bounds beyond 2^24 stay exact.
@@ -71,17 +74,40 @@ namespace spring {
 		return (value > 0.0f) ? maxValue : minValue;
 	}
 
-	// Match x86 CVTTSS2SI. The fallback also gives the correct result for INT_MIN.
+	/// Truncate toward zero and saturate to the int range. NaN maps to zero.
+	/// For example, SyncedFloatToInt(-3.75f) == -3 and SyncedFloatToInt(0x1p31f) == INT_MAX.
 	constexpr int SyncedFloatToInt(float value)
+	{
+		using Limits = std::numeric_limits<int>;
+		return std::isnan(value) ? 0 : ClampFloatToInt(value, Limits::min(), Limits::max());
+	}
+
+	/// Saturate turn rates to the short range and truncate toward zero. NaN means no turn.
+	/// For example, SyncedFloatToShort(65535.75f) == 32767.
+	constexpr short SyncedFloatToShort(float value)
+	{
+		// Both short limits are exactly representable as floats.
+		constexpr float MIN_VALUE = std::numeric_limits<short>::min();
+		constexpr float MAX_VALUE = std::numeric_limits<short>::max();
+		return std::isnan(value) ? 0 : static_cast<short>(std::clamp(value, MIN_VALUE, MAX_VALUE));
+	}
+
+	/// Match x86 CVTTSS2SI on every platform. Overflow and NaN yield INT_MIN.
+	/// This also keeps invalid IDs and coordinates out of nonnegative index ranges.
+	/// Lua relies on the low bits, e.g. (X86FloatToInt(0x1p32f) & 0xFFFFFF) == 0.
+	constexpr int X86FloatToInt(float value)
 	{
 		return (std::abs(value) < FLOAT_TO_INT_EXCLUSIVE_LIMIT)
 			? static_cast<int>(value)
 			: std::numeric_limits<int>::min();
 	}
 
-	constexpr short SyncedFloatToShort(float value)
+	/// Keep the low 16 bits for circular headings and packed coordinates.
+	/// TruncateFloatToShort(65535.75f) == -1 and TruncateFloatToShort(65536.0f) == 0.
+	/// Overflow of the intermediate int and NaN yield zero.
+	constexpr short TruncateFloatToShort(float value)
 	{
-		return static_cast<short>(SyncedFloatToInt(value));
+		return static_cast<short>(X86FloatToInt(value));
 	}
 
 	// Updated version of https://stackoverflow.com/questions/49658182/does-c-have-an-equivalent-boostnumeric-castdesttypesourcetype

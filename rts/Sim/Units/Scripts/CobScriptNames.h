@@ -38,7 +38,7 @@ enum {
 	COBFN_TransportPickup,      // in: unit->id
 	COBFN_StartUnload,          // -
 	COBFN_EndTransport,         // -
-	COBFN_TransportDrop,        // in: unit->id, in: PACKXZ(pos.x, pos.z)
+	COBFN_TransportDrop,        // in: unit->id, in: PackXZ(pos.x, pos.z)
 	COBFN_SetMaxReloadTime,     // in: maxReloadTime
 	COBFN_StartBuilding,        // BUILDER: in: h-heading, in: p-pitch; FACTORY: -
 	COBFN_StopBuilding,         // -

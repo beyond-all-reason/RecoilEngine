@@ -3,11 +3,23 @@
 #ifndef COB_INSTANCE_H
 #define COB_INSTANCE_H
 
+#include <cstdint>
+
 #include "UnitScript.h"
 #include "Sim/Units/Unit.h"
+#include "System/SafeUtil.h"
 
 
-#define PACKXZ(x,z) (((int)(x) << 16)+((int)(z) & 0xffff))
+inline int PackXZ(int x, int z)
+{
+	return static_cast<int>((static_cast<std::uint32_t>(x) << 16) | (static_cast<std::uint32_t>(z) & 0xffffu));
+}
+
+inline int PackXZ(float x, float z)
+{
+	return PackXZ(spring::TruncateFloatToShort(x), spring::TruncateFloatToShort(z));
+}
+
 #define UNPACKX(xz) ((signed short)((std::uint32_t)(xz) >> 16))
 #define UNPACKZ(xz) ((signed short)((std::uint32_t)(xz) & 0xffff))
 

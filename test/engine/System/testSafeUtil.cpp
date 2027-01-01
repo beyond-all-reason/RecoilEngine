@@ -40,26 +40,70 @@ TEST_CASE("ClampFloatToInt")
 	CHECK(spring::ClampFloatToInt(std::numeric_limits<float>::quiet_NaN(), 1, 128) == 1);
 }
 
-TEST_CASE("Synced integer conversion truncates and uses INT_MIN for invalid values")
+TEST_CASE("SyncedFloatToInt truncates and saturates")
 {
 	constexpr int MIN_VALUE = std::numeric_limits<int>::min();
+	constexpr int MAX_VALUE = std::numeric_limits<int>::max();
 	CHECK(spring::SyncedFloatToInt(-3.75f) == -3);
+	CHECK(spring::SyncedFloatToInt(3.75f) == 3);
 	CHECK(spring::SyncedFloatToInt(-2147483520.0f) == -2147483520);
 	CHECK(spring::SyncedFloatToInt(2147483520.0f) == 2147483520);
-	CHECK(spring::SyncedFloatToInt(spring::FLOAT_TO_INT_EXCLUSIVE_LIMIT) == MIN_VALUE);
+	CHECK(spring::SyncedFloatToInt(spring::FLOAT_TO_INT_EXCLUSIVE_LIMIT) == MAX_VALUE);
 	CHECK(spring::SyncedFloatToInt(-spring::FLOAT_TO_INT_EXCLUSIVE_LIMIT) == MIN_VALUE);
 	CHECK(spring::SyncedFloatToInt(-2147483904.0f) == MIN_VALUE);
 	CHECK(spring::SyncedFloatToInt(-std::numeric_limits<float>::infinity()) == MIN_VALUE);
-	CHECK(spring::SyncedFloatToInt(std::numeric_limits<float>::infinity()) == MIN_VALUE);
-	CHECK(spring::SyncedFloatToInt(std::numeric_limits<float>::quiet_NaN()) == MIN_VALUE);
+	CHECK(spring::SyncedFloatToInt(std::numeric_limits<float>::infinity()) == MAX_VALUE);
 }
 
-TEST_CASE("Synced headings wrap after conversion to int")
+TEST_CASE("SyncedFloatToShort truncates and saturates")
 {
-	CHECK(spring::SyncedFloatToShort(32768.0f) == -32768);
-	CHECK(spring::SyncedFloatToShort(-32769.0f) == 32767);
-	CHECK(spring::SyncedFloatToShort(65535.75f) == -1);
-	CHECK(spring::SyncedFloatToShort(65536.0f) == 0);
-	CHECK(spring::SyncedFloatToShort(spring::FLOAT_TO_INT_EXCLUSIVE_LIMIT) == 0);
-	CHECK(spring::SyncedFloatToShort(std::numeric_limits<float>::quiet_NaN()) == 0);
+	constexpr short MIN_VALUE = std::numeric_limits<short>::min();
+	constexpr short MAX_VALUE = std::numeric_limits<short>::max();
+	CHECK(spring::SyncedFloatToShort(0.0f) == 0);
+	CHECK(spring::SyncedFloatToShort(-3.75f) == -3);
+	CHECK(spring::SyncedFloatToShort(3.75f) == 3);
+	CHECK(spring::SyncedFloatToShort(-32768.0f) == MIN_VALUE);
+	CHECK(spring::SyncedFloatToShort(32767.0f) == MAX_VALUE);
+	CHECK(spring::SyncedFloatToShort(32767.75f) == MAX_VALUE);
+	CHECK(spring::SyncedFloatToShort(32768.0f) == MAX_VALUE);
+	CHECK(spring::SyncedFloatToShort(-32769.0f) == MIN_VALUE);
+	CHECK(spring::SyncedFloatToShort(65535.75f) == MAX_VALUE);
+	CHECK(spring::SyncedFloatToShort(65536.0f) == MAX_VALUE);
+	CHECK(spring::SyncedFloatToShort(-spring::FLOAT_TO_INT_EXCLUSIVE_LIMIT) == MIN_VALUE);
+	CHECK(spring::SyncedFloatToShort(spring::FLOAT_TO_INT_EXCLUSIVE_LIMIT) == MAX_VALUE);
+	CHECK(spring::SyncedFloatToShort(-std::numeric_limits<float>::infinity()) == MIN_VALUE);
+	CHECK(spring::SyncedFloatToShort(std::numeric_limits<float>::infinity()) == MAX_VALUE);
+}
+
+TEST_CASE("Synced conversions map NaN to zero for both widths")
+{
+	constexpr float NAN_VALUE = std::numeric_limits<float>::quiet_NaN();
+	for (const float value: {NAN_VALUE, -NAN_VALUE}) {
+		CHECK(spring::SyncedFloatToInt(value) == 0);
+		CHECK(spring::SyncedFloatToShort(value) == 0);
+	}
+}
+
+TEST_CASE("X86FloatToInt preserves the script conversion result")
+{
+	constexpr int MIN_VALUE = std::numeric_limits<int>::min();
+	CHECK(spring::X86FloatToInt(-3.75f) == -3);
+	CHECK(spring::X86FloatToInt(2147483520.0f) == 2147483520);
+	CHECK(spring::X86FloatToInt(spring::FLOAT_TO_INT_EXCLUSIVE_LIMIT) == MIN_VALUE);
+	CHECK((spring::X86FloatToInt(0x1p32f) & 0xFFFFFF) == 0);
+	CHECK(spring::X86FloatToInt(-2147483904.0f) == MIN_VALUE);
+	CHECK(spring::X86FloatToInt(std::numeric_limits<float>::infinity()) == MIN_VALUE);
+	CHECK(spring::X86FloatToInt(std::numeric_limits<float>::quiet_NaN()) == MIN_VALUE);
+}
+
+TEST_CASE("TruncateFloatToShort wraps after conversion to int")
+{
+	CHECK(spring::TruncateFloatToShort(-3.75f) == -3);
+	CHECK(spring::TruncateFloatToShort(32768.0f) == -32768);
+	CHECK(spring::TruncateFloatToShort(-32769.0f) == 32767);
+	CHECK(spring::TruncateFloatToShort(65535.75f) == -1);
+	CHECK(spring::TruncateFloatToShort(65536.0f) == 0);
+	CHECK(spring::TruncateFloatToShort(spring::FLOAT_TO_INT_EXCLUSIVE_LIMIT) == 0);
+	CHECK(spring::TruncateFloatToShort(std::numeric_limits<float>::infinity()) == 0);
+	CHECK(spring::TruncateFloatToShort(std::numeric_limits<float>::quiet_NaN()) == 0);
 }
