@@ -173,7 +173,9 @@ public:
 
 	bool IsDead() const { return isDead; }
 	// Individual callers still test LOS, category, allegiance, etc. separately.
-	bool IsTargetable() const { return (!isDead || modInfo.fireAtKilled); }
+	bool IsTargetable() const {
+		return (!isDead || modInfo.fireAtKilled) && (!IsCrashing() || modInfo.fireAtCrashing);
+	}
 	bool CanTakeDamage() const { return (!isDead && !IsCrashing() && !IsInVoid()); }
 	bool CanChangeTeam() const { return !isDead; }
 	bool CanAcceptBuildPower() const { return (!isDead && !IsCrashing()); }

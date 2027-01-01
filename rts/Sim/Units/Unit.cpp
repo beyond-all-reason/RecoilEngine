@@ -1836,7 +1836,7 @@ bool CUnit::AttackUnit(CUnit* targetUnit, bool isUserTarget, bool wantManualFire
 
 	bool ret = false;
 	for (CWeapon* w: weapons) {
-		ret |= w->Attack(curTarget);
+		ret |= w->CanUseUnitTarget() ? w->Attack(curTarget) : w->TryTarget(curTarget);
 	}
 	return ret;
 }
@@ -1867,7 +1867,7 @@ void CUnit::DropCurrentAttackTarget()
 		DeleteDeathDependence(curTarget.unit, DEPENDENCE_TARGET);
 
 	for (CWeapon* w: weapons) {
-		if (w->GetCurrentTarget() == curTarget)
+		if (w->CanUseUnitTarget() && w->GetCurrentTarget() == curTarget)
 			w->DropCurrentTarget();
 	}
 
