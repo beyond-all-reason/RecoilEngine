@@ -195,6 +195,10 @@ void CReadMap::Serialize(creg::ISerializer* s)
 void CReadMap::SerializeMapChangesBeforeMatch(creg::ISerializer* s)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
+	// reading writes to the original heightmap
+	if (!s->IsWriting())
+		KeepMapFileHeightMap();
+
 	SerializeMapChanges(s, GetMapFileHeightMapSynced(), const_cast<float*>(GetOriginalHeightMapSynced()));
 }
 
@@ -338,8 +342,9 @@ void CReadMap::Initialize()
 		loadscreen->SetLoadMessage(loadMsg);
 	}
 
+	// filled by KeepMapFileHeightMap, if ever
 	mapFileHeightMap.clear();
-	mapFileHeightMap.resize(mapDims.mapxp1 * mapDims.mapyp1);
+	mapFileHeightMap.shrink_to_fit();
 	originalHeightMap.clear();
 	originalHeightMap.resize(mapDims.mapxp1 * mapDims.mapyp1);
 	faceNormalsSynced.clear();
@@ -421,11 +426,6 @@ void CReadMap::Initialize()
 void CReadMap::InitHeightBounds()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	const float* heightmap = GetCornerHeightMapSynced();
-	for (int i = 0; i < (mapDims.mapxp1 * mapDims.mapyp1); ++i) {
-		mapFileHeightMap[i] = heightmap[i];
-	}
-
 	LoadOriginalHeightMapAndChecksum();
 }
 

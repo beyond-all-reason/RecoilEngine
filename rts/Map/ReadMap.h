@@ -165,7 +165,10 @@ public:
 
 
 	/// synced only
-	const float* GetMapFileHeightMapSynced() const { return &mapFileHeightMap[0]; }
+	/// the heightmap as the map file has it; the same memory as the original heightmap until that one is changed
+	const float* GetMapFileHeightMapSynced() const { return mapFileHeightMap.empty() ? &originalHeightMap[0] : &mapFileHeightMap[0]; }
+	/// sets the original heightmap aside as the map file's one; has to happen before the original heightmap is first written to
+	void KeepMapFileHeightMap() { if (mapFileHeightMap.empty()) mapFileHeightMap = originalHeightMap; }
 	const float* GetOriginalHeightMapSynced() const { return &originalHeightMap[0]; }
 	const float* GetCenterHeightMapSynced() const { return &centerHeightMap[0]; }
 	const float* GetMaxHeightMapSynced() const { return &maxHeightMap[0]; }
@@ -257,7 +260,7 @@ protected:
 
 	// note: intentionally declared static, s.t. repeated reloading to the same
 	// (or any smaller) map does not fragment the heap which invites bad_alloc's
-	static std::vector<float> mapFileHeightMap;			// raw heightMap unmodified from the map file
+	static std::vector<float> mapFileHeightMap;			// raw heightMap unmodified from the map file; empty while originalHeightMap still equals it
 	static std::vector<float> originalHeightMap;        //< size: (mapx+1)*(mapy+1) (per vertex) [SYNCED, does NOT update on terrain deformation]
 	static std::vector<float> centerHeightMap;          //< size: (mapx  )*(mapy  ) (per face) [SYNCED, updates on terrain deformation]
 	static std::array<std::vector<float>, numHeightMipMaps - 1> mipCenterHeightMaps;
@@ -322,6 +325,7 @@ inline float CReadMap::SetHeight(const int idx, const float h, const int add) {
 
 inline float CReadMap::AddOriginalHeight(const int idx, const float a) { return SetOriginalHeight(idx, a, 1); }
 inline float CReadMap::SetOriginalHeight(const int idx, const float h, const int add) {
+	KeepMapFileHeightMap();
 	return SetHeightValue((*originalHeightMapPtr)[idx], idx, h, add);
 }
 
