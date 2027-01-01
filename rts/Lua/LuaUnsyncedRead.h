@@ -1,7 +1,6 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
-#ifndef LUA_UNSYNCED_INFO_H
-#define LUA_UNSYNCED_INFO_H
+#pragma once
 
 struct lua_State;
 
@@ -246,6 +245,3 @@ class LuaUnsyncedRead {
 
 		static int SolveNURBSCurve(lua_State* L);
 };
-
-
-#endif /* LUA_UNSYNCED_INFO_H */
