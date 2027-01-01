@@ -604,6 +604,28 @@ bool CMobileCAI::IsValidTarget(const CUnit* enemy, CWeapon* weapon) const {
 	return false;
 }
 
+
+static bool IsTargetingGuard(const CUnit* guardee, const CUnit* guard)
+{
+	if (guardee->immobile || !teamHandler.AlliedTeams(guardee->team, guard->team))
+		return false;
+
+	const auto& orders = guardee->commandAI->commandQue;
+	if (orders.empty())
+		return false;
+
+	const Command& cmd = orders.front();
+	int targetIndex;
+	if (cmd.IsObjectCommand(targetIndex))
+		return cmd.GetParam(targetIndex) == guard->id;
+
+	// Builder suborders can also carry the original area after the target ID.
+	if (cmd.GetNumParams() != 5 || cmd.GetParam(0) != guard->id)
+		return false;
+
+	return cmd.GetID() == CMD_REPAIR || cmd.GetID() == CMD_RECLAIM;
+}
+
 /**
 * @brief Executes the guard command c
 */
@@ -649,6 +671,14 @@ void CMobileCAI::ExecuteGuard(Command& c)
 	float3 goalPos = owner->pos;
 	float3 deltaPos = guardee->pos - owner->pos;
 	const float sqrGuardDistance = deltaPos.SqLength2D();
+	const bool inGuardingRange = sqrGuardDistance < sqrMovingProximityGoal;
+
+	// Matching a unit approaching us can keep us permanently out of its reach.
+	if (inGuardingRange && IsTargetingGuard(guardee, owner)) {
+		StopSlowGuard();
+		StopMove();
+		return;
+	}
 
 	auto resetGoalIfNeeded = [&](const float3& newGoalPos) {
 		// No idea what exactly this is for, best not to touch until investigated.
@@ -674,7 +704,6 @@ void CMobileCAI::ExecuteGuard(Command& c)
 		return;
 	}
 
-	const bool inGuardingRange = sqrGuardDistance < sqrMovingProximityGoal;
 	if (inGuardingRange) {
 		StartSlowGuard(guardee->speed.w);
 		goalPos = owner->pos + guardee->speed * movingIntervalMultiplier * GAME_SPEED;
