@@ -413,7 +413,9 @@ void CSound::DeviceChanged(uint32_t sdlDeviceIndex, bool added)
 {
 	// handles SDL_AUDIODEVICEREMOVED and SDL_AUDIODEVICEADDED
 
-	if (!hasAlcSoftLoopBack)
+	// When startup falls back to OpenAL, retrying SDL on each ADDED event
+	// can queue another batch of ADDED events and keep the main thread busy.
+	if (!sdlOutput)
 		return;
 
 	// sdlDeviceIndex is an instance id for REMOVED events but a device index for ADDED ones
@@ -437,12 +439,15 @@ void CSound::ReopenSdlDevice()
 	// also how a snd_device change is applied while SDL plays our output
 	std::lock_guard<spring::recursive_mutex> lck(soundMutex);
 
-	LOG("[Sound::%s] Pausing audio", __func__);
-	SDL_PauseAudioDevice(sdlDeviceID, 1); // stop SDL-callback 'RenderSDLSamples'
+	// An ADDED event can retry a failed reopen with no device to close.
+	if (sdlDeviceID != 0) {
+		LOG("[Sound::%s] Pausing audio", __func__);
+		SDL_PauseAudioDevice(sdlDeviceID, 1); // stop SDL-callback 'RenderSDLSamples'
 
-	LOG("[Sound::%s] Closing audio device", __func__);
-	SDL_CloseAudioDevice(sdlDeviceID);
-	sdlDeviceID = 0;
+		LOG("[Sound::%s] Closing audio device", __func__);
+		SDL_CloseAudioDevice(sdlDeviceID);
+		sdlDeviceID = 0;
+	}
 
 	LOG("[Sound::%s] Attempt to reopen device", __func__);
 	std::string configDeviceName;
@@ -455,6 +460,7 @@ void CSound::ReopenSdlDevice()
 		LOG("[Sound::%s] Reopening device failed", __func__);
 		// Continue using our loopback device.
 		// It may later be reused by a subsequent SDL_AUDIODEVICEADDED event.
+		return;
 	}
 
 	// The OpenAL loopback device remains unchanged.
@@ -615,12 +621,14 @@ bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtaine
 			selectedDeviceName = "default";
 		}
 
-		if (obtainedSpec.channels == desiredSpec.channels) {
+		// SDL does not promise to fill obtainedSpec when the open fails
+		if (sdlDeviceID == 0 || obtainedSpec.channels == desiredSpec.channels) {
 			break;
 		}
 
 		LOG("[Sound::%s] SDL returned %d channels, when we asked for %d. Closing previously opened device.", __func__, obtainedSpec.channels, desiredSpec.channels);
 		SDL_CloseAudioDevice(sdlDeviceID);
+		sdlDeviceID = 0;
 	}
 
 	if (sdlDeviceID == 0) {
