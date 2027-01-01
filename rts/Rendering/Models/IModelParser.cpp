@@ -449,11 +449,24 @@ void CModelLoader::PostProcessGeometry(S3DModel* model)
 		p->PostProcessGeometry(static_cast<uint32_t>(i));
 		p->CreateShatterPieces();
 	}
+
+	// warn about models with bad normals (they break lighting)
+	// skip for 3DO's since those have auto-calculated normals
+	if (model->type != MODELTYPE_3DO)
+		CheckPieceNormals(model, model->GetRootPiece());
+
 	{
 		auto lock = CModelsLock::GetScopedLock(); // working with S3DModelVAO needs locking
 		auto& inst = S3DModelVAO::GetInstance();
 		inst.ProcessVertices(model);
 		inst.ProcessIndicies(model);
+
+		// the pieces' own copy of the geometry is not needed any more;
+		// release it before other threads can see the model as loaded
+		for (auto* p : model->pieceObjects) {
+			p->ReleaseGeometryData();
+		}
+
 		model->loadStatus = S3DModel::LoadStatus::LOADED;
 	}
 	cv.notify_all();
@@ -476,15 +489,6 @@ void CModelLoader::Upload(S3DModel* model) const {
 			textureHandlerS3O.LoadTexture(model);
 		}
 	}
-
-	for (auto* p : model->pieceObjects) {
-		p->ReleaseShatterIndices();
-	}
-
-	// warn about models with bad normals (they break lighting)
-	// skip for 3DO's since those have auto-calculated normals
-	if (model->type != MODELTYPE_3DO)
-		CheckPieceNormals(model, model->GetRootPiece());
 
 	model->uploaded = true;
 }

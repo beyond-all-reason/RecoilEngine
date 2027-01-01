@@ -28,6 +28,7 @@ struct S3DModelPiece {
 		vertices.clear();
 		indices.clear();
 		shatterIndices.clear();
+		geometryReleased = false;
 
 		parent = nullptr;
 		colvol = {};
@@ -79,11 +80,13 @@ public:
 	const CollisionVolume* GetCollisionVolume() const { return &colvol; }
 	      CollisionVolume* GetCollisionVolume()       { return &colvol; }
 
-	bool HasGeometryData() const { return indices.size() >= 3; }
+	// S3DModelVAO::ProcessIndicies sets indxCount to indices.size(), or to 0 for a piece without
+	// geometry; the indices themselves are released after that, see ReleaseGeometryData()
+	bool HasGeometryData() const { return ((indxCount != ~0u) ? indxCount : indices.size()) >= 3; }
 	void SetParentModel(S3DModel* model_) { model = model_; }
 	const S3DModel* GetParentModel() const { return model; }
 
-	void ReleaseShatterIndices();
+	void ReleaseGeometryData();
 
 	const std::vector<SVertexData>& GetVerticesVec() const { return vertices; }
 	const std::vector<uint32_t>& GetIndicesVec() const { return indices; }
@@ -127,6 +130,11 @@ protected:
 	std::vector<uint32_t> shatterIndices;
 
 	S3DModel* model;
+
+	// what GetEmitPos() and GetEmitDir() return once the vertices are released
+	float3 releasedEmitPos;
+	float3 releasedEmitDir;
+	bool geometryReleased = false;
 public:
 	friend class CAssParser;
 };
