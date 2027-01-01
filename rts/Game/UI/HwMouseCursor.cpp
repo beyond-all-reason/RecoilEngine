@@ -174,7 +174,8 @@ private:
 
 	SDL_SYSWM_TYPE subsystem;
 
-	std::vector<XcursorImage*> cimages;
+	std::vector<XcursorImage*> cimages; // one per frame
+	std::vector<size_t> imageFrames; // image index to its first frame
 };
 
 #endif
@@ -202,6 +203,7 @@ public:
 	void Bind() override;
 private:
 	std::vector<CursorFrameSDL> frames;
+	std::vector<size_t> imageFrames; // image index to its first frame
 	CMouseCursor::HotSpot hotSpot;
 };
 
@@ -597,6 +599,7 @@ void HardwareCursorX11::Kill()
 		XcursorImageDestroy(img);
 
 	cimages.clear();
+	imageFrames.clear();
 
 	if (cursor != 0) {
 		SDL_SysWMinfo info;
@@ -660,6 +663,7 @@ void HardwareCursorX11::PushImage(int xsize, int ysize, const void* mem)
 		src += 4;
 	} while (src < end);
 
+	imageFrames.push_back(cimages.size());
 	cimages.push_back(image);
 }
 
@@ -671,18 +675,16 @@ void HardwareCursorX11::SetDelay(float delay)
 
 void HardwareCursorX11::PushFrame(int index, float delay)
 {
-	if (index >= int(cimages.size()))
+	if (index >= int(imageFrames.size()))
 		return;
 
-	if (cimages[index]->delay != delay) {
-		// make a copy of the existing one
-		const XcursorImage* ci = cimages[index];
+	// each frame owns its image, XcursorImagesDestroy frees them one by one
+	const XcursorImage* ci = cimages[imageFrames[index]];
+	XcursorImage* image = XcursorImageCreate(ci->width, ci->height);
+	memcpy(image->pixels, ci->pixels, ci->width * ci->height * sizeof(XcursorPixel));
 
-		PushImage(ci->width, ci->height, ci->pixels);
-		SetDelay(delay);
-	} else {
-		cimages.push_back( cimages[index] );
-	}
+	cimages.push_back(image);
+	SetDelay(delay);
 }
 
 void HardwareCursorX11::Finish()
@@ -713,12 +715,14 @@ void HardwareCursorX11::Finish()
 		LOG_L(L_ERROR, "[%s::%s] SDL error: can't get window info", spring::TypeToCStr<decltype(*this)>(), __func__);
 		XcursorImagesDestroy(cis);
 		cimages.clear();
+		imageFrames.clear();
 		return;
 	}
 
 	cursor = XcursorImagesLoadCursor(info.info.x11.display, cis);
 	XcursorImagesDestroy(cis);
 	cimages.clear();
+	imageFrames.clear();
 }
 
 void HardwareCursorX11::Bind()
@@ -748,21 +752,23 @@ void HardwareCursorSDL::PushImage(int xsize, int ysize, const void* mem)
         return;
     }
     SDL_memcpy(surface->pixels, mem, xsize * ysize * 4);
+    this->imageFrames.push_back(this->frames.size());
     this->frames.emplace_back(CursorFrameSDL{nullptr, surface, CMouseCursor::DEF_FRAME_LENGTH});
 }
 
 void HardwareCursorSDL::PushFrame(int index, float delay)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-    if (index >= this->frames.size()) {
+    if (index >= this->imageFrames.size()) {
         return;
     }
 
-    auto& elem = this->frames[index];
-    if (elem.delay != delay) {
-        this->PushImage(elem.surface->w, elem.surface->h, elem.surface->pixels);
-        this->SetDelay(delay);
+    auto surface = SDL_DuplicateSurface(this->frames[this->imageFrames[index]].surface);
+    if (!surface) {
+        LOG_L(L_ERROR, "SDL_DuplicateSurface failed: %s", SDL_GetError());
+        return;
     }
+    this->frames.emplace_back(CursorFrameSDL{nullptr, surface, delay});
 }
 
 void HardwareCursorSDL::Update(float animTime)
@@ -827,6 +833,7 @@ void HardwareCursorSDL::Kill()
         }
     }
     this->frames.clear();
+    this->imageFrames.clear();
 }
 
 void HardwareCursorSDL::Bind()
