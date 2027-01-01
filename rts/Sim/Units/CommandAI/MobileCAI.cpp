@@ -555,7 +555,7 @@ void CMobileCAI::ExecuteFight(Command& c)
 
 			// make the attack-command inherit <c>'s options
 			// NOTE: see AirCAI::ExecuteFight why we do not set INTERNAL_ORDER
-			commandQue.push_front(Command(CMD_ATTACK, c.GetOpts(), enemy->id));
+			PushGeneratedAttack(enemy->id, c.GetOpts());
 
 			inCommand = CMD_STOP;
 			tempOrder = true;
@@ -631,7 +631,7 @@ void CMobileCAI::ExecuteGuard(Command& c)
 		IsValidTarget(guardee->lastAttacker, nullptr);
 
 	if (pushAttackCommand) {
-		commandQue.push_front(Command(CMD_ATTACK, c.GetOpts(), guardee->lastAttacker->id));
+		PushGeneratedAttack(guardee->lastAttacker->id, c.GetOpts());
 
 		StopSlowGuard();
 		SlowUpdate();
@@ -1205,6 +1205,14 @@ bool CMobileCAI::MobileAutoGenerateTarget()
 }
 
 
+void CMobileCAI::PushGeneratedAttack(int targetID, unsigned char options)
+{
+	Command attack(CMD_ATTACK, options, targetID);
+	attack.MarkGeneratedAttack();
+	AddCommandDependency(attack);
+	commandQue.push_front(attack);
+}
+
 bool CMobileCAI::GenerateAttackCmd()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -1271,9 +1279,8 @@ bool CMobileCAI::GenerateAttackCmd()
 	if (newAttackTargetId < 0)
 		return false;
 
-	Command c(CMD_ATTACK, INTERNAL_ORDER, newAttackTargetId);
-	c.SetTimeOut(gs->frameNum + GAME_SPEED * 5);
-	commandQue.push_front(c);
+	PushGeneratedAttack(newAttackTargetId, INTERNAL_ORDER);
+	commandQue.front().SetTimeOut(gs->frameNum + GAME_SPEED * 5);
 
 	commandPos1 = owner->pos;
 	commandPos2 = owner->pos;

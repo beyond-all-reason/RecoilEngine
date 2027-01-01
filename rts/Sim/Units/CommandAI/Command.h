@@ -166,6 +166,7 @@ public:
 		memcpy(&id[0], &c.id[0], sizeof(id));
 
 		SetFlags(c.timeOut, c.tag, c.options);
+		generatedAttack = c.generatedAttack;
 		CopyParams(c);
 		return *this;
 	}
@@ -250,6 +251,7 @@ public:
 		memset(&params[0], 0, sizeof(params));
 
 		SetFlags(rc.timeOut, rc.tag, rc.options);
+		generatedAttack = false;
 
 		if (IsPooledCommand()) {
 			// actual params should still be in pool, original command exists on AI side
@@ -372,6 +374,9 @@ public:
 	bool IsPooledCommand() const { return (pageIndex != -1u); } // implies numParams > MAX_COMMAND_PARAMS
 	bool IsInternalOrder() const { return ((options & INTERNAL_ORDER) != 0); }
 
+	bool IsGeneratedAttack() const { return generatedAttack; }
+	void MarkGeneratedAttack() { generatedAttack = true; }
+
 	int GetID(bool idx = false) const { return id[idx]; }
 	int GetTimeOut() const { return timeOut; }
 	unsigned int GetpageIndex() const { return pageIndex; }
@@ -448,6 +453,9 @@ private:
 
 	/// option bits (RIGHT_MOUSE_KEY, ...)
 	unsigned char options = 0;
+
+	// Fight and Guard can generate user-targeted attacks without INTERNAL_ORDER.
+	bool generatedAttack = false;
 
 	/// inline command parameters, used if numParams <= MAX_COMMAND_PARAMS
 	float params[MAX_COMMAND_PARAMS];

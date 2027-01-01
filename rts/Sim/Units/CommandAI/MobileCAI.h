@@ -118,6 +118,8 @@ protected:
 		UNLOAD_LANDFLOOD = 2,
 	};
 
+	void PushGeneratedAttack(int targetID, unsigned char options);
+
 	void PushOrUpdateReturnFight() {
 		CCommandAI::PushOrUpdateReturnFight(commandPos1, commandPos2);
 	}

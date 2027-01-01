@@ -34,6 +34,7 @@
 #include "System/StringUtil.h"
 #include "System/creg/STL_Set.h"
 #include "System/creg/STL_Deque.h"
+#include <algorithm>
 #include <assert.h>
 
 #include "System/Misc/TracyDefs.h"
@@ -1097,6 +1098,11 @@ void CCommandAI::GiveWaitCommand(const Command& c)
 		owner->DropCurrentAttackTarget();
 		StopMove();
 
+		// The queue dependency removes a paused attack on deletion. Its active
+		// target must not set targetDied for the order that resumes after WAIT.
+		if (inCommand == CMD_ATTACK)
+			SetOrderTarget(nullptr);
+
 		inCommand = CMD_STOP;
 		targetDied = false;
 
@@ -1627,6 +1633,12 @@ void CCommandAI::DeleteDeathDependence(CObject* o, DependenceType dep) {
 }
 
 
+static bool ReferencesObject(const Command& cmd, int refID)
+{
+	int index;
+	return cmd.IsObjectCommand(index) && cmd.GetParam(index) == refID;
+}
+
 void CCommandAI::DependentDied(CObject* o)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -1644,8 +1656,7 @@ void CCommandAI::DependentDied(CObject* o)
 			lastTag = curTag;
 			for (CCommandQueue::iterator qit = dq.begin(); qit != dq.end(); ++qit) {
 				Command &c = *qit;
-				int cpos;
-				if (c.IsObjectCommand(cpos) && (c.GetParam(cpos) == CSolidObject::GetDeletingRefID())) {
+				if (ReferencesObject(c, CSolidObject::GetDeletingRefID())) {
 					ExecuteRemove(Command(CMD_REMOVE, 0, curTag = c.GetTag()));
 					break;
 				}
@@ -1663,13 +1674,23 @@ void CCommandAI::FinishCommand()
 
 	const Command cmd = commandQue.front(); // copy is needed here
 
-	const bool dontRepeat = (cmd.IsInternalOrder());
+	const bool dontRepeat = cmd.IsInternalOrder() || cmd.IsGeneratedAttack();
 	const bool pushCommand = (cmd.GetID() != CMD_STOP && cmd.GetID() != CMD_PATROL && cmd.GetID() != CMD_SELFD);
 
 	if (repeatOrders && !dontRepeat && pushCommand)
 		commandQue.push_back(cmd);
 
 	commandQue.pop_front();
+
+	// A long-running Fight can visit many live targets. Keep the shared
+	// dependency only if another queued order still references this one.
+	if (cmd.IsGeneratedAttack()) {
+		const int targetID = cmd.GetParam(0);
+		CUnit* target = unitHandler.GetUnit(targetID);
+		const auto usesTarget = [targetID](const Command& queued) { return ReferencesObject(queued, targetID); };
+		if (target != nullptr && std::none_of(commandQue.begin(), commandQue.end(), usesTarget))
+			DeleteDeathDependence(target, DEPENDENCE_COMMANDQUE);
+	}
 
 	inCommand = CMD_STOP;
 	targetDied = false;

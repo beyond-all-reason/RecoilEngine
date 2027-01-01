@@ -251,7 +251,7 @@ bool CAirCAI::AirAutoGenerateTarget(AAirMoveType* myPlane) {
 	if (!eventHandler.AllowWeaponTarget(owner->id, tgt->id, wpn->weaponNum, wpn->weaponDef->id, nullptr))
 		return false;
 
-	commandQue.push_front(Command(CMD_ATTACK, INTERNAL_ORDER, tgt->id));
+	PushGeneratedAttack(tgt->id, INTERNAL_ORDER);
 	inCommand = CMD_STOP;
 	return true;
 }
@@ -342,7 +342,7 @@ void CAirCAI::ExecuteFight(Command& c)
 			// noAutoTarget set (although the <enemy> CUnit*
 			// is technically not a user-target, we treat it
 			// as such) even when explicitly told to fight
-			commandQue.push_front(Command(CMD_ATTACK, c.GetOpts(), enemy->id));
+			PushGeneratedAttack(enemy->id, c.GetOpts());
 
 			tempOrder = true;
 			inCommand = CMD_STOP;
@@ -363,7 +363,7 @@ void CAirCAI::ExecuteFight(Command& c)
 				PushOrUpdateReturnFight();
 
 				// make the attack-command inherit <c>'s options
-				commandQue.push_front(Command(CMD_ATTACK, c.GetOpts(), enemy->id));
+				PushGeneratedAttack(enemy->id, c.GetOpts());
 
 				tempOrder = true;
 				inCommand = CMD_STOP;
@@ -507,7 +507,7 @@ void CAirCAI::ExecuteGuard(Command& c)
 		IsValidTarget(guardee->lastAttacker, nullptr);
 
 	if (pushAttackCommand) {
-		commandQue.push_front(Command(CMD_ATTACK, c.GetOpts() | INTERNAL_ORDER, guardee->lastAttacker->id));
+		PushGeneratedAttack(guardee->lastAttacker->id, c.GetOpts() | INTERNAL_ORDER);
 		SlowUpdate();
 	} else {
 		Command c2(CMD_MOVE, c.GetOpts() | INTERNAL_ORDER);

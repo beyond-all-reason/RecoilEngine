@@ -1764,7 +1764,7 @@ bool CBuilderCAI::FindRepairTargetAndRepair(
 		commandQue.push_front(c);
 	} else {
 		PushOrUpdateReturnFight(); // attackEnemy must be true
-		commandQue.push_front(Command(CMD_ATTACK, options | INTERNAL_ORDER, bestUnit->id));
+		PushGeneratedAttack(bestUnit->id, options | INTERNAL_ORDER);
 	}
 
 	return true;
