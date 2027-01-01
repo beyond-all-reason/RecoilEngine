@@ -1525,11 +1525,13 @@ int LuaUtils::PushDebugTraceback(lua_State* L)
 	if (lua_istable(L, -1)) {
 		lua_getfield(L, -1, DEBUG_FUNC);
 		lua_remove(L, -2); // remove DEBUG_TABLE from stack
-
-		if (!lua_isfunction(L, -1)) {
-			return 0; // leave a stub on stack
-		}
 	} else {
+		lua_pop(L, 1);
+		lua_pushnil(L);
+	}
+
+	// the table is empty in synced states without devmode
+	if (!lua_isfunction(L, -1)) {
 		lua_pop(L, 1);
 		static const LuaHashString traceback("traceback");
 		if (!traceback.GetRegistryFunc(L)) {
