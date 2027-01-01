@@ -698,14 +698,8 @@ static bool IsReplay(const std::string& path)
 	return ContentsLookLikeAReplay(path);
 }
 
-/**
- * Initializes instance of GameSetup
- */
-void SpringApp::Startup()
+void SpringApp::InitClientSetup()
 {
-	// bash input
-	const std::string& extension = FileSystem::GetExtensionLowerCase(inputFile);
-
 	// note: avoid any .get() leaks between here and GameServer!
 	clientSetup.reset(new ClientSetup());
 
@@ -717,6 +711,14 @@ void SpringApp::Startup()
 
 	clientSetup->myPlayerName = configHandler->GetString("name");
 	clientSetup->SanityCheck();
+}
+
+/**
+ * Initializes instance of GameSetup
+ */
+void SpringApp::Startup()
+{
+	InitClientSetup();
 
 	luaMenuController = new CLuaMenuController(FLAGS_menu);
 
@@ -734,31 +736,37 @@ void SpringApp::Startup()
 		return;
 	}
 
-	// process given argument
-	if (inputFile.find("spring://") == 0) {
+	StartInput(inputFile);
+}
+
+void SpringApp::StartInput(const std::string& input)
+{
+	const std::string& extension = FileSystem::GetExtensionLowerCase(input);
+
+	if (input.find("spring://") == 0) {
 		// url (syntax: spring://username:password@host:port)
-		if (!ParseSpringUri(inputFile, clientSetup->myPlayerName, clientSetup->myPasswd, clientSetup->hostIP, clientSetup->hostPort))
-			throw content_error("invalid url specified: " + inputFile);
+		if (!ParseSpringUri(input, clientSetup->myPlayerName, clientSetup->myPasswd, clientSetup->hostIP, clientSetup->hostPort))
+			throw content_error("invalid url specified: " + input);
 
 		clientSetup->isHost = false;
 		pregame = new CPreGame(clientSetup);
 		return;
 	}
-	if (IsReplay(inputFile)) {
-		LoadDemoFile(inputFile);
+	if (IsReplay(input)) {
+		LoadDemoFile(input);
 		return;
 	}
 	if (extension == "slsf" || extension == "ssf") {
-		LoadSaveFile(inputFile);
+		LoadSaveFile(input);
 		return;
 	}
 
-	StartScript(inputFile);
+	StartScript(input);
 }
 
 
 
-void SpringApp::Reload(const std::string script)
+void SpringApp::Reload(const std::string script, const std::string input)
 {
 	LOG("[SpringApp::%s][1]", __func__);
 
@@ -868,11 +876,14 @@ void SpringApp::Reload(const std::string script)
 
 	LOG("[SpringApp::%s][12] #script=" _STPF_ "", __func__, script.size());
 
-	if (script.empty()) {
-		// if no script, drop back to menu
-		LoadSpringMenu();
-	} else {
+	if (!script.empty()) {
 		activeController = RunScript(script);
+	} else if (!input.empty()) {
+		InitClientSetup();
+		StartInput(input);
+	} else {
+		// if neither script nor input, drop back to menu
+		LoadSpringMenu();
 	}
 
 	LOG("[SpringApp::%s][13] reloadCount=%u\n\n\n", __func__, ++reloadCount);
@@ -937,8 +948,8 @@ int SpringApp::Run()
 			ILoadSaveHandler::CreateSave(std::move(globalSaveFileData));
 
 			if (gu->globalReload) {
-				// copy; reloadScript is cleared by ResetState
-				Reload(gameSetup->reloadScript);
+				// copies; both are cleared by ResetState
+				Reload(gameSetup->reloadScript, gameSetup->reloadInput);
 			} else {
 				gu->globalQuit = (!Update() || gu->globalQuit);
 			}

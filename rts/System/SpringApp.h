@@ -51,8 +51,10 @@ private:
 
 	void ParseCmdLine(int argc, char* argv[]);      //!< Parse command line
 	void Startup();                                 //!< Parses startup data (script etc.) and starts SelectMenu or PreGame
+	void InitClientSetup();                         //!< Creates the base client setup (name, server) used without a start-script
+	void StartInput(const std::string& input);      //!< Starts from a script, demo or save file, or connects to a spring:// url
 	void StartScript(const std::string& script);    //!< Starts game from specified script.txt
-	void Reload(const std::string script);          //!< Returns from game back to menu, or directly starts a new game
+	void Reload(const std::string script, const std::string input); //!< Returns from game back to menu, or directly starts a new game
 	void LoadSpringMenu();                          //!< Load menu (old or luaified depending on start parameters)
 
 	CGameController* RunScript(const std::string& buf);
