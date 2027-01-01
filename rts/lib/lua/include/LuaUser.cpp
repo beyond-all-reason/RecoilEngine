@@ -11,6 +11,7 @@
 #include "Lua/LuaMemPool.h"
 
 #include "System/GlobalRNG.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 
 #if (ENABLE_USERSTATE_LOCKS != 0)
@@ -490,8 +491,8 @@ void spring_lua_ftoa(float f, char* buf, int precision)
 	static constexpr int MAX_DIGITS = 10;
 	static_assert(MAX_DIGITS > 6, "must have enough room for at least 1.0e+23");
 
-	// get rid of integers
-	int x = f;
+	// INT_MAX rounds to 2^31 as a float, so saturation would format 2^31 as 2147483647.
+	const int x = spring::X86FloatToInt(f);
 	if (float(x) == f) {
 		sprintf(buf, "%i", x);
 

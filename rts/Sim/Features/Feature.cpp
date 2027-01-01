@@ -1,6 +1,9 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "Feature.h"
+
+#include <cstdint>
+
 #include "FeatureDef.h"
 #include "FeatureDefHandler.h"
 #include "FeatureMemPool.h"
@@ -27,6 +30,7 @@
 #include "Sim/Units/UnitHandler.h"
 #include "System/EventHandler.h"
 #include "System/SpringMath.h"
+#include "System/SafeUtil.h"
 #include "System/creg/DefTypes.h"
 #include "System/Log/ILog.h"
 
@@ -373,7 +377,7 @@ bool CFeature::AddBuildPower(CUnit* builder, float amount)
 
 		const int oldChunk  = ChunkNumber(oldReclaimLeft);
 		const int newChunk  = ChunkNumber(reclaimLeft);
-		const int numChunks = oldChunk - newChunk;
+		const std::int64_t numChunks = static_cast<std::int64_t>(oldChunk) - newChunk;
 
 		if (numChunks != 0) {
 			order.add = defResources * (numChunks * chunkSize);
@@ -741,7 +745,7 @@ void CFeature::EmitGeoSmoke()
 }
 
 
-int CFeature::ChunkNumber(float f) { return int(math::ceil(f * modInfo.reclaimMethod)); }
+int CFeature::ChunkNumber(float f) { return spring::SyncedFloatToInt(math::ceil(f * modInfo.reclaimMethod)); }
 
 // note: this is not actually used by GroundBlockingObjectMap anymore, just
 // to distinguish unit and feature ID's (values >= MaxUnits() correspond to
