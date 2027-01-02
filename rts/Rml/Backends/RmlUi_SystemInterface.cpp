@@ -29,6 +29,7 @@
  */
 
 #include "RmlUi_SystemInterface.h"
+#include "Rml/SolLua/plugin/SolLuaPlugin.h"
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Input.h>
 #include <RmlUi/Core/SystemInterface.h>
@@ -56,13 +57,15 @@ double RmlSystemInterface::GetElapsedTime()
 
 int RmlSystemInterface::TranslateString(Rml::String& translated, const Rml::String& input)
 {
-	if (!translationTable || !translationTable->exists(input)) {
-		translated = input;
-		return 0;
+	// the Lua state that is calling into RmlUi (or owns the context being updated) translates
+	if (auto* plugin = Rml::SolLua::SolLuaPlugin::Resolve(nullptr)) {
+		if (plugin->translationTable.exists(input)) {
+			translated = plugin->translationTable.getTranslationString(input);
+			return 1;
+		}
 	}
-	std::string translation = translationTable->getTranslationString(input);
-	translated = translation;
-	return 1;
+	translated = input;
+	return 0;
 }
 
 bool RmlSystemInterface::LogMessage(Rml::Log::Type type, const Rml::String& message)
@@ -97,11 +100,6 @@ void RmlSystemInterface::SetMouseCursor(const Rml::String& cursor_name)
 const Rml::String& RmlSystemInterface::GetMouseCursor()
 {
 	return mouseCursor;
-}
-
-void RmlSystemInterface::SetTranslationTable(TranslationTable* tt)
-{
-	translationTable = tt;
 }
 
 

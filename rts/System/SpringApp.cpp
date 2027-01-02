@@ -7,6 +7,9 @@
 #include <SDL.h>
 #include <System/GflagsExt.h>
 
+// before Xlib, whose macros (None, Always, ...) break RmlUi's headers
+#include "Rml/Backends/RmlUi_Backend.h"
+
 #ifdef _WIN32
 //windows workarrounds
 #undef KeyPress
@@ -315,6 +318,10 @@ bool SpringApp::Init()
 	// Lua socket restrictions
 	CLuaSocketRestrictions::InitStatic();
 	LuaVFSDownload::Init();
+
+	// RmlUi lives as long as the application: games and menus only bind to it (Lua states) and
+	// unbind again. Needs the window, GL, the file system (fonts) and input.
+	RmlGui::Initialize();
 
 	// Create CGameSetup and CPreGame objects
 	Startup();
@@ -820,6 +827,10 @@ void SpringApp::Reload(const std::string script)
 	LuaOpenGL::Free();
 	LuaOpenGL::Init();
 
+	// RmlUi survives the reload (LuaMenu keeps its documents): drop what is keyed by path or by
+	// engine texture names, which may now mean something else
+	RmlGui::ClearCaches();
+
 	/*
 	* // Some bitmaps are still allocated even after CglFont::ReallocSystemFontAtlases(true);
 	* // E.g. WindowManagerHelper keeps a global bitmap
@@ -1028,6 +1039,9 @@ void SpringApp::Kill(bool fromRun)
 	spring::SafeDelete(game);
 	spring::SafeDelete(pregame);
 	spring::SafeDelete(luaMenuController);
+
+	// after every Lua state has unbound, while GL and the file system are still alive
+	RmlGui::Shutdown();
 
 	LuaMemPool::KillStatic();
 
