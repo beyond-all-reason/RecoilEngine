@@ -131,6 +131,7 @@ public:
 	bool repeatOrders;
 	int lastSelectedCommandPage;
 	int inCommand;
+	bool inAllowAutoCommand;
 protected:
 	bool HandleBuildOptionInsertion(int cmdId);
 	bool HandleBuildOptionRemoval(int cmdId);

@@ -156,6 +156,7 @@ class CEventHandler
 
 		std::pair <bool, bool> AllowUnitCreation(const UnitDef* unitDef, const CUnit* builder, const BuildInfo* buildInfo);
 		bool AllowUnitTransfer(const CUnit* unit, int newTeam, bool capture);
+		std::pair <bool, bool> AllowAutoCommand(const CUnit* unit, int cmdID, const CSolidObject* target);
 		bool AllowUnitBuildStep(const CUnit* builder, const CUnit* unit, float part);
 		bool AllowUnitCaptureStep(const CUnit* builder, const CUnit* unit, float part);
 		bool AllowUnitTransport(const CUnit* transporter, const CUnit* transportee);

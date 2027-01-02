@@ -598,7 +598,7 @@ bool CMobileCAI::IsValidTarget(const CUnit* enemy, CWeapon* weapon) const {
 
 	for (CWeapon* w: owner->weapons) {
 		if (w->TestTarget(enemy->pos, SWeaponTarget(enemy)) && (owner->moveState != MOVESTATE_HOLDPOS || w->TryTargetRotate(enemy, false, false)))
-			return true;
+			return eventHandler.AllowAutoCommand(owner, CMD_ATTACK, enemy).first; // fight, patrol, or guard
 	}
 
 	return false;

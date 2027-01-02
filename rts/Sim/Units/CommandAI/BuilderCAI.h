@@ -97,7 +97,7 @@ private:
 	 */
 	bool FindCaptureTargetAndCapture(const float3& pos, float radius, unsigned char options, bool healthyOnly);
 
-	int FindReclaimTarget(const float3& pos, float radius, unsigned char cmdopt, ReclaimOption recoptions, float bestStartDist = 1.0e30f) const;
+	int FindReclaimTarget(const float3& pos, float radius, unsigned char cmdopt, ReclaimOption recoptions, float bestStartDist = 1.0e30f);
 
 	bool MoveInBuildRange(const CWorldObject* obj, const bool checkMoveTypeForFailed = false);
 	bool MoveInBuildRange(const float3& pos, float radius, const bool checkMoveTypeForFailed = false);
@@ -112,6 +112,8 @@ private:
 	bool OutOfImmobileRange(const Command& cmd) const;
 	/// add a command to reclaim a feature that is blocking our build-site
 	void ReclaimFeature(CFeature* f);
+	/// asks the game whether this builder may take a generated worker task
+	bool AllowAutoCommand(int cmdID, const CSolidObject* target);
 
 	inline float f3Dist(const float3& a, const float3& b) const {
 		return range3D ? a.distance(b) : a.distance2D(b);
@@ -152,6 +154,8 @@ private:
 	int lastPC1; ///< helps avoid infinite loops
 	int lastPC2;
 	int lastPC3;
+
+	bool keepOrder;
 
 	bool range3D;
 };

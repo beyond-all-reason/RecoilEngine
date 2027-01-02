@@ -107,6 +107,7 @@ CALLIN_LIST = {
 	"AllowStartPosition",
 	"AllowUnitCreation",
 	"AllowUnitTransfer",
+	"AllowAutoCommand",
 	"AllowUnitBuildStep",
 	"AllowUnitCaptureStep",
 	"AllowUnitTransport",
