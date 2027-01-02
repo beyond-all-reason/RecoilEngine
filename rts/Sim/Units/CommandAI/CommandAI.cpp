@@ -1469,8 +1469,8 @@ int CCommandAI::UpdateTargetLostTimer(int targetUnitID)
 	if (targetUnitDef->IsImmobileUnit())
 		return (targetLostTimer = TARGET_LOST_TIMER);
 
-	// keep tracking so long as target is on radar (or indefinitely if immobile)
-	if ((targetUnit->losStatus[owner->allyteam] & LOS_INRADAR))
+	// keep tracking so long as target is visible or on radar (or indefinitely if immobile)
+	if (targetUnit->losStatus[owner->allyteam] & (LOS_INLOS | LOS_INRADAR))
 		return (targetLostTimer = TARGET_LOST_TIMER);
 
 	return (std::max(--targetLostTimer, 0));
