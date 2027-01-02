@@ -147,18 +147,21 @@ namespace QTPFS {
 		      INode* GetPoolNode(unsigned int i)       { return &poolNodes[i / POOL_CHUNK_SIZE][i % POOL_CHUNK_SIZE]; }
 
 		unsigned int AllocPoolNode(const INode* parent, unsigned int nn,  unsigned int x1, unsigned int z1, unsigned int x2, unsigned int z2) {
-			unsigned int idx = -1u;
+			const bool reuse = !freeNodeIndcs.empty();
+			if (!reuse && maxNodesAlloced >= POOL_TOTAL_SIZE)
+				return -1u;
 
-			if (nodeIndcs.empty())
-				return idx;
-
-			if (poolNodes[(idx = nodeIndcs.back()) / POOL_CHUNK_SIZE].empty())
+			const unsigned int idx = reuse ? freeNodeIndcs.back() : maxNodesAlloced;
+			if (poolNodes[idx / POOL_CHUNK_SIZE].empty())
 				poolNodes[idx / POOL_CHUNK_SIZE].resize(POOL_CHUNK_SIZE);
 
 			poolNodes[idx / POOL_CHUNK_SIZE][idx % POOL_CHUNK_SIZE].Init(parent, nn, x1, z1, x2, z2, idx);
-			nodeIndcs.pop_back();
 
-			if (idx >= maxNodesAlloced) { maxNodesAlloced = idx + 1; }
+			// Consume the index only after the node is ready.
+			if (reuse)
+				freeNodeIndcs.pop_back();
+			else
+				++maxNodesAlloced;
 
 			// LOG("%s: [%p] alloc'ed id=%d", __func__, &poolNodes, idx);
 
@@ -169,7 +172,7 @@ namespace QTPFS {
 
 		void FreePoolNode(unsigned int nodeIndex) {
 			//LOG("%s: [%p] free'ed id=%d", __func__, &poolNodes, nodeIndex);
-			nodeIndcs.push_back(nodeIndex);
+			freeNodeIndcs.push_back(nodeIndex);
 			auto* curNode = GetPoolNode(nodeIndex);
 			curNode->DeactivateNode();
 		}
@@ -221,7 +224,7 @@ namespace QTPFS {
 				}
 			}
 
-			memFootPrint += (nodeIndcs.size() * sizeof(decltype(nodeIndcs)::value_type));
+			memFootPrint += (freeNodeIndcs.capacity() * sizeof(decltype(freeNodeIndcs)::value_type));
 			return memFootPrint;
 		}
 
@@ -237,7 +240,7 @@ namespace QTPFS {
 		}
 
 		int GetNodeCount() const {
-			return POOL_TOTAL_SIZE - nodeIndcs.size();
+			return maxNodesAlloced - freeNodeIndcs.size();
 		}
 
 		int GetNodelayer() const {
@@ -260,7 +263,7 @@ namespace QTPFS {
 		}
 
 		std::vector<QTNode> poolNodes[16];
-		std::vector<unsigned int> nodeIndcs;
+		std::vector<unsigned int> freeNodeIndcs;
 
 		std::vector<INode*> selectedNodes;
 		std::vector<INode*> openNodes;
@@ -310,7 +313,7 @@ private:
 		unsigned int numOpenNodes = 0;
 		unsigned int numClosedNodes = 0;
 
-		int32_t maxNodesAlloced = 0;
+		uint32_t maxNodesAlloced = 0;
 		int32_t numRootNodes = 0;
 		int32_t xRootNodes = 0;
 		int32_t zRootNodes = 0;

@@ -64,12 +64,9 @@ void QTPFS::NodeLayer::Init(unsigned int layerNum) {
 	zsize = mapDims.mapy;
 
 	{
-		// chunks are reserved OTF
-		nodeIndcs.clear();
-		nodeIndcs.resize(POOL_TOTAL_SIZE);
-
-		std::for_each(nodeIndcs.begin(), nodeIndcs.end(), [&](const unsigned int& i) { nodeIndcs[&i - &nodeIndcs[0]] = &i - &nodeIndcs[0]; assert((size_t)(&i - &nodeIndcs[0]) < nodeIndcs.size()); });
-		std::reverse(nodeIndcs.begin(), nodeIndcs.end());
+		// chunks are reserved OTF, fresh node indices are issued in order by AllocPoolNode
+		freeNodeIndcs.clear();
+		maxNodesAlloced = 0;
 	}
 
 	curSpeedMods.resize(QTPFS_MAX_NODE_SIZE*QTPFS_MAX_NODE_SIZE,  0);
