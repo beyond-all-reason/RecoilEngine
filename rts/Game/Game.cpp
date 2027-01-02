@@ -1190,6 +1190,8 @@ bool CGame::Update()
 	good_fpu_control_registers("CGame::Update");
 
 	jobDispatcher.Update();
+	// started by CLoadScreen, kept running until here to cover the first Draw
+	clientNet->StopHeartbeat();
 	clientNet->Update();
 
 	// When video recording do step by step simulation, so each simframe gets a corresponding videoframe

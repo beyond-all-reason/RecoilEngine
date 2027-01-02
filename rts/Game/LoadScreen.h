@@ -53,7 +53,6 @@ private:
 	std::string modFileName;
 
 	spring::recursive_mutex mutex;
-	spring::thread netHeartbeatThread;
 	CGameLoadThread gameLoadThread;
 
 	bool mtLoading;
