@@ -155,6 +155,7 @@ public:
 
 	int lastSimFrame = -1;
 	int lastNumQueuedSimFrames = -1;
+	int catchUpToFrame = -1; ///< Client pacing only. Never advance past received frames.
 
 	// number of Draw() calls per 1000ms
 	unsigned int numDrawFrames = 0;
