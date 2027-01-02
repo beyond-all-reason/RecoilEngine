@@ -278,6 +278,7 @@ bool LuaSyncedRead::PushEntries(lua_State* L)
 	REGISTER_LUA_CFUNC(GetUnitLastAttacker);
 	REGISTER_LUA_CFUNC(GetUnitLastAttackedPiece);
 	REGISTER_LUA_CFUNC(GetUnitLosState);
+	REGISTER_LUA_CFUNC(GetUnitVisibilityState);
 	REGISTER_LUA_CFUNC(GetUnitSeparation);
 	REGISTER_LUA_CFUNC(GetUnitFeatureSeparation);
 	REGISTER_LUA_CFUNC(GetUnitDefDimensions);
@@ -8635,12 +8636,59 @@ int LuaSyncedRead::GetUnitLosState(lua_State* L)
 }
 
 
-/***
+/*** @alias UnitVisibilityState 0|1|2|3 */
+
+/*** Returns the unit's effective visibility, including overrides from
+ * `Spring.SetUnitLosMask` and `Spring.SetUnitLosState`.
+ *
+ * - `0` Hidden, inaccessible, or invalid unit ID
+ * - `1` Unidentified radar dot
+ * - `2` Identified radar dot (`typed` in `Spring.GetUnitLosState`)
+ * - `3` Visible unit
+ *
+ * @function Spring.GetUnitVisibilityState
+ * @param unitID UnitID
+ * @param allyTeamID AllyTeamID? defaults to the calling widget/gadget's ally team
+ * @return UnitVisibilityState visibilityState
+ * @see Spring.GetUnitLosState for individual LOS flags.
+ */
+int LuaSyncedRead::GetUnitVisibilityState(lua_State* L)
+{
+	const CUnit* unit = ParseUnit(L, __func__, 1);
+	if (unit == nullptr) {
+		lua_pushinteger(L, 0);
+		return 1;
+	}
+
+	const int allyTeamID = GetEffectiveLosAllyTeam(L, 2);
+	if (allyTeamID < 0) {
+		lua_pushinteger(L, (allyTeamID == CEventClient::AllAccessTeam) ? 3 : 0);
+		return 1;
+	}
+
+	const unsigned short losStatus = unit->losStatus[allyTeamID];
+	int visibilityState = 0;
+	if (losStatus & LOS_INLOS) {
+		visibilityState = 3;
+	} else if (losStatus & LOS_INRADAR) {
+		constexpr int typedMask = LOS_PREVLOS | LOS_CONTRADAR;
+		visibilityState = ((losStatus & typedMask) == typedMask) ? 2 : 1;
+	}
+
+	lua_pushinteger(L, visibilityState);
+	return 1;
+}
+
+
+/*** Checks ground LOS unless the unit uses air LOS (`useAirLos`).
+ *
+ * Ignores overrides from `Spring.SetUnitLosMask` and `Spring.SetUnitLosState`.
  *
  * @function Spring.IsUnitInLos
  * @param unitID UnitID
  * @param allyTeamID AllyTeamID? defaults to the calling widget/gadget's ally team
- * @return boolean inLos
+ * @return boolean? inLos No value for invalid IDs or unidentified units.
+ * @see Spring.GetUnitVisibilityState for effective visibility.
  */
 int LuaSyncedRead::IsUnitInLos(lua_State* L)
 {
@@ -8659,12 +8707,15 @@ int LuaSyncedRead::IsUnitInLos(lua_State* L)
 }
 
 
-/***
+/*** Checks air LOS at the unit's current position, even for ground units.
+ *
+ * Ignores overrides from `Spring.SetUnitLosMask` and `Spring.SetUnitLosState`.
  *
  * @function Spring.IsUnitInAirLos
  * @param unitID UnitID
  * @param allyTeamID AllyTeamID? defaults to the calling widget/gadget's ally team
- * @return boolean inAirLos
+ * @return boolean? inAirLos No value for invalid IDs or unidentified units.
+ * @see Spring.GetUnitVisibilityState for effective visibility.
  */
 int LuaSyncedRead::IsUnitInAirLos(lua_State* L)
 {
@@ -8683,12 +8734,15 @@ int LuaSyncedRead::IsUnitInAirLos(lua_State* L)
 }
 
 
-/***
+/*** Checks radar or sonar detection, accounting for stealth and jamming.
+ *
+ * Ignores overrides from `Spring.SetUnitLosMask` and `Spring.SetUnitLosState`.
  *
  * @function Spring.IsUnitInRadar
  * @param unitID UnitID
  * @param allyTeamID AllyTeamID? defaults to the calling widget/gadget's ally team
- * @return boolean inRadar
+ * @return boolean? inRadar No value for invalid IDs or unidentified units.
+ * @see Spring.GetUnitVisibilityState for effective visibility.
  */
 int LuaSyncedRead::IsUnitInRadar(lua_State* L)
 {

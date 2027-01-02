@@ -199,6 +199,7 @@ class LuaSyncedRead {
 		static int GetUnitRulesParams(lua_State* L);
 
 		static int GetUnitLosState(lua_State* L);
+		static int GetUnitVisibilityState(lua_State* L);
 		static int GetUnitSeparation(lua_State* L);
 		static int GetUnitFeatureSeparation(lua_State* L);
 		static int GetUnitDefDimensions(lua_State* L);
