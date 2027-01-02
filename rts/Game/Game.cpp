@@ -1879,8 +1879,26 @@ void CGame::SimFrame() {
 	}
 	#endif
 
-	// useful for desync-debugging (enter instead of -1 start & end frame of the range you want to debug)
-	DumpState(-1, -1, 1, std::nullopt);
+	// useful for desync-debugging, run a replay with SPRING_DUMP_STATE_RANGE=min:max to dump those frames
+	static const std::pair<int, int> dumpStateRange = []() {
+		std::pair<int, int> range = {-1, -1};
+		const char* env = getenv("SPRING_DUMP_STATE_RANGE");
+
+		if (env == nullptr)
+			return range;
+		if (sscanf(env, "%d:%d", &range.first, &range.second) == 2 && range.first >= 0 && range.second >= range.first)
+			return range;
+
+		LOG_L(L_WARNING, "[Game::SimFrame] SPRING_DUMP_STATE_RANGE should be min:max, not \"%s\"", env);
+		return std::pair<int, int>{-1, -1};
+	}();
+
+	// replays usually have cheats off, so skip that check, but never in a live game
+	if (dumpStateRange.first >= 0 && gameSetup->hostDemo) {
+		DumpState(dumpStateRange.first, dumpStateRange.second, 1, true, std::nullopt, true);
+	} else {
+		DumpState(-1, -1, 1, std::nullopt);
+	}
 
 	ASSERT_SYNCED(gsRNG.GetGenState());
 	LEAVE_SYNCED_CODE();
