@@ -2,6 +2,8 @@
 
 #include "GameHelper.h"
 
+#include <limits>
+
 #include "Camera.h"
 #include "GameSetup.h"
 #include "Game/GlobalUnsynced.h"
@@ -74,12 +76,16 @@ void CGameHelper::Update()
 		const WaitingDamage& wd = waitingDamages[wdIdx][n];
 
 		CUnit* attackee = unitHandler.GetUnit(wd.targetID);
-		CUnit* attacker = unitHandler.GetUnit(wd.attackerID); // null if wd.attacker is -1
-
 		if (attackee == nullptr)
 			continue;
 
-		attackee->DoDamage(wd.damage, wd.impulse, attacker, wd.weaponID, wd.projectileID);
+		// The attacker's unit ID can be reused while the shockwave travels.
+		CUnit* attacker = unitHandler.GetUnit(wd.attackerID);
+		if (attacker != nullptr && attacker->entityReference != wd.attackerEntity)
+			attacker = nullptr;
+
+		const float3* fallbackPos = wd.attackerID >= 0 ? &wd.attackerPos : nullptr;
+		attackee->DoDamage(wd.damage, wd.impulse, attacker, wd.weaponID, wd.projectileID, fallbackPos);
 	}
 
 	waitingDamages[wdIdx].clear();
@@ -168,8 +174,24 @@ void CGameHelper::DoExplosionDamage(
 		// damage directly
 		unit->DoDamage(expDamages, expImpulse, owner, weaponDefID, projectileID);
 	} else {
-		// damage later
-		waitingDamages[(gs->frameNum + int(expDist / expSpeed) - (DIRECT_EXPLOSION_DAMAGE_SPEED_SCALE - 1)) & (waitingDamages.size() - 1)].emplace_back(std::move(expDamages), expImpulse, ((owner != nullptr)? owner->id: -1), unit->id, weaponDefID, projectileID);
+		// Match x86 float-to-int conversion for out-of-range values and NaN.
+		constexpr int MIN_INT = std::numeric_limits<int>::min();
+		constexpr float LIMIT = -static_cast<float>(MIN_INT);
+		const float travelTime = (expSpeed == 0.0f) ? 0.0f : expDist / expSpeed;
+		const int delay = (travelTime >= -LIMIT && travelTime < LIMIT) ? static_cast<int>(travelTime) : MIN_INT;
+
+		// Wrap in unsigned arithmetic before masking the ring buffer index.
+		const unsigned int damageFrame = static_cast<unsigned int>(gs->frameNum) + delay - (DIRECT_EXPLOSION_DAMAGE_SPEED_SCALE - 1);
+		waitingDamages[damageFrame & (waitingDamages.size() - 1)].push_back({
+			.attackerID = owner != nullptr ? owner->id : -1,
+			.attackerEntity = owner != nullptr ? owner->entityReference : entt::null,
+			.attackerPos = owner != nullptr ? owner->pos : ZeroVector,
+			.targetID = unit->id,
+			.weaponID = weaponDefID,
+			.projectileID = projectileID,
+			.damage = std::move(expDamages),
+			.impulse = expImpulse,
+		});
 	}
 }
 
