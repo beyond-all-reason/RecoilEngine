@@ -5,6 +5,12 @@
 
 #include "LuaInputReceiver.h"
 #include "System/EventHandler.h"
+#ifdef __APPLE__
+#include "Game/UI/KeyBindings.h"
+#include "System/Input/KeyInput.h"
+#include "System/Platform/Mac/Keyboard.h"
+#include "System/ScopedResource.h"
+#endif
 
 
 CLuaInputReceiver::CLuaInputReceiver()
@@ -26,6 +32,18 @@ CLuaInputReceiver* CLuaInputReceiver::GetInstance()
 
 bool CLuaInputReceiver::KeyPressed(int keyCode, int scanCode, bool isRepeat)
 {
+#ifdef __APPLE__
+	// Keep game bindings on Alt. Chobby reads mods.ctrl and BAR chat polls
+	// Spring.GetModKeyState(), so both need Ctrl during the Lua call.
+	const spring::ScopedResource restoreMods(MacKeyboard::commandEdit, [](bool active) {
+		if (active)
+			KeyInput::Update(keyBindings.GetFakeMetaKey());
+	});
+	if (MacKeyboard::commandEdit) {
+		KeyInput::SetKeyModState(KMOD_ALT | KMOD_SHIFT | KMOD_GUI, false);
+		KeyInput::SetKeyModState(KMOD_CTRL, true);
+	}
+#endif
 	return eventHandler.KeyPress(keyCode, scanCode, isRepeat);
 }
 

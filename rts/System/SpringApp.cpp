@@ -86,6 +86,9 @@
 #include "System/FileSystem/FileSystemInitializer.h"
 #include "System/FileSystem/Misc.hpp"
 #include "System/Input/KeyInput.h"
+#ifdef __APPLE__
+#include "System/Platform/Mac/Keyboard.h"
+#endif
 #include "System/Input/MouseInput.h"
 #include "System/LoadSave/LoadSaveHandler.h"
 #include "System/Log/ConsoleSink.h"
@@ -1280,6 +1283,13 @@ bool SpringApp::MainEventHandler(const SDL_Event& event)
 		} break;
 		case SDL_KEYDOWN: {
 			KeyInput::Update(keyBindings.GetFakeMetaKey());
+#ifdef __APPLE__
+			// Use the event snapshot even if SDL has already polled Command up.
+			const spring::ScopedResource restoreEdit(MacKeyboard::commandEdit, [](bool previous) {
+				MacKeyboard::commandEdit = previous;
+			});
+			MacKeyboard::commandEdit = MacKeyboard::IsCommandEdit(event.key.keysym);
+#endif
 
 			if (activeController != nullptr) {
 				int keyCode = CKeyCodes::GetNormalizedSymbol(event.key.keysym.sym);
