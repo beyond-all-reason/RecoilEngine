@@ -1160,7 +1160,7 @@ function gadgetHandler:AllowAutoCommand(unitID, unitDefID, teamID, cmdID, target
       return false, drop
     end
   end
-  return true, true
+  return true
 end
 
 
