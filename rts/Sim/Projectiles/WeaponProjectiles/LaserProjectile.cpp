@@ -72,7 +72,8 @@ void CLaserProjectile::Update()
 
 	// pre-decrement ttl: if projectile has to live for N frames
 	// we want to check for collisions only N (not N + 1) times!
-	checkCol &= ((ttl -= 1) >= 0);
+	DecrementTimeToLive();
+	checkCol &= (ttl >= 0);
 	deleteMe |= ((curLength <= 0.01f) && ( weaponDef->laserHardStop));
 	deleteMe |= ((intensity <= 0.01f) && (!weaponDef->laserHardStop));
 }

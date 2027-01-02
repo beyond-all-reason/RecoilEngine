@@ -65,6 +65,8 @@
 #include "System/EventHandler.h"
 #include "System/Log/ILog.h"
 #include "System/Matrix44f.h"
+#include "System/SafeUtil.h"
+#include "System/SaturatingArithmetic.h"
 #include "System/SpringMath.h"
 #include "System/creg/DefTypes.h"
 #include "System/creg/STL_List.h"
@@ -298,8 +300,8 @@ void CUnit::PreInit(const UnitLoadParams& params)
 
 
 	// sensor parameters
-	realLosRadius    = std::clamp(int(unitDef->losRadius)    , 0, MAX_UNIT_SENSOR_RADIUS);
-	realAirLosRadius = std::clamp(int(unitDef->airLosRadius) , 0, MAX_UNIT_SENSOR_RADIUS);
+	realLosRadius    = spring::ClampFloatToInt(unitDef->losRadius, 0, MAX_UNIT_SENSOR_RADIUS);
+	realAirLosRadius = spring::ClampFloatToInt(unitDef->airLosRadius, 0, MAX_UNIT_SENSOR_RADIUS);
 	radarRadius      = std::clamp(    unitDef->radarRadius   , 0, MAX_UNIT_SENSOR_RADIUS);
 	sonarRadius      = std::clamp(    unitDef->sonarRadius   , 0, MAX_UNIT_SENSOR_RADIUS);
 	jammerRadius     = std::clamp(    unitDef->jammerRadius  , 0, MAX_UNIT_SENSOR_RADIUS);
@@ -716,7 +718,7 @@ void CUnit::Update()
 	if unlikely(selfDTargetFrame > 0 && !isDead) {
 		// a stunned unit's countdown waits
 		if (IsStunned()) {
-			++selfDTargetFrame;
+			selfDTargetFrame = spring::SaturatingAdd(selfDTargetFrame, 1);
 		} else if (gs->frameNum >= selfDTargetFrame) {
 			FinishSelfD();
 		}
@@ -732,10 +734,10 @@ void CUnit::FinishSelfD()
 void CUnit::StartSelfD(float seconds)
 {
 	assert(seconds >= 0.0f);
-	const int frames = static_cast<int>(math::ceil(seconds * GAME_SPEED));
+	const int frames = spring::SyncedFloatToInt(math::ceil(seconds * GAME_SPEED));
 
 	// 0 means inactive, which only frame 0 could produce
-	selfDTargetFrame = std::max(1, gs->frameNum + frames);
+	selfDTargetFrame = std::max(1, spring::SaturatingAdd(gs->frameNum, frames));
 	eventHandler.UnitSelfDestructStarted(this, frames * INV_GAME_SPEED);
 }
 
@@ -780,7 +782,7 @@ unsigned int CUnit::UpdateState()
 	if (IsStunned()) {
 		// paralyzed weapons shouldn't reload
 		for (CWeapon* w: weapons) {
-			++(w->reloadStatus);
+			w->reloadStatus = spring::SaturatingAdd(w->reloadStatus, 1);
 		}
 
 		return eventBits;
@@ -2458,7 +2460,7 @@ void CUnit::IncomingMissile(CMissileProjectile* missile)
 	// always drop a flare for dramatic effect; only the
 	// first <N> missiles have a chance to go after this
 	if (lastFlareDrop < (gs->frameNum - unitDef->flareReloadTime * GAME_SPEED))
-		projMemPool.alloc<CFlareProjectile>(pos, speed, this, int((lastFlareDrop = gs->frameNum) + unitDef->flareDelay * (1 + gsRNG.NextFloat()) * 15));
+		projMemPool.alloc<CFlareProjectile>(pos, speed, this, spring::SyncedFloatToInt((lastFlareDrop = gs->frameNum) + unitDef->flareDelay * (1 + gsRNG.NextFloat()) * 15));
 
 	const auto missileIter = std::find(incomingMissiles.begin(), incomingMissiles.end(), nullptr);
 

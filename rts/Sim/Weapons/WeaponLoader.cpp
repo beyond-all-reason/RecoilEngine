@@ -26,6 +26,7 @@
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Units/UnitDefHandler.h"
 #include "System/Log/ILog.h"
+#include "System/SafeUtil.h"
 
 #include "System/Misc/TracyDefs.h"
 
@@ -161,14 +162,14 @@ void CWeaponLoader::InitWeapon(CUnit* owner, CWeapon* weapon, const UnitDefWeapo
 	RECOIL_DETAILED_TRACY_ZONE;
 	const WeaponDef* weaponDef = defWeapon->def;
 
-	weapon->reloadTime = std::max(1, int(weaponDef->reload * GAME_SPEED));
+	weapon->reloadTime = std::max(1, spring::SyncedFloatToInt(weaponDef->reload * GAME_SPEED));
 	weapon->projectileSpeed = weaponDef->projectilespeed;
 
 	weapon->accuracyError = weaponDef->accuracy;
 	weapon->sprayAngle = weaponDef->sprayAngle;
 
 	weapon->salvoSize = weaponDef->salvosize;
-	weapon->salvoDelay = int(weaponDef->salvodelay * GAME_SPEED);
+	weapon->salvoDelay = spring::SyncedFloatToInt(weaponDef->salvodelay * GAME_SPEED);
 	weapon->salvoWindup = weaponDef->salvoWindup;
 	weapon->projectilesPerShot = weaponDef->projectilespershot;
 

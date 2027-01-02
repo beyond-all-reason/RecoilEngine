@@ -1,5 +1,8 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
 
 #include "CobEngine.h"
 #include "CobFile.h"
@@ -226,7 +229,8 @@ void CCobInstance::Create()
 	for (const auto* w: unit->weapons)
 		maxReloadFrames = std::max(maxReloadFrames, w->reloadTime);
 
-	const int maxReloadMs = 1000 * maxReloadFrames / GAME_SPEED;
+	const std::int64_t reloadMs = std::int64_t{1000} * maxReloadFrames / GAME_SPEED;
+	const int maxReloadMs = std::min<std::int64_t>(reloadMs, std::numeric_limits<int>::max());
 
 	Call(COBFN_Create);
 	Call(COBFN_SetMaxReloadTime, maxReloadMs);

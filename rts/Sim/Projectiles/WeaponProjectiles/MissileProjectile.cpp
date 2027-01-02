@@ -138,7 +138,8 @@ void CMissileProjectile::Update()
 	RECOIL_DETAILED_TRACY_ZONE;
 	const CUnit* own = owner();
 
-	if (--ttl > 0) {
+	DecrementTimeToLive();
+	if (ttl > 0) {
 		if (!luaMoveCtrl) {
 			speed.w += (weaponDef->weaponacceleration * (speed.w < maxSpeed));
 
