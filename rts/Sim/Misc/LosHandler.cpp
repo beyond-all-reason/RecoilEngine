@@ -889,11 +889,11 @@ static bool InLosBox(const ILosType& los, const CUnit* unit, int allyTeam)
 	const float2 mins = (center - halfSize) * los.invDiv;
 	const float2 maxs = (center + halfSize) * los.invDiv;
 
-	// Clip before converting to integers. A shared edge alone does not count.
-	const int x1 = std::clamp(mins.x, 0.0f, float(los.size.x));
-	const int z1 = std::clamp(mins.y, 0.0f, float(los.size.y));
-	const int x2 = math::ceil(std::clamp(maxs.x, 0.0f, float(los.size.x)));
-	const int z2 = math::ceil(std::clamp(maxs.y, 0.0f, float(los.size.y)));
+	// Round the exclusive upper bounds up. A shared edge alone does not count.
+	const int x1 = spring::ClampFloatToInt(mins.x, 0, los.size.x);
+	const int z1 = spring::ClampFloatToInt(mins.y, 0, los.size.y);
+	const int x2 = spring::ClampFloatToInt(math::ceil(maxs.x), 0, los.size.x);
+	const int z2 = spring::ClampFloatToInt(math::ceil(maxs.y), 0, los.size.y);
 
 	const auto& map = los.losMaps[allyTeam];
 	for (int z = z1; z < z2; ++z) {

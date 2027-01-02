@@ -2,7 +2,8 @@
 
 #include "UnitDef.h"
 
-#include <cstdio>
+#include <locale>
+#include <sstream>
 
 #include "UnitDefHandler.h"
 #include "Game/GameSetup.h"
@@ -287,8 +288,10 @@ static float2 ReadLosBoxPair(const LuaTable& table, const std::string& key)
 			return {};
 		pair = {values.GetFloat(1, 0.0f), values.GetFloat(2, 0.0f)};
 	} else {
+		std::istringstream input(table.GetString(key, ""));
+		input.imbue(std::locale::classic());
 		char extra;
-		if (std::sscanf(table.GetString(key, "").c_str(), "%f %f %c", &pair.x, &pair.y, &extra) != 2)
+		if (!(input >> pair.x >> pair.y) || (input >> extra))
 			return {};
 	}
 
