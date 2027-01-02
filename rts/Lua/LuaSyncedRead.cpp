@@ -8640,11 +8640,12 @@ int LuaSyncedRead::GetUnitLosState(lua_State* L)
  * @function Spring.IsUnitInLos
  * @param unitID UnitID
  * @param allyTeamID AllyTeamID? defaults to the calling widget/gadget's ally team
- * @return boolean inLos
+ * @return boolean? inLos Effective LOS, including Lua overrides. No value for inaccessible units.
+ * @see Spring.GetUnitLosState
  */
 int LuaSyncedRead::IsUnitInLos(lua_State* L)
 {
-	const CUnit* unit = ParseTypedUnit(L, __func__, 1);
+	const CUnit* unit = ParseUnit(L, __func__, 1);
 	if (unit == nullptr)
 		return 0;
 
@@ -8654,7 +8655,7 @@ int LuaSyncedRead::IsUnitInLos(lua_State* L)
 		return 1;
 	}
 
-	lua_pushboolean(L, losHandler->InLos(unit, allyTeamID));
+	lua_pushboolean(L, unit->losStatus[allyTeamID] & LOS_INLOS);
 	return 1;
 }
 
@@ -8664,12 +8665,13 @@ int LuaSyncedRead::IsUnitInLos(lua_State* L)
  * @function Spring.IsUnitInAirLos
  * @param unitID UnitID
  * @param allyTeamID AllyTeamID? defaults to the calling widget/gadget's ally team
- * @return boolean inAirLos
+ * @return boolean? inAirLos Effective LOS for units using air LOS, otherwise air LOS at the unit.
+ * No value for inaccessible or unidentified units.
  */
 int LuaSyncedRead::IsUnitInAirLos(lua_State* L)
 {
-	const CUnit* unit = ParseTypedUnit(L, __func__, 1);
-	if (unit == nullptr)
+	const CUnit* unit = ParseUnit(L, __func__, 1);
+	if (unit == nullptr || !LuaUtils::IsUnitTyped(L, unit))
 		return 0;
 
 	const int allyTeamID = GetEffectiveLosAllyTeam(L, 2);
@@ -8678,7 +8680,11 @@ int LuaSyncedRead::IsUnitInAirLos(lua_State* L)
 		return 1;
 	}
 
-	lua_pushboolean(L, losHandler->InAirLos(unit, allyTeamID));
+	// Only units using air LOS store it in LOS_INLOS.
+	const bool inAirLos = unit->useAirLos
+		? (unit->losStatus[allyTeamID] & LOS_INLOS) != 0
+		: losHandler->InAirLos(unit, allyTeamID);
+	lua_pushboolean(L, inAirLos);
 	return 1;
 }
 
@@ -8688,11 +8694,12 @@ int LuaSyncedRead::IsUnitInAirLos(lua_State* L)
  * @function Spring.IsUnitInRadar
  * @param unitID UnitID
  * @param allyTeamID AllyTeamID? defaults to the calling widget/gadget's ally team
- * @return boolean inRadar
+ * @return boolean? inRadar Effective radar flag, including Lua overrides. No value for inaccessible units.
+ * @see Spring.GetUnitLosState
  */
 int LuaSyncedRead::IsUnitInRadar(lua_State* L)
 {
-	const CUnit* unit = ParseTypedUnit(L, __func__, 1);
+	const CUnit* unit = ParseUnit(L, __func__, 1);
 	if (unit == nullptr)
 		return 0;
 
@@ -8702,7 +8709,7 @@ int LuaSyncedRead::IsUnitInRadar(lua_State* L)
 		return 1;
 	}
 
-	lua_pushboolean(L, losHandler->InRadar(unit, allyTeamID));
+	lua_pushboolean(L, unit->losStatus[allyTeamID] & LOS_INRADAR);
 	return 1;
 }
 
