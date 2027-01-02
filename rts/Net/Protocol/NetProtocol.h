@@ -89,18 +89,17 @@ public:
 	/// @overload
 	void Send(const netcode::RawPacket* pkt);
 
-	/**
-	 * Updates our network while the game loads to prevent timeouts.
-	 * Runs until \a keepUpdating is false.
-	 */
-	void UpdateLoop();
-
 	/// Must be called to send / receive packets
 	void Update();
 
 	void Close(bool flush = false);
 
-	void KeepUpdating(bool b) { keepUpdating = b; }
+	/**
+	 * Updates our network on its own thread to prevent timeouts while the game
+	 * loads and draws its first frame. CGame stops it in its first Update.
+	 */
+	void StartHeartbeat();
+	void StopHeartbeat();
 
 	void SetDemoRecorder(CDemoRecorder&& r);
 	void ResetDemoRecorder();
@@ -112,7 +111,10 @@ public:
 	unsigned int GetNumWaitingPingPackets() const;
 
 private:
+	void UpdateLoop();
+
 	std::atomic<bool> keepUpdating;
+	spring::thread heartbeatThread;
 
 	spring::spinlock serverConnMutex;
 

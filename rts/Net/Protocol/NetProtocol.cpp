@@ -18,6 +18,9 @@
 #include "System/Log/ILog.h"
 #include "System/SafeUtil.h"
 
+#include <cassert>
+#include <functional>
+
 CONFIG(int, SourcePort).defaultValue(0);
 
 
@@ -36,6 +39,8 @@ CNetProtocol::CNetProtocol() {
 
 CNetProtocol::~CNetProtocol()
 {
+	StopHeartbeat();
+
 	// when the client-server connection is deleted, make sure
 	// the server cleans up its corresponding connection to the
 	// client
@@ -160,6 +165,23 @@ void CNetProtocol::UpdateLoop()
 		Update();
 		spring_msecs(100).sleep();
 	}
+}
+
+void CNetProtocol::StartHeartbeat()
+{
+	assert(!heartbeatThread.joinable());
+
+	keepUpdating = true;
+	heartbeatThread = spring::thread(Threading::CreateNewThread(std::bind(&CNetProtocol::UpdateLoop, this)));
+}
+
+void CNetProtocol::StopHeartbeat()
+{
+	if (!heartbeatThread.joinable())
+		return;
+
+	keepUpdating = false;
+	heartbeatThread.join();
 }
 
 void CNetProtocol::Update()

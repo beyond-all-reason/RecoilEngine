@@ -69,11 +69,6 @@ CLoadScreen::~CLoadScreen()
 	// thread can not access singleton while its dtor is running
 	assert(!gameLoadThread.joinable());
 
-	if (clientNet != nullptr)
-		clientNet->KeepUpdating(false);
-	if (netHeartbeatThread.joinable())
-		netHeartbeatThread.join();
-
 	if (!gu->globalQuit) {
 		activeController = game;
 
@@ -106,9 +101,7 @@ bool CLoadScreen::Init()
 
 
 	// Create a thread during the loading that pings the host/server, so it knows that this client is still alive/loading
-	clientNet->KeepUpdating(true);
-
-	netHeartbeatThread = spring::thread(Threading::CreateNewThread(std::bind(&CNetProtocol::UpdateLoop, clientNet)));
+	clientNet->StartHeartbeat();
 	try {
 		game = new CGame(mapFileName, modFileName, saveFile);
 	} catch (...) {
