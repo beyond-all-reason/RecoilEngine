@@ -6,9 +6,15 @@
 #include "glDebugGroupTimers.h"
 #include "System/Misc/TracyGpu.h"
 
+static void PushGroup(uint32_t id, const char* message)
+{
+	// not -1, Mesa's threaded GL (glthread) waits for its worker thread when it has to find the length
+	glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, id, static_cast<GLsizei>(strlen(message)), message);
+}
+
 GL::DebugGroupImpl::DebugGroupImpl(uint32_t id, const char* messsage)
 {
-	glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, id, -1, messsage);
+	PushGroup(id, messsage);
 }
 
 GL::DebugGroupImpl::~DebugGroupImpl()
@@ -25,7 +31,7 @@ namespace GL {
 		{
 			DebugGroupTimers::Begin(message);
 			if (glGroup)
-				glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, id, -1, message);
+				PushGroup(id, message);
 		}
 		~DebugGroupTimedImpl() override final
 		{
@@ -49,7 +55,7 @@ namespace GL {
 			, gpuZone(static_cast<uint32_t>(__LINE__), __FILE__, strlen(__FILE__), __func__, strlen(__func__), message, strlen(message), true)
 		{
 			if (glGroup)
-				glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, id, -1, message);
+				PushGroup(id, message);
 		}
 		~DebugGroupTracyImpl() override final
 		{

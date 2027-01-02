@@ -7810,8 +7810,9 @@ int LuaOpenGL::ObjectLabel(lua_State* L) {
 	}
 
 	const auto objectID = static_cast<GLuint>(luaL_checkinteger(L, 2));
-	const auto* label = luaL_checkstring(L, 3);
-	glObjectLabel(identifier, objectID, -1, label);
+	size_t labelLength = 0;
+	const auto* label = luaL_checklstring(L, 3, &labelLength);
+	glObjectLabel(identifier, objectID, static_cast<GLsizei>(labelLength), label);
 
 	return 0;
 }
@@ -7838,8 +7839,11 @@ int LuaOpenGL::PushDebugGroup(lua_State* L) {
 	std::string message = luaL_checkstring(L, 2);
 	const bool sourceIsThirdParty = luaL_optboolean(L, 3, false);
 
-	GLint maxLength = 0;
-	glGetIntegerv(GL_MAX_DEBUG_MESSAGE_LENGTH, &maxLength);
+	static const GLint maxLength = []() {
+		GLint value = 0;
+		glGetIntegerv(GL_MAX_DEBUG_MESSAGE_LENGTH, &value);
+		return value;
+	}();
 	if (maxLength <= 0)
 		return 0;
 
@@ -7850,7 +7854,7 @@ int LuaOpenGL::PushDebugGroup(lua_State* L) {
 		assert(message.length() < maxLength);
 	}
 
-	glPushDebugGroup((sourceIsThirdParty ? GL_DEBUG_SOURCE_THIRD_PARTY : GL_DEBUG_SOURCE_APPLICATION), id, -1, message.c_str());
+	glPushDebugGroup((sourceIsThirdParty ? GL_DEBUG_SOURCE_THIRD_PARTY : GL_DEBUG_SOURCE_APPLICATION), id, static_cast<GLsizei>(message.length()), message.c_str());
 	PushLuaDebugGroupGpuZone(message);
 	return 0;
 }
