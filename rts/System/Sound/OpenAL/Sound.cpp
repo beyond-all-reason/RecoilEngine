@@ -7,7 +7,7 @@
 #include <alext.h>
 
 #ifdef ALC_SOFT_loopback
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #endif
 
 #ifndef ALC_ALL_DEVICES_SPECIFIER
@@ -79,7 +79,7 @@ void CSound::Init()
 		curDevice = nullptr;
 		curContext = nullptr;
 
-		sdlDeviceID = -1;
+		sdlDeviceID = 0;
 
 		masterVolume = configHandler->GetInt("snd_volmaster") * 0.01f;
 		pitchAdjustMode = configHandler->GetInt("PitchAdjust");
@@ -139,15 +139,15 @@ void CSound::Kill()
 
 void CSound::Cleanup() {
 #ifdef ALC_SOFT_loopback
-	if (hasAlcSoftLoopBack && sdlDeviceID != 0) {
-		LOG("[Sound::%s][SDL_CloseAudioDevice(%d)]", __func__, sdlDeviceID);
-		SDL_CloseAudioDevice(sdlDeviceID);
-		SDL_CloseAudio();
+	// A failed reopen leaves the loopback alive while we wait for a device.
+	if (sdlOutput || sdlAudioStream != nullptr) {
+		if (sdlAudioStream != nullptr)
+			SDL_DestroyAudioStream(sdlAudioStream);
+		sdlAudioStream = nullptr;
+		sdlDeviceID = 0;
+		sdlOutput = false;
 		SDL_QuitSubSystem(SDL_INIT_AUDIO);
-
-		sdlDeviceID = -1;
 	}
-	sdlOutput = false;
 #endif
 
 	if (curContext != nullptr) {
@@ -388,7 +388,7 @@ void CSound::ConfigNotify(const std::string& key, const std::string& value)
 			// unset means the default device, which is how a failed open ends up too
 			const std::string deviceName = configHandler->IsSet("snd_device") ? configHandler->GetString("snd_device") : "";
 
-			if (ToSdlDeviceName(deviceName) != selectedDeviceName && !(deviceName.empty() && selectedDeviceName == "default"))
+			if (sdlAudioStream == nullptr || ToSdlDeviceName(deviceName.empty() ? "default" : deviceName) != selectedDeviceName)
 				ReopenSdlDevice();
 		} break;
 
@@ -411,23 +411,12 @@ bool CSound::Mute()
 
 void CSound::DeviceChanged(uint32_t sdlDeviceIndex, bool added)
 {
-	// handles SDL_AUDIODEVICEREMOVED and SDL_AUDIODEVICEADDED
+	// handles SDL_EVENT_AUDIO_DEVICE_REMOVED and SDL_EVENT_AUDIO_DEVICE_ADDED
 
-	if (!hasAlcSoftLoopBack)
+	// Removal can identify our logical device. Only retry on a playback
+	// addition when a previous SDL output has actually been lost.
+	if (!sdlOutput || (added ? (sdlDeviceID != 0) : (sdlDeviceIndex != sdlDeviceID)))
 		return;
-
-	// sdlDeviceIndex is an instance id for REMOVED events but a device index for ADDED ones
-	if (added ? (sdlDeviceID != 0) : (sdlDeviceIndex != sdlDeviceID))
-		return;
-
-	LOG("[Sound::%s] SDL failed to handle device change, reopening", __func__);
-	// In the default Recoil configuration, the default audio device is initialized via SDL2. (hasAlcSoftLoopBack == true)
-	// Most device changes are handled seamlessly by SDL2.
-	// In these cases, no event is emitted — SDL2 switches the active audio device internally through the OS-specific audio backend (WASAPI, PulseAudio, etc.).
-	// However, with certain device changes a short dropout may occur, and SDL2 will emit the SDL_AUDIODEVICEREMOVED event.
-	// Shortly afterwards, the default device can usually be reinitialized.
-	
-	// This behavior can be reproduced on several test systems, for example when switching the Windows default device from monitor audio over HDMI to a sound card (HDMI->analog)
 
 	ReopenSdlDevice();
 }
@@ -437,11 +426,10 @@ void CSound::ReopenSdlDevice()
 	// also how a snd_device change is applied while SDL plays our output
 	std::lock_guard<spring::recursive_mutex> lck(soundMutex);
 
-	LOG("[Sound::%s] Pausing audio", __func__);
-	SDL_PauseAudioDevice(sdlDeviceID, 1); // stop SDL-callback 'RenderSDLSamples'
-
-	LOG("[Sound::%s] Closing audio device", __func__);
-	SDL_CloseAudioDevice(sdlDeviceID);
+	// Destroying a stream from SDL_OpenAudioDeviceStream also closes its device.
+	if (sdlAudioStream != nullptr)
+		SDL_DestroyAudioStream(sdlAudioStream);
+	sdlAudioStream = nullptr;
 	sdlDeviceID = 0;
 
 	LOG("[Sound::%s] Attempt to reopen device", __func__);
@@ -454,18 +442,17 @@ void CSound::ReopenSdlDevice()
 	{
 		LOG("[Sound::%s] Reopening device failed", __func__);
 		// Continue using our loopback device.
-		// It may later be reused by a subsequent SDL_AUDIODEVICEADDED event.
+		// It may later be reused by a subsequent SDL_EVENT_AUDIO_DEVICE_ADDED event.
+		return;
 	}
 
-	// The OpenAL loopback device remains unchanged.
-	// In fact, obtainedSpec.channels, obtainedSpec.format, and obtainedSpec.freq may have been modified by SDL2.
-	// This means the loopback device continues to run with the old values.
-	// As a result, RenderSDLSamples() may need to resample the audio.
-	// The new frameSize is already taken into account inside RenderSDLSamples().
-	//
-	// ToDo: Once OpenAL-Soft is updated, we can make use of alcReopenDeviceSOFT, etc.
-
-	SDL_PauseAudioDevice(sdlDeviceID, 0);  // Resume SDL-callback 'RenderSDLSamples'
+	if (!SDL_ResumeAudioDevice(sdlDeviceID)) {
+		LOG_L(L_ERROR, "[Sound::%s] failed to resume playback: %s", __func__, SDL_GetError());
+		SDL_DestroyAudioStream(sdlAudioStream);
+		sdlAudioStream = nullptr;
+		sdlDeviceID = 0;
+		return;
+	}
 	LOG("[Sound::%s] Reopened device", __func__);
 }
 
@@ -533,6 +520,43 @@ static void SDLCALL RenderSDLSamples(void* userdata, Uint8* stream, int len)
 	alcRenderSamplesSOFT(dev, stream, len / snd->GetFrameSize());
 }
 
+static int sdlCallbackDebugCount = 0;
+
+// SDL_AudioStreamCallback also passes the total queue request. Only supply the shortfall.
+static void SDLCALL RenderSDLSamplesStream(void* userdata, SDL_AudioStream *stream, int additional_amount, int /* total_amount */)
+{
+	if (additional_amount <= 0)
+		return;
+
+	CSound* snd = reinterpret_cast<CSound*>(userdata);
+
+	sdlCallbackDebugCount++;
+	if (sdlCallbackDebugCount <= 3) {
+		LOG("[Sound::RenderSDLSamplesStream] call #%d: additional_amount=%d frameSize=%d curDevice=%p curContext=%p",
+			sdlCallbackDebugCount, additional_amount, snd->GetFrameSize(), snd->GetCurrentDevice(), snd->GetCurrentContext());
+	}
+
+	Uint8* data = static_cast<Uint8*>(SDL_malloc(additional_amount));
+	if (!data)
+		return;
+
+	SDL_memset(data, 0, additional_amount);
+	RenderSDLSamples(snd, data, additional_amount);
+
+	if (sdlCallbackDebugCount <= 4) {
+		ALenum err = alGetError();
+		LOG("[Sound::RenderSDLSamplesStream] after RenderSDLSamples: alGetError=%d (0x%04x)", err, err);
+		int nonzero = 0;
+		for (int i = 0; i < additional_amount && i < 32; i++) {
+			if (data[i] != 0) nonzero++;
+		}
+		LOG("[Sound::RenderSDLSamplesStream] first 32 bytes: %d nonzero out of 32", nonzero);
+	}
+
+	SDL_PutAudioStreamData(stream, data, additional_amount);
+	SDL_free(data);
+}
+
 static const char* ChannelsName(ALCenum chans)
 {
 	switch (chans) {
@@ -564,77 +588,72 @@ static const char* TypeName(ALCenum type)
 
 bool CSound::OpenSdlDevice(const std::string& deviceName, SDL_AudioSpec& obtainedSpec)
 {
-	if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+	if (!sdlOutput && !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
 		LOG("[Sound::%s] failed to initialize SDL audio, error:  \"%s\"", __func__, SDL_GetError());
 		return false;
 	}
 
-	if (SDL_GetNumAudioDevices(0) <= 0) {
-		LOG("[Sound::%s] UseSDLAudio is set, but no SDL sound devices for playback can be found. Falling back to openal-soft backends", __func__);
-		return false;
+	SDL_AudioDeviceID physicalDeviceID = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+	const std::string sdlDeviceName = ToSdlDeviceName(deviceName);
+
+	{
+		int n = 0;
+		SDL_AudioDeviceID *devices = SDL_GetAudioPlaybackDevices(&n);
+		if (n <= 0) {
+			LOG("[Sound::%s] UseSDLAudio is set, but no SDL sound devices for playback can be found. Falling back to openal-soft backends", __func__);
+			SDL_free(devices);
+			if (!sdlOutput)
+				SDL_QuitSubSystem(SDL_INIT_AUDIO);
+			return false;
+		}
+		LOG("[Sound::%s] SDL audio device(s): ", __func__);
+		for (int i = 0; i < n; ++i) {
+			const char* devName = SDL_GetAudioDeviceName(devices[i]);
+			LOG("[Sound::%s]  * \"%d\" \"%s\"", __func__, i, devName ? devName : "(unknown)");
+
+			if (!sdlDeviceName.empty() && devName != nullptr && sdlDeviceName == devName) {
+				physicalDeviceID = devices[i];
+			}
+		}
+		SDL_free(devices);
 	}
 
-	LOG("[Sound::%s] SDL audio device(s): ", __func__);
-	for (int i = 0, n = SDL_GetNumAudioDevices(0); i < n; ++i) {
-		LOG("[Sound::%s]  * \"%d\" \"%s\"", __func__, i, SDL_GetAudioDeviceName(i, 0));
+	// Keep the app side identical to the OpenAL loopback across device changes.
+	// SDL converts this source to the playback device's format and channel layout.
+	const SDL_AudioSpec desiredSpec = {SDL_AUDIO_S16, 2, 44100};
+	sdlAudioStream = SDL_OpenAudioDeviceStream(physicalDeviceID, &desiredSpec, RenderSDLSamplesStream, this);
+
+	if (sdlAudioStream == nullptr && physicalDeviceID != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK) {
+		LOG_L(L_WARNING, "[Sound::%s] could not open configured device %s: %s. Trying the default device.", __func__, sdlDeviceName.c_str(), SDL_GetError());
+		physicalDeviceID = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+		sdlAudioStream = SDL_OpenAudioDeviceStream(physicalDeviceID, &desiredSpec, RenderSDLSamplesStream, this);
 	}
 
-	SDL_AudioSpec desiredSpec;
-
-	desiredSpec.format = AUDIO_S16SYS;
-	desiredSpec.freq = 44100;
-	desiredSpec.padding = 0;
-	desiredSpec.samples = 4096;
-	desiredSpec.callback = RenderSDLSamples;
-	desiredSpec.userdata = this;
-	
-	/* SDL bug: can return devices with >2 channels (3D surround), even if we ask for just 2.
-	 * This causes the 2 "primary" channels to be moved in the 3D space compared to their "normal" state
-	 * and directional sound doesn't work anymore (though volume change with distance still does).
-	 * For this reason, the engine rejects such devices down the road. Don't let it get that far and retry instead.
-	 *
-	 * Note that proper support for 3D surround sounds sounds hard, for example as of 2023 counter-strike has very weak support
-	 * for it, apparently noticeably worse than just stereo according to players, despite being in a more relevant genre. */
-	selectedDeviceName = "";
-	for (int channelsDesired : {2, 1}) {
-		desiredSpec.channels = channelsDesired;
-
-		sdlDeviceID = 0;
-
-		if (!deviceName.empty()) {
-			const std::string sdlDeviceName = ToSdlDeviceName(deviceName);
-
-			LOG("[Sound::%s] opening configured device \"%s\"", __func__, sdlDeviceName.c_str());
-			sdlDeviceID = SDL_OpenAudioDevice(sdlDeviceName.c_str(), 0, &desiredSpec, &obtainedSpec, SDL_AUDIO_ALLOW_ANY_CHANGE & ~SDL_AUDIO_ALLOW_CHANNELS_CHANGE);
-			selectedDeviceName = sdlDeviceName;
-		}
-
-		if (sdlDeviceID == 0) {
-			LOG("[Sound::%s] opening default device", __func__);
-			sdlDeviceID = SDL_OpenAudioDevice(nullptr, 0, &desiredSpec, &obtainedSpec, SDL_AUDIO_ALLOW_ANY_CHANGE & ~SDL_AUDIO_ALLOW_CHANNELS_CHANGE);
-			selectedDeviceName = "default";
-		}
-
-		if (obtainedSpec.channels == desiredSpec.channels) {
-			break;
-		}
-
-		LOG("[Sound::%s] SDL returned %d channels, when we asked for %d. Closing previously opened device.", __func__, obtainedSpec.channels, desiredSpec.channels);
-		SDL_CloseAudioDevice(sdlDeviceID);
-	}
-
-	if (sdlDeviceID == 0) {
+	if (sdlAudioStream == nullptr) {
 		LOG("[Sound::%s] failed to open SDL audio, error:  \"%s\"", __func__, SDL_GetError());
-		SDL_QuitSubSystem(SDL_INIT_AUDIO);
+		if (!sdlOutput)
+			SDL_QuitSubSystem(SDL_INIT_AUDIO);
 		return false;
 	}
 
-	// needs to be at least 1 or the callback will divide by 0
-	if ((frameSize = obtainedSpec.channels * SDL_AUDIO_BITSIZE(obtainedSpec.format) / 8) <= 0) {
-		LOG("[Sound::%s] failed to obtain valid SDL spec: numChannels=%d formatBits=%d", __func__, obtainedSpec.channels, SDL_AUDIO_BITSIZE(obtainedSpec.format));
-		Cleanup();
+	sdlDeviceID = SDL_GetAudioStreamDevice(sdlAudioStream);
+
+	SDL_AudioSpec deviceSpec;
+	if (sdlDeviceID == 0 || !SDL_GetAudioStreamFormat(sdlAudioStream, &obtainedSpec, &deviceSpec)
+	    || obtainedSpec.format != desiredSpec.format || obtainedSpec.channels != desiredSpec.channels || obtainedSpec.freq != desiredSpec.freq) {
+		LOG_L(L_ERROR, "[Sound::%s] failed to establish the SDL mixer format", __func__);
+		SDL_DestroyAudioStream(sdlAudioStream);
+		sdlAudioStream = nullptr;
+		sdlDeviceID = 0;
+		if (!sdlOutput)
+			SDL_QuitSubSystem(SDL_INIT_AUDIO);
 		return false;
 	}
+
+	selectedDeviceName = physicalDeviceID == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK ? "default" : sdlDeviceName;
+	frameSize = SDL_AUDIO_FRAMESIZE(obtainedSpec);
+	LOG("[Sound::%s] SDL stream source %dch %dHz %d bytes/frame, destination %dch %dHz", __func__,
+		obtainedSpec.channels, obtainedSpec.freq, frameSize, deviceSpec.channels, deviceSpec.freq);
 
 	return true;
 }
@@ -669,7 +688,7 @@ void CSound::OpenLoopbackDevice(const std::string& deviceName)
 	}
 
 	LOG("[Sound::%s] UseSDLAudio is set, rendering openal-soft audio to SDL buffer and let SDL audio handle the hardware", __func__);
-	SDL_AudioSpec obtainedSpec;
+	SDL_AudioSpec obtainedSpec = {};
 	if (OpenSdlDevice(deviceName, obtainedSpec) == false)
 		return;
 
@@ -691,11 +710,10 @@ void CSound::OpenLoopbackDevice(const std::string& deviceName)
 	attrs[2] = ALC_FORMAT_TYPE_SOFT;
 
 	switch (obtainedSpec.format) {
-		case AUDIO_U8    : { attrs[3] = ALC_UNSIGNED_BYTE_SOFT ; } break;
-		case AUDIO_S8    : { attrs[3] = ALC_BYTE_SOFT          ; } break;
-		case AUDIO_U16SYS: { attrs[3] = ALC_UNSIGNED_SHORT_SOFT; } break;
-		case AUDIO_S16SYS: { attrs[3] = ALC_SHORT_SOFT         ; } break;
-		case AUDIO_F32   : { attrs[3] = ALC_FLOAT_SOFT         ; } break;
+		case SDL_AUDIO_U8    : { attrs[3] = ALC_UNSIGNED_BYTE_SOFT ; } break;
+		case SDL_AUDIO_S8    : { attrs[3] = ALC_BYTE_SOFT          ; } break;
+		case SDL_AUDIO_S16   : { attrs[3] = ALC_SHORT_SOFT         ; } break;
+		case SDL_AUDIO_F32   : { attrs[3] = ALC_FLOAT_SOFT         ; } break;
 		default: {
 			LOG("[Sound::%s] unhandled SDL format: 0x%04x", __func__, obtainedSpec.format);
 			Cleanup();
@@ -708,7 +726,7 @@ void CSound::OpenLoopbackDevice(const std::string& deviceName)
 	attrs[6] = 0; // end of list
 
 
-	LOG("[Sound::%s] opening loopback device", __func__);
+	LOG("[Sound::%s] opening loopback device with OpenAL format: type=%d channels=%d freq=%d", __func__, attrs[3], obtainedSpec.channels, obtainedSpec.freq);
 
 	// initialize OpenAL loopback device, using our format attributes
 	if ((curDevice = alcLoopbackOpenDeviceSOFT(nullptr)) == nullptr) {
@@ -817,8 +835,8 @@ void CSound::InitThread(int cfgMaxSounds)
 
 	canLoadDefs = true;
 #ifdef ALC_SOFT_loopback
-	if (hasAlcSoftLoopBack && sdlDeviceID != 0)
-		SDL_PauseAudioDevice(sdlDeviceID, 0);
+	if (sdlOutput && !SDL_ResumeAudioDevice(sdlDeviceID))
+		LOG_L(L_ERROR, "[Sound::%s] failed to start playback: %s", __func__, SDL_GetError());
 #endif
 }
 
@@ -1176,10 +1194,13 @@ std::vector<std::string> CSound::GetSoundDevices()
 
 	// SDL opens snd_device when it plays our output, so offer the names it knows
 	if (sdlOutput) {
-		for (int i = 0, n = SDL_GetNumAudioDevices(0); i < n; ++i) {
-			if (const char* deviceName = SDL_GetAudioDeviceName(i, 0); deviceName != nullptr)
+		int n = 0;
+		SDL_AudioDeviceID* ids = SDL_GetAudioPlaybackDevices(&n);
+		for (int i = 0; i < n; ++i) {
+			if (const char* deviceName = SDL_GetAudioDeviceName(ids[i]); deviceName != nullptr)
 				devices.emplace_back(deviceName);
 		}
+		SDL_free(ids);
 		return devices;
 	}
 

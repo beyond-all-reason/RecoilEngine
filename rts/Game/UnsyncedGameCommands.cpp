@@ -4,6 +4,10 @@
 #include <functional>
 #include <tuple>
 
+// SDL declares parameters named camera. Include it before Camera.h defines that macro.
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_video.h>
+
 #include "UnsyncedGameCommands.h"
 
 #include "UnsyncedActionExecutor.h"
@@ -110,9 +114,6 @@
 #include "System/Sound/ISound.h"
 #include "System/Sound/ISoundChannels.h"
 #include "System/Sync/DumpState.h"
-
-#include <SDL_events.h>
-#include <SDL_video.h>
 
 namespace { // prevents linking problems in case of duplicate symbols
 
@@ -1407,7 +1408,7 @@ public:
 
 public:
 	bool Execute(const UnsyncedAction& action) const final {
-		SDL_StartTextInput();
+		SDL_StartTextInput(globalRendering->GetWindow());
 
 		gameTextInput.PromptInput(setUserInputPrefix? &userInputPrefix: nullptr);
 		gameConsoleHistory.ResetPosition();

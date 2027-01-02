@@ -56,6 +56,10 @@ endif()
 ### Install dependencies (windows, mingwlibs DLLs)
 if    (MINGW)
 	install (DIRECTORY ${MINGWLIBS}/dll/ DESTINATION ${BINDIR} PATTERN "*.dll")
+	# SDL3 installs its runtime in bin, outside the mingwlibs DLL directory.
+	if (TARGET SDL3::SDL3-shared)
+		install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION ${BINDIR})
+	endif()
 
 	#execute_process(COMMAND ${CMAKE_CXX_COMPILER} "-print-file-name=libstdc++-6.dll" OUTPUT_VARIABLE STDCXX_LIBRARY OUTPUT_STRIP_TRAILING_WHITESPACE)
 	#install(FILES ${STDCXX_LIBRARY} DESTINATION ${BINDIR})
