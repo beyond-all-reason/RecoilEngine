@@ -2,6 +2,8 @@
 
 #include "LosHandler.h"
 
+#include <algorithm>
+
 #include "Sim/Units/Unit.h"
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Units/UnitHandler.h"
@@ -13,6 +15,7 @@
 #include "System/creg/STL_Deque.h"
 #include "System/EventHandler.h"
 #include "System/SafeUtil.h"
+#include "System/SpringMath.h"
 #include "System/TimeProfiler.h"
 #include "System/Threading/ThreadPool.h"
 
@@ -867,6 +870,42 @@ void CLosHandler::UpdateHeightMapSynced(SRectangle rect)
 }
 
 
+static bool InLosBox(const ILosType& los, const CUnit* unit, int allyTeam)
+{
+	float2 halfSize = unit->unitDef->losBoxHalfSize;
+	float2 offset = unit->unitDef->losBoxOffsets;
+
+	// Rotate local X/Z with the footprint, in quarter turns.
+	if (unit->buildFacing & 1)
+		std::swap(halfSize.x, halfSize.y);
+
+	switch (unit->buildFacing) {
+		case FACING_EAST:  offset = { offset.y, -offset.x}; break;
+		case FACING_NORTH: offset = -offset; break;
+		case FACING_WEST:  offset = {-offset.y,  offset.x}; break;
+	}
+
+	const float2 center = float2(unit->pos.x, unit->pos.z) + offset;
+	const float2 mins = (center - halfSize) * los.invDiv;
+	const float2 maxs = (center + halfSize) * los.invDiv;
+
+	// Round the exclusive upper bounds up. A shared edge alone does not count.
+	const int x1 = spring::ClampFloatToInt(mins.x, 0, los.size.x);
+	const int z1 = spring::ClampFloatToInt(mins.y, 0, los.size.y);
+	const int x2 = spring::ClampFloatToInt(math::ceil(maxs.x), 0, los.size.x);
+	const int z2 = spring::ClampFloatToInt(math::ceil(maxs.y), 0, los.size.y);
+
+	const auto& map = los.losMaps[allyTeam];
+	for (int z = z1; z < z2; ++z) {
+		for (int x = x1; x < x2; ++x) {
+			if (map.At({x, z}) != 0)
+				return true;
+		}
+	}
+	return false;
+}
+
+
 bool CLosHandler::InLos(const CUnit* unit, int allyTeam) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -901,7 +940,10 @@ bool CLosHandler::InLos(const CUnit* unit, int allyTeam) const
 		}
 	}
 
-	return (InLos(unit->pos, allyTeam) || InLos(unit->pos + unit->speed, allyTeam));
+	if (InLos(unit->pos, allyTeam) || InLos(unit->pos + unit->speed, allyTeam))
+		return true;
+
+	return unit->unitDef->losBoxHalfSize.x > 0.0f && InLosBox(los, unit, allyTeam);
 }
 
 

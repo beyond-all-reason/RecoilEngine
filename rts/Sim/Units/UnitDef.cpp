@@ -1,6 +1,10 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "UnitDef.h"
+
+#include <locale>
+#include <sstream>
+
 #include "UnitDefHandler.h"
 #include "Game/GameSetup.h"
 #include "Lua/LuaParser.h"
@@ -271,6 +275,32 @@ UnitDef::UnitDef()
 }
 
 
+static float2 ReadLosBoxPair(const LuaTable& table, const std::string& key)
+{
+	const auto type = table.GetType(key);
+	if (type == LuaTable::NIL)
+		return {};
+
+	float2 pair;
+	if (type == LuaTable::TABLE) {
+		const LuaTable values = table.SubTable(key);
+		if (values.GetLength() != 2)
+			return {};
+		pair = {values.GetFloat(1, 0.0f), values.GetFloat(2, 0.0f)};
+	} else {
+		std::istringstream input(table.GetString(key, ""));
+		input.imbue(std::locale::classic());
+		char extra;
+		if (!(input >> pair.x >> pair.y) || (input >> extra))
+			return {};
+	}
+
+	if (!math::isfinite(pair.x) || !math::isfinite(pair.y))
+		return {};
+
+	return pair;
+}
+
 UnitDef::UnitDef(const LuaTable& udTable, const std::string& unitName, int id)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -482,6 +512,13 @@ UnitDef::UnitDef(const LuaTable& udTable, const std::string& unitName, int id)
 
 	losRadius = udTable.GetFloat("sightDistance", 0.0f);
 	airLosRadius = udTable.GetFloat("airSightDistance", 1.5f * losRadius);
+
+	const float2 scales = ReadLosBoxPair(udTable, "losBoxScales");
+	if (scales.x > 0.0f && scales.y > 0.0f) {
+		losBoxHalfSize = scales * 0.5f;
+		losBoxOffsets = ReadLosBoxPair(udTable, "losBoxOffsets");
+	}
+
 	radarRadius    = udTable.GetInt("radarDistance",    0);
 	sonarRadius    = udTable.GetInt("sonarDistance",    0);
 	jammerRadius   = udTable.GetInt("radarDistanceJam", 0);
