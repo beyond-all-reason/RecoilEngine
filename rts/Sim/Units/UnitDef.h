@@ -10,6 +10,7 @@
 #include "Sim/Objects/SolidObject.h"
 #include "Sim/Objects/SolidObjectDef.h"
 #include "System/float3.h"
+#include "System/type2.h"
 #include "System/UnorderedMap.hpp"
 
 static constexpr uint32_t MAX_UNITDEF_EXPGEN_IDS = 32;
@@ -160,6 +161,8 @@ public:
 
 	float losRadius;
 	float airLosRadius;
+	float2 losBoxHalfSize; ///< Optional ground LOS target area in local X/Z, in elmos
+	float2 losBoxOffsets;
 	int radarRadius;
 	int sonarRadius;
 	int jammerRadius;
