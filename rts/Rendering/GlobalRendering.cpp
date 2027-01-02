@@ -20,6 +20,7 @@
 #include "Rendering/GL/FBO.h"
 #include "Rendering/GL/glExtra.h"
 #include "Rendering/GL/glxHandler.h"
+#include "Rendering/GL/MacEGLBridge.h"
 #include "Rendering/UniformConstants.h"
 #include "Rendering/Fonts/glFont.h"
 #include "Rendering/Models/ModelsMemStorage.h"
@@ -460,6 +461,13 @@ SDL_Window* CGlobalRendering::CreateSDLWindow(const char* title) const
 	         sdlFlags |= (SDL_WINDOW_HIDDEN * backgroundWindow);
 	         sdlFlags |= (SDL_WINDOW_BORDERLESS * borderless_);
 
+#ifdef MAC_EGL_BRIDGE_AVAILABLE
+	// the GL context lives offscreen (Mesa EGL), the window is only presented to
+	sdlFlags &= ~SDL_WINDOW_OPENGL;
+	// lets the presenter fill a Retina display pixel for pixel, MacRenderScale decides how much of that is rendered
+	sdlFlags |= SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
+
 	for (size_t i = 0; i < (aaLvls.size()) && (newWindow == nullptr); i++) {
 		if (i > 0 && aaLvls[i] == aaLvls[i - 1])
 			break;
@@ -501,6 +509,12 @@ SDL_GLContext CGlobalRendering::CreateGLContext(const int2& minCtx)
 		handleerror(nullptr, "illegal OpenGL context-version specified, aborting", "ERROR", MBF_OK | MBF_EXCL);
 		return nullptr;
 	}
+
+#ifdef MAC_EGL_BRIDGE_AVAILABLE
+	if ((newContext = MacEGLBridge::CreateContext(sdlWindow, minCtx.x, minCtx.y, forceCoreContext)) == nullptr)
+		handleerror(nullptr, "[GR] could not create Mesa EGL/Zink GL context", "ERROR", MBF_OK | MBF_EXCL);
+	return newContext;
+#endif
 
 	if ((newContext = SDL_GL_CreateContext(sdlWindow)) != nullptr)
 		return newContext;
@@ -637,6 +651,11 @@ bool CGlobalRendering::CreateWindowAndContext(const char* title)
 	if ((glContext = CreateGLContext(minCtx)) == nullptr)
 		return false;
 
+#ifdef MAC_EGL_BRIDGE_AVAILABLE
+	if (MacEGLBridge::Active())
+		gladLoadGLLoader(&MacEGLBridge::GetProcAddress);
+	else
+#endif
 	gladLoadGL();
 	// Some drivers (Intel, Parallels) report GL_EXT_framebuffer_blit but do not export glBlitFramebufferEXT.
 	// Use the core GL 3.0 glBlitFramebuffer, which has the same signature, or report the extension as missing.
@@ -667,6 +686,12 @@ bool CGlobalRendering::CreateWindowAndContext(const char* title)
 
 
 void CGlobalRendering::MakeCurrentContext(bool clear) const {
+#ifdef MAC_EGL_BRIDGE_AVAILABLE
+	if (MacEGLBridge::Active()) {
+		MacEGLBridge::MakeCurrent(clear);
+		return;
+	}
+#endif
 	SDL_GL_MakeCurrent(sdlWindow, clear ? nullptr : glContext);
 }
 
@@ -680,6 +705,14 @@ void CGlobalRendering::DestroyWindowAndContext() {
 
 	GL::DebugGroupTimers::Kill(); // frees its GL queries, needs the context still current
 	GL::VRAMTracker::Kill();
+
+#ifdef MAC_EGL_BRIDGE_AVAILABLE
+	if (MacEGLBridge::Active()) {
+		MacEGLBridge::DestroyContext();
+		glContext = nullptr;
+	}
+#endif
+
 	SDL_GL_MakeCurrent(sdlWindow, nullptr);
 	SDL_DestroyWindow(sdlWindow);
 
@@ -761,6 +794,11 @@ void CGlobalRendering::SwapBuffers(bool allowSwapBuffers, bool clearErrors)
 			}
 		#endif
 		
+#ifdef MAC_EGL_BRIDGE_AVAILABLE
+		if (MacEGLBridge::Active())
+			MacEGLBridge::SwapWindow(sdlWindow);
+		else
+#endif
 		SDL_GL_SwapWindow(sdlWindow);
 
 		#ifdef _WIN32
@@ -1628,6 +1666,57 @@ void CGlobalRendering::GetUsableDisplayBounds(SDL_Rect& r, const int* di) const
 	SDL_GetDisplayUsableBounds(displayIndex, &r);
 }
 
+float CGlobalRendering::GetPixelScale() const
+{
+#ifdef MAC_EGL_BRIDGE_AVAILABLE
+	if (MacEGLBridge::Active())
+		return MacEGLBridge::GetRenderScale();
+#endif
+	return 1.0f;
+}
+
+int CGlobalRendering::ToPixels(int windowCoord) const
+{
+#ifdef MAC_EGL_BRIDGE_AVAILABLE
+	if (MacEGLBridge::Active())
+		return MacEGLBridge::ToPixels(windowCoord);
+#endif
+	return windowCoord;
+}
+
+int CGlobalRendering::ToWindowCoord(int pixels) const
+{
+	return static_cast<int>(std::lround(pixels / GetPixelScale()));
+}
+
+void CGlobalRendering::EventToPixels(SDL_Event& event) const
+{
+	if (GetPixelScale() == 1.0f)
+		return;
+
+	switch (event.type) {
+		case SDL_MOUSEMOTION: {
+			event.motion.x = ToPixels(event.motion.x);
+			event.motion.y = ToPixels(event.motion.y);
+			event.motion.xrel = ToPixels(event.motion.xrel);
+			event.motion.yrel = ToPixels(event.motion.yrel);
+		} break;
+		case SDL_MOUSEBUTTONDOWN:
+		case SDL_MOUSEBUTTONUP: {
+			event.button.x = ToPixels(event.button.x);
+			event.button.y = ToPixels(event.button.y);
+		} break;
+		case SDL_WINDOWEVENT: {
+			if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || event.window.event == SDL_WINDOWEVENT_RESIZED) {
+				event.window.data1 = ToPixels(event.window.data1);
+				event.window.data2 = ToPixels(event.window.data2);
+			}
+		} break;
+		default:
+			break;
+	}
+}
+
 bool CGlobalRendering::IsExtensionSupported(const char* ext) const
 {
 	return glExtensions.contains(ext);
@@ -1699,6 +1788,7 @@ void CGlobalRendering::UpdateViewPortGeometry()
 	{
 		SDL_Rect screen, interRect;
 		GetDisplayBounds(screen, &i);
+		screen = { ToPixels(screen.x), ToPixels(screen.y), ToPixels(screen.w), ToPixels(screen.h) };
 		LOG("[GR::%s] Raw Screen %i: pos %dx%d | size %dx%d", __func__, i, screen.x, screen.y, screen.w, screen.h);
 		// we only care about screenRects that overlap window
 		if (!SDL_IntersectRect(&screen, &winRect, &interRect)) {
@@ -1791,10 +1881,10 @@ void CGlobalRendering::ReadWindowPosAndSize()
 	GetDisplayBounds(screenSize);
 
 	// no other good place to set these
-	screenSizeX = screenSize.w;
-	screenSizeY = screenSize.h;
-	screenPosX  = screenSize.x;
-	screenPosY  = screenSize.y;
+	screenSizeX = ToPixels(screenSize.w);
+	screenSizeY = ToPixels(screenSize.h);
+	screenPosX  = ToPixels(screenSize.x);
+	screenPosY  = ToPixels(screenSize.y);
 
 	//probably redundant
 	if (!borderless)
@@ -1802,6 +1892,11 @@ void CGlobalRendering::ReadWindowPosAndSize()
 
 	SDL_GetWindowSize(sdlWindow, &winSizeX, &winSizeY);
 	SDL_GetWindowPosition(sdlWindow, &winPosX, &winPosY);
+
+	winSizeX = ToPixels(winSizeX);
+	winSizeY = ToPixels(winSizeY);
+	winPosX = ToPixels(winPosX);
+	winPosY = ToPixels(winPosY);
 
 	//enforce >=0 https://github.com/beyond-all-reason/spring/issues/23
 	//winPosX = std::max(winPosX, 0);
@@ -1829,10 +1924,10 @@ void CGlobalRendering::SaveWindowPosAndSize()
 		return;
 
 	// do not notify about changes to block update loop
-	configHandler->Set("WindowPosX", winPosX, false, false);
-	configHandler->Set("WindowPosY", winPosY, false, false);
-	configHandler->Set("XResolutionWindowed", winSizeX, false, false);
-	configHandler->Set("YResolutionWindowed", winSizeY, false, false);
+	configHandler->Set("WindowPosX", ToWindowCoord(winPosX), false, false);
+	configHandler->Set("WindowPosY", ToWindowCoord(winPosY), false, false);
+	configHandler->Set("XResolutionWindowed", ToWindowCoord(winSizeX), false, false);
+	configHandler->Set("YResolutionWindowed", ToWindowCoord(winSizeY), false, false);
 }
 
 
