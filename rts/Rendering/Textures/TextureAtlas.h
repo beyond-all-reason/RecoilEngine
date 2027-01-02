@@ -17,6 +17,7 @@
 class CTextureAtlas
 {
 public:
+	enum class Mode { Static, Reloadable, LayoutOnly };
 	enum TextureType {
 		RGBA32
 	};
@@ -30,7 +31,7 @@ public:
 	};
 
 public:
-	CTextureAtlas(uint32_t allocType = ATLAS_ALLOC_LEGACY, uint32_t atlasSizeX_ = 0, uint32_t atlasSizeY_ = 0, const std::string& name_ = "", bool reloadable_ = false);
+	CTextureAtlas(uint32_t allocType = ATLAS_ALLOC_LEGACY, uint32_t atlasSizeX_ = 0, uint32_t atlasSizeY_ = 0, const std::string& name_ = "", Mode mode_ = Mode::Static);
 	CTextureAtlas(CTextureAtlas&& ta) noexcept { *this = std::move(ta); };
 	CTextureAtlas(const CTextureAtlas&) = delete;
 
@@ -55,7 +56,7 @@ public:
 			atlasSizeX = ta.atlasSizeX;
 			atlasSizeY = ta.atlasSizeY;
 
-			reloadable = ta.reloadable;
+			mode = ta.mode;
 
 			// Trick to not call destructor on atlasAllocator multiple times
 			ta.atlasAllocator = nullptr;
@@ -68,8 +69,8 @@ public:
 	size_t AddTexFromMem(std::string name, int xsize, int ysize, TextureType texType, const void* data);
 	// add a texture from a file
 	size_t AddTexFromFile(std::string name, const std::string& file);
-	// add a blank texture
-	size_t AddTex(std::string name, int xsize, int ysize, TextureType texType = RGBA32);
+	// Add a texture filled with a single byte value. Layout-only atlases store no pixels.
+	size_t AddTex(std::string name, int xsize, int ysize, TextureType texType = RGBA32, uint8_t fill = 0);
 
 	void* AddGetTex(std::string name, int xsize, int ysize, TextureType texType = RGBA32) {
 		const size_t idx = AddTex(std::move(name), xsize, ysize, texType);
@@ -148,7 +149,7 @@ protected:
 	uint32_t atlasSizeX;
 	uint32_t atlasSizeY;
 
-	bool reloadable;
+	Mode mode;
 
 	IAtlasAllocator* atlasAllocator = nullptr;
 

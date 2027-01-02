@@ -25,11 +25,11 @@
 CONFIG(int, MaxTextureAtlasSizeX).defaultValue(4096).minimumValue(512).maximumValue(32768).description("The max X size of the projectile and Lua texture atlasses");
 CONFIG(int, MaxTextureAtlasSizeY).defaultValue(4096).minimumValue(512).maximumValue(32768).description("The max Y size of the projectile and Lua texture atlasses");
 
-CTextureAtlas::CTextureAtlas(uint32_t allocType_, uint32_t atlasSizeX_, uint32_t atlasSizeY_, const std::string& name_, bool reloadable_)
+CTextureAtlas::CTextureAtlas(uint32_t allocType_, uint32_t atlasSizeX_, uint32_t atlasSizeY_, const std::string& name_, Mode mode_)
 	: allocType{ allocType_ }
 	, atlasSizeX{ atlasSizeX_ }
 	, atlasSizeY{ atlasSizeY_ }
-	, reloadable{ reloadable_ }
+	, mode{ mode_ }
 	, name{ name_ }
 {
 
@@ -76,7 +76,7 @@ void CTextureAtlas::ReinitAllocator()
 	atlasAllocator->SetMaxSize(atlasSizeX, atlasSizeY);
 }
 
-size_t CTextureAtlas::AddTex(std::string texName, int xsize, int ysize, TextureType texType)
+size_t CTextureAtlas::AddTex(std::string texName, int xsize, int ysize, TextureType texType, uint8_t fill)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 	MemTex& tex = memTextures.emplace_back();
@@ -84,7 +84,8 @@ size_t CTextureAtlas::AddTex(std::string texName, int xsize, int ysize, TextureT
 	tex.xsize = xsize;
 	tex.ysize = ysize;
 	tex.texType = texType;
-	tex.mem.resize((xsize * ysize * GetBPP(texType)) / 8, 0);
+	if (mode != Mode::LayoutOnly)
+		tex.mem.resize((xsize * ysize * GetBPP(texType)) / 8, fill);
 
 	StringToLowerInPlace(texName);
 	tex.names.emplace_back(std::move(texName));
@@ -101,7 +102,8 @@ size_t CTextureAtlas::AddTexFromMem(std::string texName, int xsize, int ysize, T
 
 	MemTex& tex = memTextures[texIdx];
 
-	std::memcpy(tex.mem.data(), data, tex.mem.size());
+	if (!tex.mem.empty())
+		std::memcpy(tex.mem.data(), data, tex.mem.size());
 	return texIdx;
 }
 
@@ -117,6 +119,9 @@ size_t CTextureAtlas::AddTexFromFile(std::string texName, const std::string& fil
 		memTextures[it->second].names.emplace_back(texName);
 		return (it->second);
 	}
+
+	if (mode == Mode::LayoutOnly)
+		return (files[lcFile] = AddTex(std::move(texName), 2, 2));
 
 	CBitmap bitmap;
 	if (!bitmap.Load(file)) {
@@ -135,12 +140,22 @@ size_t CTextureAtlas::AddTexFromFile(std::string texName, const std::string& fil
 bool CTextureAtlas::Finalize()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (initialized && !reloadable)
+	if (initialized && mode != Mode::Reloadable)
 		return true;
 
-	const bool success = atlasAllocator->Allocate() && (initialized = CreateTexture());
+	bool success = atlasAllocator->Allocate();
+	if (success) {
+		for (const MemTex& tex: memTextures) {
+			const auto coords = atlasAllocator->GetTexCoordsCntr(tex.names.front());
+			for (const auto& alias: tex.names)
+				textures[alias] = coords;
+		}
 
-	if (!reloadable) {
+		if (mode != Mode::LayoutOnly)
+			success = initialized = CreateTexture();
+	}
+
+	if (mode != Mode::Reloadable) {
 		memTextures.clear();
 		files.clear();
 	}
@@ -192,19 +207,13 @@ bool CTextureAtlas::CreateTexture()
 	);
 
 	for (const MemTex& memTex: memTextures) {
-		auto it = atlasAllocator->FindEntry(memTex.names.front());
-		const auto& pixCoords = atlasAllocator->GetEntry(it);
+		const auto& pixCoords = atlasAllocator->GetEntry(memTex.names.front());
 
 		if (pixCoords.pageNum > numPages)
 			continue;
 
-		auto texCoords = atlasAllocator->GetTexCoordsCntr(it);
 		const int xpos = static_cast<int>(pixCoords.x);
 		const int ypos = static_cast<int>(pixCoords.y);
-
-		for (const auto& name: memTex.names) {
-			textures[name] = texCoords;
-		}
 
 		auto& atlasPage = atlasPages[pixCoords.pageNum];
 
@@ -284,7 +293,10 @@ const spring::unordered_map<std::string, IAtlasAllocator::SAtlasEntry>& CTexture
 void CTextureAtlas::ReloadTextures()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	if (!reloadable) {
+	if (mode == Mode::LayoutOnly)
+		return;
+
+	if (mode != Mode::Reloadable) {
 		LOG_L(L_ERROR, "[CTextureAtlas::%s] Attempting to reload non-reloadable texture atlas name=\"%s\"", __func__, name.c_str());
 		return;
 	}

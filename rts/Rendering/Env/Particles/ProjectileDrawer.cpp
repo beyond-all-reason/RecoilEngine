@@ -8,6 +8,7 @@
 
 #include "Game/Camera.h"
 #include "Game/CameraHandler.h"
+#include "Game/GameVersion.h"
 #include "Game/GlobalUnsynced.h"
 #include "Game/LoadScreen.h"
 #include "Lua/LuaParser.h"
@@ -201,8 +202,9 @@ void CProjectileDrawer::Init() {
 
 	loadscreen->SetLoadMessage("Creating Projectile Textures");
 
-	textureAtlas  = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "ExplosFXAtlas", true);
-	groundFXAtlas = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "GroundFXAtlas", true);
+	const auto mode = SpringVersion::IsHeadless() ? CTextureAtlas::Mode::LayoutOnly : CTextureAtlas::Mode::Reloadable;
+	textureAtlas  = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "ExplosFXAtlas", mode);
+	groundFXAtlas = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "GroundFXAtlas", mode);
 
 	LuaParser resourcesParser("gamedata/resources.lua", SPRING_VFS_MOD_BASE, SPRING_VFS_ZIP);
 	LuaParser mapResParser("gamedata/resources_map.lua", SPRING_VFS_MAP_BASE, SPRING_VFS_ZIP);
@@ -261,13 +263,9 @@ void CProjectileDrawer::Init() {
 		}
 	}
 
-	{
-		// shield-texture memory
-		std::array<char, 4 * perlinTexSize * perlinTexSize> perlinTexMem;
-		perlinTexMem.fill(70);
-		textureAtlas->AddTexFromMem("perlintex", perlinTexSize, perlinTexSize, CTextureAtlas::RGBA32, &perlinTexMem[0]);
-		blockedTexNames.insert("perlintex");
-	}
+	static constexpr uint8_t PERLIN_FILL = 70; // Initial value for each shield texture channel.
+	textureAtlas->AddTex("perlintex", perlinTexSize, perlinTexSize, CTextureAtlas::RGBA32, PERLIN_FILL);
+	blockedTexNames.insert("perlintex");
 
 	blockedTexNames.insert("flare");
 	blockedTexNames.insert("explo");
@@ -310,12 +308,11 @@ void CProjectileDrawer::Init() {
 		ParseAtlasTextures(false, mapResGroundFXTexturesTable, blockedTexNames, groundFXAtlas);
 	}
 
-	if (!textureAtlas->Finalize()) {
-#ifndef HEADLESS
+	if (!textureAtlas->Finalize())
 		LOG_L(L_ERROR, "Could not finalize projectile-texture atlas. Use fewer/smaller textures.");
-#endif
-	}
 
+	if (!groundFXAtlas->Finalize())
+		LOG_L(L_ERROR, "Could not finalize groundFX texture atlas. Use fewer/smaller textures.");
 
 	flaretex        = &textureAtlas->GetTexture("flare");
 	explotex        = &textureAtlas->GetTexture("explo");
@@ -353,10 +350,6 @@ void CProjectileDrawer::Init() {
 	torpedotex         = &textureAtlas->GetTextureWithBackup("torpedotexture",         "circularthingy");
 	wrecktex           = &textureAtlas->GetTextureWithBackup("wrecktexture",           "circularthingy");
 	plasmatex          = &textureAtlas->GetTextureWithBackup("plasmatexture",          "circularthingy");
-
-
-	if (!groundFXAtlas->Finalize())
-		LOG_L(L_ERROR, "Could not finalize groundFX texture atlas. Use fewer/smaller textures.");
 
 	groundflashtex = &groundFXAtlas->GetTexture("groundflash");
 	groundringtex = &groundFXAtlas->GetTexture("groundring");
