@@ -45,6 +45,7 @@
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Units/UnitDefHandler.h"
 #include "Sim/Units/UnitHandler.h"
+#include "Sim/Units/CommandAI/CommandAI.h"
 #include "Sim/Units/Scripts/CobInstance.h"
 #include "Sim/Units/Scripts/LuaUnitScript.h"
 #include "Sim/Weapons/Weapon.h"
@@ -740,7 +741,7 @@ bool CSyncedLuaHandle::AllowUnitTransfer(const CUnit* unit, int newTeam, bool ca
  *
  * Orders given to the unit normally call `AllowCommand`, instead.
  *
- * Do not issue orders to the unit from this callin. The engine is still executing its current order.
+ * Orders issued to the unit from this callin are blocked. The engine is still executing its current order.
  *
  * @function SyncedCallins:AllowAutoCommand
  * @param unitID UnitID
@@ -770,7 +771,11 @@ std::pair <bool, bool> CSyncedLuaHandle::AllowAutoCommand(const CUnit* unit, int
 	lua_pushnumber(L, (feature != nullptr)? (feature->id + unitHandler.MaxUnits()): target->id);
 
 	// call the function
-	if (!RunCallIn(L, cmdStr, 5, 2))
+	unit->commandAI->inAllowAutoCommand = true;
+	const bool ran = RunCallIn(L, cmdStr, 5, 2);
+	unit->commandAI->inAllowAutoCommand = false;
+
+	if (!ran)
 		return {true, true};
 
 	// get the results

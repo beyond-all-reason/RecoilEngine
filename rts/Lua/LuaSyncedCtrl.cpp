@@ -6046,6 +6046,12 @@ int LuaSyncedCtrl::SetProjectileCEG(lua_State* L)
  */
 
 
+static inline bool CanOrderUnit(lua_State* L, const CUnit* unit)
+{
+	return (CanControlUnit(L, unit) && !unit->commandAI->inAllowAutoCommand);
+}
+
+
 /***
  * @function Spring.UnitFinishCommand
  * @param unitID UnitID
@@ -6057,7 +6063,7 @@ int LuaSyncedCtrl::UnitFinishCommand(lua_State* L)
 		luaL_error(L, "[%s] invalid unitID", __func__);
 
 	CCommandAI* cai = unit->commandAI;
-	if (!cai->commandQue.empty())
+	if (!cai->commandQue.empty() && !cai->inAllowAutoCommand)
 		cai->FinishCommand();
 
 	return 0;
@@ -6082,7 +6088,7 @@ int LuaSyncedCtrl::GiveOrderToUnit(lua_State* L)
 
 	Command cmd = LuaUtils::ParseCommand(L, __func__, 2);
 
-	if (!CanControlUnit(L, unit)) {
+	if (!CanOrderUnit(L, unit)) {
 		lua_pushboolean(L, false);
 		return 1;
 	}
@@ -6130,7 +6136,7 @@ int LuaSyncedCtrl::GiveOrderToUnitMap(lua_State* L)
 	inGiveOrder++;
 	int count = 0;
 	for (CUnit* unit: units) {
-		if (CanControlUnit(L, unit)) {
+		if (CanOrderUnit(L, unit)) {
 			unit->commandAI->GiveCommand(cmd, -1, true, true);
 			count++;
 		}
@@ -6173,7 +6179,7 @@ int LuaSyncedCtrl::GiveOrderToUnitArray(lua_State* L)
 
 	int count = 0;
 	for (CUnit* unit: units) {
-		if (CanControlUnit(L, unit)) {
+		if (CanOrderUnit(L, unit)) {
 			unit->commandAI->GiveCommand(cmd, -1, true, true);
 			count++;
 		}
@@ -6198,7 +6204,7 @@ int LuaSyncedCtrl::GiveOrderArrayToUnit(lua_State* L)
 	CUnit* const unit = ParseUnit(L, __func__, 1);
 	if (unit == nullptr)
 		luaL_error(L, "[%s] invalid unitID", __func__);
-	if (!CanControlUnit(L, unit)) {
+	if (!CanOrderUnit(L, unit)) {
 		lua_pushboolean(L, false);
 		return 1;
 	}
@@ -6251,7 +6257,7 @@ int LuaSyncedCtrl::GiveOrderArrayToUnitMap(lua_State* L)
 
 	int count = 0;
 	for (CUnit* unit: units) {
-		if (CanControlUnit(L, unit)) {
+		if (CanOrderUnit(L, unit)) {
 			for (const Command& c: commands) {
 				unit->commandAI->GiveCommand(c, -1, true, true);
 			}
@@ -6305,14 +6311,14 @@ int LuaSyncedCtrl::GiveOrderArrayToUnitArray(lua_State* L)
 		// pairwise
 		for (size_t i = 0, n = std::min(units.size(), commands.size()); i < n; ++i) {
 			CUnit* unit = units[i];
-			if (CanControlUnit(L, unit)) {
+			if (CanOrderUnit(L, unit)) {
 				unit->commandAI->GiveCommand(commands[i], -1, true, true);
 				count++;
 			}
 		}
 	} else {
 		for (CUnit* unit: units) {
-			if (CanControlUnit(L, unit)) {
+			if (CanOrderUnit(L, unit)) {
 				for (const Command& c: commands) {
 					unit->commandAI->GiveCommand(c, -1, true, true);
 				}
