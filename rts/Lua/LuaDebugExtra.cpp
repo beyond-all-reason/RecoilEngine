@@ -186,8 +186,9 @@ int LuaDebugExtra::EmulateMouseMove(lua_State* L)
 	if (mouse == nullptr || mouseInput == nullptr)
 		return 0;
 
-	const int x = luaL_checkint(L, 1);
-	const int y = globalRendering->viewSizeY - luaL_checkint(L, 2) - 1;
+	// Lua counts from the view, MouseMove from the window
+	const int x = luaL_checkint(L, 1) + globalRendering->viewPosX;
+	const int y = globalRendering->viewSizeY - luaL_checkint(L, 2) - 1 + globalRendering->viewWindowOffsetY;
 
 	const int2 prev = mouseInput->GetPos();
 	mouseInput->SetPos(int2(x, y));

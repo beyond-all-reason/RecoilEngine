@@ -49,6 +49,8 @@
 
 #include "System/Misc/TracyDefs.h"
 
+#include <limits>
+
 CR_BIND_INTERFACE(CUnitScript)
 
 CR_REG_METADATA(CUnitScript, (
@@ -1022,7 +1024,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		}
 		const float3 relPos = GetPiecePos(p1);
 		const float3 absPos = unit->GetObjectSpacePos(relPos);
-		return int(absPos.y * COBSCALE);
+		return spring::SyncedFloatToInt(absPos.y * COBSCALE);
 	} break;
 	case PIECE_HEADING: {
 		const LocalModelPiece* piece = SafeGetPiece(p1);
@@ -1056,39 +1058,39 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	} break;
 	case UNIT_Y: {
 		if (p1 <= 0)
-			return int(unit->pos.y * COBSCALE);
+			return spring::SyncedFloatToInt(unit->pos.y * COBSCALE);
 
 		const CUnit* u = unitHandler.GetUnit(p1);
 
 		if (u == nullptr)
 			return 0;
 
-		return int(u->pos.y * COBSCALE);
+		return spring::SyncedFloatToInt(u->pos.y * COBSCALE);
 	} break;
 	case UNIT_HEIGHT: {
 		if (p1 <= 0)
-			return int(unit->radius * COBSCALE);
+			return spring::SyncedFloatToInt(unit->radius * COBSCALE);
 
 		const CUnit* u = unitHandler.GetUnit(p1);
 
 		if (u == nullptr)
 			return 0;
 
-		return int(u->radius * COBSCALE);
+		return spring::SyncedFloatToInt(u->radius * COBSCALE);
 	} break;
 
 	case XZ_ATAN:
 		return int(RAD2TAANG*math::atan2((float)UNPACKX(p1), (float)UNPACKZ(p1)) + 32768 - unit->heading);
 	case XZ_HYPOT:
-		return int(math::hypot((float)UNPACKX(p1), (float)UNPACKZ(p1)) * COBSCALE);
+		return spring::SyncedFloatToInt(math::hypot((float)UNPACKX(p1), (float)UNPACKZ(p1)) * COBSCALE);
 	case ATAN:
 		return int(RAD2TAANG*math::atan2((float)p1, (float)p2));
 	case HYPOT:
-		return int(math::hypot((float)p1, (float)p2));
+		return spring::SyncedFloatToInt(math::hypot((float)p1, (float)p2));
 	case GROUND_HEIGHT:
-		return int(CGround::GetHeightAboveWater(UNPACKX(p1), UNPACKZ(p1)) * COBSCALE);
+		return spring::SyncedFloatToInt(CGround::GetHeightAboveWater(UNPACKX(p1), UNPACKZ(p1)) * COBSCALE);
 	case GROUND_WATER_HEIGHT:
-		return int(CGround::GetHeightReal(UNPACKX(p1), UNPACKZ(p1)) * COBSCALE);
+		return spring::SyncedFloatToInt(CGround::GetHeightReal(UNPACKX(p1), UNPACKZ(p1)) * COBSCALE);
 	case BUILD_PERCENT_LEFT:
 		return int((1.0f - unit->buildProgress) * 100);
 
@@ -1101,7 +1103,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	case VETERAN_LEVEL:
 		return int(100 * unit->experience);
 	case CURRENT_SPEED:
-		return int(unit->speed.w * COBSCALE);
+		return spring::SyncedFloatToInt(unit->speed.w * COBSCALE);
 	case ON_ROAD:
 		return 0;
 	case IN_WATER:
@@ -1132,7 +1134,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		return 0;
 	} break;
 	case MAX_SPEED: {
-		return int(unit->moveType->GetMaxSpeed() * COBSCALE);
+		return spring::SyncedFloatToInt(unit->moveType->GetMaxSpeed() * COBSCALE);
 	} break;
 	case REVERSING: {
 		CGroundMoveType* gmt = dynamic_cast<CGroundMoveType*>(unit->moveType);
@@ -1215,7 +1217,16 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		if (shield == nullptr)
 			return -1;
 
-		return int(static_cast<const CPlasmaRepulser*>(shield)->GetCurPower() * float(COBSCALE));
+		// shieldPower * COBSCALE leaves int range from a charge of 32768 up, and an
+		// out-of-range float->int conversion is undefined: x86 (cvttss2si) gives
+		// INT_MIN, ARM64 (fcvtzs) saturates to INT_MAX, so a COB script branching
+		// on it (the Cortex high-level commander does) desyncs across them. Give
+		// every platform the x86 result the fleet computes. Recoil issue #3421.
+		const float scaled = static_cast<const CPlasmaRepulser*>(shield)->GetCurPower() * float(COBSCALE);
+		if (scaled >= -2147483648.0f && scaled < 2147483648.0f)
+			return int(scaled);
+
+		return std::numeric_limits<int>::min();
 	} break;
 
 	case STEALTH: {
@@ -1374,9 +1385,9 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		return unit->flankingBonusMode;
 	case FLANK_B_DIR:
 		switch (p1) {
-			case 1: return int(unit->flankingBonusDir.x * COBSCALE);
-			case 2: return int(unit->flankingBonusDir.y * COBSCALE);
-			case 3: return int(unit->flankingBonusDir.z * COBSCALE);
+			case 1: return spring::SyncedFloatToInt(unit->flankingBonusDir.x * COBSCALE);
+			case 2: return spring::SyncedFloatToInt(unit->flankingBonusDir.y * COBSCALE);
+			case 3: return spring::SyncedFloatToInt(unit->flankingBonusDir.z * COBSCALE);
 			case 4: unit->flankingBonusDir.x = (p2 / (float)COBSCALE); return 0;
 			case 5: unit->flankingBonusDir.y = (p2 / (float)COBSCALE); return 0;
 			case 6: unit->flankingBonusDir.z = (p2 / (float)COBSCALE); return 0;
@@ -1384,11 +1395,11 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 			default: return(-1);
 		}
 	case FLANK_B_MOBILITY_ADD:
-		return int(unit->flankingBonusMobilityAdd * COBSCALE);
+		return spring::SyncedFloatToInt(unit->flankingBonusMobilityAdd * COBSCALE);
 	case FLANK_B_MAX_DAMAGE:
-		return int((unit->flankingBonusAvgDamage + unit->flankingBonusDifDamage) * COBSCALE);
+		return spring::SyncedFloatToInt((unit->flankingBonusAvgDamage + unit->flankingBonusDifDamage) * COBSCALE);
 	case FLANK_B_MIN_DAMAGE:
-		return int((unit->flankingBonusAvgDamage - unit->flankingBonusDifDamage) * COBSCALE);
+		return spring::SyncedFloatToInt((unit->flankingBonusAvgDamage - unit->flankingBonusDifDamage) * COBSCALE);
 
 	case KILL_UNIT: {
 		// ID 0 is reserved for the script's owner
@@ -1444,7 +1455,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		const int np1 = -p1;
 
 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
-			return int(unit->weapons[p1 - 1]->accuracyError * COBSCALE);
+			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->accuracyError * COBSCALE);
 
 		if (np1 > 0 && static_cast<size_t>(np1) <= unit->weapons.size()) {
 			CWeapon* w = unit->weapons[np1 - 1];
@@ -1460,7 +1471,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		const int np1 = -p1;
 
 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
-			return int(unit->weapons[p1 - 1]->sprayAngle * COBSCALE);
+			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->sprayAngle * COBSCALE);
 
 		if (np1 > 0 && static_cast<size_t>(np1) <= unit->weapons.size()) {
 			CWeapon* w = unit->weapons[np1 - 1];
@@ -1475,7 +1486,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	case WEAPON_RANGE: {
 		// get (+)
 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
-			return int(unit->weapons[p1 - 1]->range * COBSCALE);
+			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->range * COBSCALE);
 
 		// set (-)
 		if (-p1 > 0 && static_cast<size_t>(-p1) <= unit->weapons.size()) {
@@ -1494,7 +1505,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 	case WEAPON_PROJECTILE_SPEED: {
 		// get (+)
 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
-			return int(unit->weapons[p1 - 1]->projectileSpeed * COBSCALE);
+			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->projectileSpeed * COBSCALE);
 
 		// set (-)
 		if (-p1 > 0 && static_cast<size_t>(-p1) <= unit->weapons.size()) {

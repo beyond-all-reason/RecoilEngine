@@ -15,6 +15,7 @@
 
 #include "PathDefines.h"
 #include "PathManager.h"
+#include "InitialPathCache.h"
 
 #include "Utils/PathSpeedModInfoSystemUtils.h"
 
@@ -61,6 +62,8 @@
 #define NUL_RECTANGLE SRectangle(0, 0,             0,            0)
 #define MAP_RECTANGLE SRectangle(0, 0,  mapDims.mapx, mapDims.mapy)
 
+CONFIG(bool, QTPFSCache).defaultValue(true).safemodeValue(false).description("Cache initial QTPFS layers in cache/paths between games.");
+CONFIG(int, QTPFSCacheMaxMB).defaultValue(1024).minimumValue(1).description("Soft limit in MiB for QTPFS snapshots. Keep the active file and evict older engine and game versions first.");
 CONFIG(int, PathingThreadCount).defaultValue(0).safemodeValue(1).minimumValue(0);
 
 namespace QTPFS {
@@ -202,8 +205,11 @@ QTPFS::PathManager::~PathManager() {
 	RequestPathInternalSystem::Shutdown();
 	RequeuePathsSystem::Shutdown();
 	PathSpeedModInfoSystem::Shutdown();
-	RemoveDeadPathsSystem::Shutdown();
-	SyncUpdatedPathsSystem::Shutdown();
+	// A load failure can destroy this manager before Load creates these systems
+	if (systemGlobals.IsSystemActive<RemoveDeadPathsComponent>())
+		RemoveDeadPathsSystem::Shutdown();
+	if (systemGlobals.IsSystemActive<SyncUpdatedPathsComponent>())
+		SyncUpdatedPathsSystem::Shutdown();
 
 	// print out and clear anything still left in the registry
 	// due to delayed path deletion there may be some entities still around.
@@ -442,14 +448,6 @@ void QTPFS::PathManager::Load() {
 	// numPrevExecutedSearches.resize(teamHandler.ActiveTeams() + 1, 0);
 
 	{
-		const sha512::raw_digest mapCheckSum = archiveScanner->GetArchiveCompleteChecksumBytes(gameSetup->mapName);
-		const sha512::raw_digest modCheckSum = archiveScanner->GetArchiveCompleteChecksumBytes(gameSetup->modName);
-
-		sha512::hex_digest mapCheckSumHex;
-		sha512::hex_digest modCheckSumHex;
-		sha512::dump_digest(mapCheckSum, mapCheckSumHex);
-		sha512::dump_digest(modCheckSum, modCheckSumHex);
-
 		InitNodeLayersThreaded(MAP_RECTANGLE);
 
 		// This system syncs the background pathing requests.
@@ -462,18 +460,7 @@ void QTPFS::PathManager::Load() {
 		RequeuePathsSystem::Init();
 		RequestPathInternalSystem::Init();
 
-		// NOTE:
-		//   should be sufficient in theory, because if either
-		//   the map or the mod changes then the checksum does
-		//   (should!) as well and we get a cache-miss
-		//   this value is also combined with the tree-sums to
-		//   make it depend on the tesselation code specifics
-		// FIXME:
-		//   assumption is invalid now (Lua inits before we do)
 		pfsCheckSum = 0;
-		// temporary measure until the false-positives around map files is solved.
-			// ((mapCheckSum[0] << 24) | (mapCheckSum[1] << 16) | (mapCheckSum[2] << 8) | (mapCheckSum[3] << 0)) ^
-			// ((modCheckSum[0] << 24) | (modCheckSum[1] << 16) | (modCheckSum[2] << 8) | (modCheckSum[3] << 0));
 
 		for (unsigned int layerNum = 0; layerNum < nodeLayers.size(); layerNum++) {
 			auto& nodeLayer = nodeLayers[layerNum];
@@ -549,9 +536,25 @@ std::uint64_t QTPFS::PathManager::GetMemFootPrint() const {
 
 
 
+void QTPFS::PathManager::RemoveCacheFiles() {
+	if (initialCacheFile.empty())
+		return;
+	if (FileSystem::Remove(initialCacheFile))
+		LOG("[QTPFS] Removed initial cache %s", initialCacheFile.c_str());
+	initialCacheFile.clear();
+}
+
 void QTPFS::PathManager::InitNodeLayersThreaded(const SRectangle& rect) {
 	RECOIL_DETAILED_TRACY_ZONE;
 	streflop::streflop_init<streflop::Simple>();
+
+	InitialPathCache cache;
+	bool hit = false;
+	if (configHandler->GetBool("QTPFSCache")) {
+		const auto map = archiveScanner->GetArchiveCompleteChecksumBytes(gameSetup->mapName);
+		const auto game = archiveScanner->GetArchiveCompleteChecksumBytes(gameSetup->modName);
+		hit = cache.Load(map, game, rootSize, nodeLayers.size());
+	}
 
 	char loadMsg[512] = {'\0'};
 	const char* fmtString = "[PathManager::%s] using %u threads for %u node-layers";
@@ -563,7 +566,7 @@ void QTPFS::PathManager::InitNodeLayersThreaded(const SRectangle& rect) {
 	// const char* pstFmtStr = "  initialized node-layer %u (%u MB, %u leafs, ratio %f)";
 	// #endif
 
-	for_mt(0, nodeLayers.size(), [this,&loadMsg, &rect](const int layerNum){
+	for_mt(0, nodeLayers.size(), [this, &rect, &cache, hit](const int layerNum){
 		int currentThread = ThreadPool::GetThreadNum();
 		// #ifndef NDEBUG
 		// snprintf(loadMsg, sizeof(loadMsg), preFmtStr, layerNum);
@@ -573,6 +576,11 @@ void QTPFS::PathManager::InitNodeLayersThreaded(const SRectangle& rect) {
 		NodeLayer& layer = nodeLayers[layerNum];
 
 		InitNodeLayer(layerNum, rect);
+		if (hit) {
+			cache.Restore(layerNum, layer);
+			pathCache.SetLayerPathCount(layerNum, INITIAL_PATH_RESERVE);
+			return;
+		}
 
 		INode* rootNode = layer.GetPoolNode(0);
 
@@ -593,6 +601,13 @@ void QTPFS::PathManager::InitNodeLayersThreaded(const SRectangle& rect) {
 			UpdateNodeLayer(layerNum, rect, currentThread);
 		});
 	});
+
+	if (hit)
+		LOG("[QTPFS] Restored %u initial layers", unsigned(nodeLayers.size()));
+	if (hit || cache.Save(nodeLayers)) {
+		initialCacheFile = cache.GetFile();
+		cache.Prune(configHandler->GetInt("QTPFSCacheMaxMB"));
+	}
 
 	// Full map-wide allocations have been made, we shouldn't need that much memory in future.
 	for (int i = 0; i <ThreadPool::GetNumThreads(); ++i) {

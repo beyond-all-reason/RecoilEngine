@@ -26,6 +26,7 @@ namespace QTPFS {
 	struct INode;
 
 	struct NodeLayer {
+		friend struct InitialLayer;
 	public:
 		static void InitStatic();
 		static size_t MaxSpeedModTypeValue() { return (std::numeric_limits<SpeedModType>::max()); }

@@ -3,6 +3,7 @@
 #include "System/Platform/Win/win32.h"
 #include "System/TypeToStr.h"
 #include "Rendering/GlobalRendering.h"
+#include "Rendering/GL/MacEGLBridge.h"
 
 #if defined(HEADLESS)
 	// no hardware cursor without a window
@@ -186,6 +187,9 @@ class HardwareCursorSDL : public IHardwareCursor {
 		SDL_Cursor* cursor;
 		SDL_Surface* surface;
 		float delay;
+#ifdef MAC_EGL_BRIDGE_AVAILABLE
+		float pixelScale = 1.0f;
+#endif
 	};
 
 public:
@@ -201,6 +205,7 @@ public:
 	void Kill() override;
 	void Bind() override;
 private:
+	SDL_Cursor* GetCursor(CursorFrameSDL& frame);
 	std::vector<CursorFrameSDL> frames;
 	CMouseCursor::HotSpot hotSpot;
 };
@@ -773,7 +778,7 @@ void HardwareCursorSDL::Update(float animTime)
     while (elem != this->frames.end()) {
         accumulated_time += elem->delay;
         if (accumulated_time >= animTime) {
-            SDL_SetCursor(elem->cursor);
+            SDL_SetCursor(GetCursor(*elem));
             break;
         }
         std::advance(elem, 1);
@@ -794,19 +799,53 @@ void HardwareCursorSDL::SetHotSpot(CMouseCursor::HotSpot hs)
     hotSpot = hs;
 }
 
+SDL_Cursor* HardwareCursorSDL::GetCursor(CursorFrameSDL& frame)
+{
+#ifdef MAC_EGL_BRIDGE_AVAILABLE
+	// A display move or a scale change can leave the same cursor set selected.
+	// Rebuild each frame on first use at the new scale, always from its original surface.
+	const float scale = globalRendering->GetPixelScale();
+	if (frame.cursor && frame.pixelScale == scale)
+		return frame.cursor;
+
+	const int width = std::max(1, globalRendering->ToWindowCoord(frame.surface->w));
+	const int height = std::max(1, globalRendering->ToWindowCoord(frame.surface->h));
+#else
+	if (frame.cursor)
+		return frame.cursor;
+
+	const int width = frame.surface->w;
+	const int height = frame.surface->h;
+#endif
+	const int hotX = (hotSpot == CMouseCursor::TopLeft) ? 0 : width / 2;
+	const int hotY = (hotSpot == CMouseCursor::TopLeft) ? 0 : height / 2;
+
+#ifdef MAC_EGL_BRIDGE_AVAILABLE
+	SDL_Cursor* cursor = (scale > 1.0f)
+		? MacEGLBridge::CreateScaledCursor(frame.surface, width, height, hotX, hotY)
+		: SDL_CreateColorCursor(frame.surface, hotX, hotY);
+	if (cursor) {
+		if (frame.cursor)
+			SDL_FreeCursor(frame.cursor);
+		frame.cursor = cursor;
+		frame.pixelScale = scale;
+	}
+#else
+	frame.cursor = SDL_CreateColorCursor(frame.surface, hotX, hotY);
+#endif
+	return frame.cursor;
+}
+
 void HardwareCursorSDL::Finish()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-    for (auto &c : this->frames) {
-        auto hotx = (hotSpot == CMouseCursor::TopLeft) ? 0 : c.surface->w / 2;
-        auto hoty = (hotSpot == CMouseCursor::TopLeft) ? 0 : c.surface->h / 2;
-        c.cursor = SDL_CreateColorCursor(c.surface, hotx, hoty);
-        if (!c.cursor) {
-            LOG_L(L_ERROR, "SDL_CreateColorCursor failed: %s", SDL_GetError());
-            this->Kill();
-            return;
-        }
-    }
+	for (auto& frame: frames) {
+		if (!GetCursor(frame)) {
+			LOG_L(L_ERROR, "Failed to create SDL cursor: %s", SDL_GetError());
+			Kill();
+			return;
+		}
+	}
 }
 
 void HardwareCursorSDL::Init(CMouseCursor::HotSpot hs)
@@ -834,7 +873,7 @@ void HardwareCursorSDL::Bind()
 	RECOIL_DETAILED_TRACY_ZONE;
     SDL_ShowCursor(SDL_ENABLE);
     if (!this->frames.empty()) {
-        SDL_SetCursor(this->frames[0].cursor);
+        SDL_SetCursor(GetCursor(frames.front()));
     }
 }
 

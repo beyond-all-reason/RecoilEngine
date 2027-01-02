@@ -15,6 +15,7 @@
 #include "Sim/Units/UnitDef.h"
 #include "Sim/Units/CommandAI/CommandAI.h"
 #include "Sim/Weapons/Weapon.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 #include "System/SpringHash.h"
 
@@ -1431,7 +1432,7 @@ bool CStrafeAirMoveType::SetMemberValue(unsigned int memberHash, void* memberVal
 
 	for (size_t n = 0; n < sizeof(intMemberPtrs) / sizeof(intMemberPtrs[0]); n++) {
 		if (memberHash == INT_MEMBER_HASHES[n]) {
-			*(intMemberPtrs[n]) = int(*(reinterpret_cast<float*>(memberValue))); // sic (see SetMoveTypeValue)
+			*intMemberPtrs[n] = spring::SyncedFloatToInt(*static_cast<float*>(memberValue));
 			return true;
 		}
 	}

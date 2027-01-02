@@ -1096,7 +1096,7 @@ static bool ParseCommandTimeOut(
 	if (!lua_isnumber(L, idx))
 		return false;
 
-	cmd.SetTimeOut(lua_tonumber(L, idx));
+	cmd.SetTimeOut(lua_toint(L, idx));
 	return true;
 }
 

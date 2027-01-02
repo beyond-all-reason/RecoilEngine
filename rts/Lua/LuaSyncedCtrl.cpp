@@ -31,6 +31,7 @@
 #include "Rendering/Models/IModelParser.h"
 #include "Rendering/Units/UnitDrawer.h"
 #include "Sim/Features/Feature.h"
+#include "System/SafeUtil.h"
 #include "Sim/Features/FeatureDef.h"
 #include "Sim/Features/FeatureDefHandler.h"
 #include "Sim/Features/FeatureHandler.h"
@@ -2491,7 +2492,7 @@ static bool SetSingleUnitWeaponState(lua_State* L, CWeapon* weapon, int index)
 		} break;
 
 		case hashString("reloadTime"): {
-			weapon->reloadTime = std::max(1, (int) (lua_tofloat(L, index + 1) * GAME_SPEED));
+			weapon->reloadTime = std::clamp(spring::SyncedFloatToInt(lua_tofloat(L, index + 1) * GAME_SPEED), 1, std::numeric_limits<int>::max());
 		} break;
 		case hashString("reaimTime"): {
 			weapon->reaimTime = std::max(1, lua_toint(L, index + 1));
@@ -2519,10 +2520,10 @@ static bool SetSingleUnitWeaponState(lua_State* L, CWeapon* weapon, int index)
 			weapon->salvoSize = lua_toint(L, index + 1);
 		} break;
 		case hashString("burstRate"): {
-			weapon->salvoDelay = (int) (lua_tofloat(L, index + 1) * GAME_SPEED);
+			weapon->salvoDelay = spring::SyncedFloatToInt(lua_tofloat(L, index + 1) * GAME_SPEED);
 		} break;
 		case hashString("windup"): {
-			weapon->salvoWindup = std::max(0, (int) (lua_tofloat(L, index + 1) * GAME_SPEED));
+			weapon->salvoWindup = std::max(0, spring::SyncedFloatToInt(lua_tofloat(L, index + 1) * GAME_SPEED));
 		} break;
 
 		case hashString("projectiles"): {
@@ -2553,7 +2554,7 @@ static bool SetSingleUnitWeaponState(lua_State* L, CWeapon* weapon, int index)
 		} break;
 
 		case hashString("ttl"): {
-			weapon->ttl = (int) (lua_tonumber(L, index + 1) * GAME_SPEED);
+			weapon->ttl = spring::SyncedFloatToInt(lua_tonumber(L, index + 1) * GAME_SPEED);
 		} break;
 
 		default: {
@@ -3541,7 +3542,7 @@ int LuaSyncedCtrl::SetUnitShieldRechargeDelay(lua_State* L)
 
 	if (lua_isnumber(L, 3)) {
 		const auto seconds = lua_tofloat(L, 3);
-		const auto frames = static_cast <int> (seconds * GAME_SPEED);
+		const auto frames = spring::SyncedFloatToInt(seconds * GAME_SPEED);
 		shield->SetRechargeDelay(frames, true);
 	} else {
 		/* Note, overwrite set to false on purpose. This is to emulate a regular
@@ -5522,7 +5523,7 @@ int LuaSyncedCtrl::SetFeatureFireTime(lua_State* L)
 		return luaL_error(L, "[%s] 'fireTime' must be >= 0", __func__);
 
 	const int prevFireTime = feature->fireTime;
-	feature->fireTime = fireTime * GAME_SPEED;
+	feature->fireTime = spring::SyncedFloatToInt(fireTime * GAME_SPEED);
 
 	if (prevFireTime <= 0 && feature->fireTime > 0)
 		featureHandler.SetFeatureUpdateable(feature);
@@ -5557,7 +5558,7 @@ int LuaSyncedCtrl::SetFeatureSmokeTime(lua_State* L)
 		return luaL_error(L, "[%s] 'smokeTime' must be >= 0", __func__);
 
 	const int prevSmokeTime = feature->smokeTime;
-	feature->smokeTime = smokeTime * GAME_SPEED;
+	feature->smokeTime = spring::SyncedFloatToInt(smokeTime * GAME_SPEED);
 
 	if (prevSmokeTime <= 0 && feature->smokeTime > 0)
 		featureHandler.SetFeatureUpdateable(feature);
@@ -6375,10 +6376,10 @@ static void ParseParams(lua_State* L, const char* caller, float& factor,
 	}
 
 	// quantize and clamp
-	x1 = std::clamp((int)(fx1 / resolution), 0, maxX);
-	x2 = std::clamp((int)(fx2 / resolution), 0, maxX);
-	z1 = std::clamp((int)(fz1 / resolution), 0, maxZ);
-	z2 = std::clamp((int)(fz2 / resolution), 0, maxZ);
+	x1 = std::clamp(spring::SyncedFloatToInt(fx1 / resolution), 0, maxX);
+	x2 = std::clamp(spring::SyncedFloatToInt(fx2 / resolution), 0, maxX);
+	z1 = std::clamp(spring::SyncedFloatToInt(fz1 / resolution), 0, maxZ);
+	z2 = std::clamp(spring::SyncedFloatToInt(fz2 / resolution), 0, maxZ);
 
 }
 
@@ -7237,8 +7238,8 @@ int LuaSyncedCtrl::SetSmoothMeshFunc(lua_State* L)
  */
 int LuaSyncedCtrl::SetMapSquareTerrainType(lua_State* L)
 {
-	const int hx = int(luaL_checkfloat(L, 1) / SQUARE_SIZE);
-	const int hz = int(luaL_checkfloat(L, 2) / SQUARE_SIZE);
+	const int hx = spring::SyncedFloatToInt(luaL_checkfloat(L, 1) / SQUARE_SIZE);
+	const int hz = spring::SyncedFloatToInt(luaL_checkfloat(L, 2) / SQUARE_SIZE);
 
 	if ((hx < 0) || (hx >= mapDims.mapx) || (hz < 0) || (hz >= mapDims.mapy)) {
 		luaL_error(L, "Out of range: x = %d z = %d!", hx, hz);

@@ -29,7 +29,8 @@ namespace QTPFS {
 	struct UpdateThreadData;
 
 	struct INode {
-			friend SearchNode;
+		friend struct InitialLayer;
+		friend SearchNode;
 	public:
 		struct NeighbourPoints {
 			int nodeId;

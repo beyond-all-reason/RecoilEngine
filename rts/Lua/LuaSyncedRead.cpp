@@ -1,6 +1,7 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "LuaSyncedRead.h"
+#include "System/SafeUtil.h"
 
 #include "LuaInclude.h"
 
@@ -1418,7 +1419,7 @@ int LuaSyncedRead::GetHeadingFromVector(lua_State* L)
  */
 int LuaSyncedRead::GetVectorFromHeading(lua_State* L)
 {
-	const short int h = (short int)luaL_checknumber(L, 1);
+	const short int h = FloatToHeadingWrapped(luaL_checknumber(L, 1));
 	const float3& vec = ::GetVectorFromHeading(h);
 	lua_pushnumber(L, vec.x);
 	lua_pushnumber(L, vec.z);
@@ -1432,7 +1433,7 @@ int LuaSyncedRead::GetVectorFromHeading(lua_State* L)
  */
 int LuaSyncedRead::GetFacingFromHeading(lua_State* L)
 {
-	lua_pushnumber(L, ::GetFacingFromHeading(luaL_checknumber(L, 1)));
+	lua_pushnumber(L, ::GetFacingFromHeading(FloatToHeadingWrapped(luaL_checknumber(L, 1))));
 	return 1;
 }
 
@@ -1443,7 +1444,7 @@ int LuaSyncedRead::GetFacingFromHeading(lua_State* L)
  */
 int LuaSyncedRead::GetHeadingFromFacing(lua_State* L)
 {
-	lua_pushnumber(L, ::GetHeadingFromFacing(luaL_checknumber(L, 1)));
+	lua_pushnumber(L, ::GetHeadingFromFacing(spring::SyncedFloatToInt(luaL_checknumber(L, 1))));
 	return 1;
 }
 
@@ -8037,10 +8038,10 @@ static void ParseMapCoords(lua_State* L, const char* caller,
 	}
 
 	// quantize and clamp
-	tx1 = std::clamp((int)(fx1 / SQUARE_SIZE), 0, mapDims.mapxm1);
-	tx2 = std::clamp((int)(fx2 / SQUARE_SIZE), 0, mapDims.mapxm1);
-	tz1 = std::clamp((int)(fz1 / SQUARE_SIZE), 0, mapDims.mapym1);
-	tz2 = std::clamp((int)(fz2 / SQUARE_SIZE), 0, mapDims.mapym1);
+	tx1 = std::clamp(spring::SyncedFloatToInt(fx1 / SQUARE_SIZE), 0, mapDims.mapxm1);
+	tx2 = std::clamp(spring::SyncedFloatToInt(fx2 / SQUARE_SIZE), 0, mapDims.mapxm1);
+	tz1 = std::clamp(spring::SyncedFloatToInt(fz1 / SQUARE_SIZE), 0, mapDims.mapym1);
+	tz2 = std::clamp(spring::SyncedFloatToInt(fz2 / SQUARE_SIZE), 0, mapDims.mapym1);
 }
 
 

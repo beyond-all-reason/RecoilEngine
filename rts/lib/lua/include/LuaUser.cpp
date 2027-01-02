@@ -11,6 +11,7 @@
 #include "Lua/LuaMemPool.h"
 
 #include "System/GlobalRNG.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 
 #if (ENABLE_USERSTATE_LOCKS != 0)
@@ -491,7 +492,7 @@ void spring_lua_ftoa(float f, char* buf, int precision)
 	static_assert(MAX_DIGITS > 6, "must have enough room for at least 1.0e+23");
 
 	// get rid of integers
-	int x = f;
+	const int x = spring::SyncedFloatToInt(f);
 	if (float(x) == f) {
 		sprintf(buf, "%i", x);
 

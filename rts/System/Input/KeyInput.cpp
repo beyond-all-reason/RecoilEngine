@@ -12,6 +12,10 @@
 
 #include "KeyInput.h"
 
+#ifdef __APPLE__
+#include "System/Platform/Mac/Keyboard.h"
+#endif
+
 /**
 * @brief keys
 *
@@ -44,23 +48,11 @@ namespace KeyInput {
 		return (iter != scanVec.end() && iter->first == scanCode && iter->second);
 	}
 
-	void SetScanPressed(int scanCode, bool isPressed) {
-		const auto& pred = keyCmp;
-		const auto  iter = std::lower_bound(scanVec.begin(), scanVec.end(), Key{scanCode, false}, pred);
-
-		// not reachable for default modifiers
-		if (iter == scanVec.end())
-			return;
-
-		iter->second = isPressed;
-	}
-
 	void SetKeyPressed(int keyCode, bool isPressed) {
 		const auto& pred = keyCmp;
 		const auto  iter = std::lower_bound(keyVec.begin(), keyVec.end(), Key{keyCode, false}, pred);
 
-		// not reachable for default modifiers
-		if (iter == keyVec.end())
+		if (iter == keyVec.end() || iter->first != keyCode)
 			return;
 
 		iter->second = isPressed;
@@ -120,6 +112,9 @@ namespace KeyInput {
 		const uint8_t* kbState = SDL_GetKeyboardState(&numKeys);
 
 		keyMods = SDL_GetModState();
+#ifdef __APPLE__
+		keyMods = MacKeyboard::TranslateMods(keyMods);
+#endif
 
 		keyVec.clear();
 		keyVec.reserve(numKeys);
@@ -137,15 +132,30 @@ namespace KeyInput {
 		std::sort(keyVec.begin(), keyVec.end(), keyCmp);
 		std::sort(scanVec.begin(), scanVec.end(), keyCmp);
 
-		SetKeyModState(KMOD_GUI, IsKeyPressed(fakeMetaKey));
+#ifdef __APPLE__
+		// The left keycodes are normalized below. Update the right keycodes separately.
+		if (MacKeyboard::SwapsCommandOption()) {
+			SetKeyPressed(SDLK_RALT, GetKeyModState(KMOD_RALT));
+			SetKeyPressed(SDLK_RGUI, GetKeyModState(KMOD_RGUI));
+			SetKeyPressed(SDLK_RCTRL, GetKeyModState(KMOD_RCTRL));
+		}
+		for (const SDL_Scancode scanCode: MacKeyboard::GetHeldKeys()) {
+			ForcePressed(keyVec, SDL_GetKeyFromScancode(scanCode));
+			ForcePressed(scanVec, scanCode);
+		}
+#endif
+
+		bool meta = IsKeyPressed(fakeMetaKey);
+#ifdef __APPLE__
+		// Preserve Option as logical Command when MacCommandAsCtrl is off.
+		meta |= MacKeyboard::SwapsCommandOption() && GetKeyModState(KMOD_GUI);
+#endif
+		SetKeyModState(KMOD_GUI, meta);
+		// Modifier aliases apply to keycodes. Leave physical scancodes as polled.
 		SetKeyPressed(SDLK_LALT  , GetKeyModState(KMOD_ALT  ));
 		SetKeyPressed(SDLK_LCTRL , GetKeyModState(KMOD_CTRL ));
 		SetKeyPressed(SDLK_LGUI  , GetKeyModState(KMOD_GUI  ));
 		SetKeyPressed(SDLK_LSHIFT, GetKeyModState(KMOD_SHIFT));
-		SetKeyPressed(SDL_SCANCODE_LALT  , GetKeyModState(KMOD_ALT  ));
-		SetKeyPressed(SDL_SCANCODE_LCTRL , GetKeyModState(KMOD_CTRL ));
-		SetKeyPressed(SDL_SCANCODE_LGUI  , GetKeyModState(KMOD_GUI  ));
-		SetKeyPressed(SDL_SCANCODE_LSHIFT, GetKeyModState(KMOD_SHIFT));
 
 		// OR the emulated keys back in: the poll above only reflects real hardware,
 		// so anything held via debug.emulateKey* has to be re-applied here to show
@@ -185,7 +195,15 @@ namespace KeyInput {
 			if (!KeyInput::IsKeyPressed(keycode))
 				continue;
 
-			SDL_Event event;
+#ifdef __APPLE__
+			// This release passes through TranslateEvent again. Queue a physical key.
+			const auto physical = MacKeyboard::SwapCommandOption(scancode);
+			if (physical != scancode) {
+				scancode = physical;
+				keycode = SDL_SCANCODE_TO_KEYCODE(physical);
+			}
+#endif
+			SDL_Event event = {};
 			event.type = event.key.type = SDL_KEYUP;
 			event.key.state = SDL_RELEASED;
 			event.key.keysym.sym = keycode;

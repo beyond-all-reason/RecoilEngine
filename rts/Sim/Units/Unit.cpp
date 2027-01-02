@@ -20,6 +20,8 @@
 #include "CommandAI/MobileCAI.h"
 #include "CommandAI/BuilderCaches.h"
 
+#include <limits>
+
 #include "ExternalAI/EngineOutHandler.h"
 #include "Game/GameHelper.h"
 #include "Game/GameSetup.h"
@@ -74,6 +76,7 @@
 #undef near
 
 #include "System/Misc/TracyDefs.h"
+#include "System/SafeUtil.h"
 
 GlobalUnitParams globalUnitParams;
 
@@ -632,6 +635,13 @@ void CUnit::UpdatePosErrorParams(bool updateError, bool updateDelta)
 	if (!updateDelta)
 		return;
 
+	// Lua can set this timer to math.huge. Preserve the x86 decrement
+	// without signed overflow or an extra draw from the synced RNG.
+	if (nextPosErrorUpdate == std::numeric_limits<int>::min()) {
+		nextPosErrorUpdate = std::numeric_limits<int>::max();
+		return;
+	}
+
 	if ((--nextPosErrorUpdate) > 0)
 		return;
 
@@ -732,7 +742,7 @@ void CUnit::FinishSelfD()
 void CUnit::StartSelfD(float seconds)
 {
 	assert(seconds >= 0.0f);
-	const int frames = static_cast<int>(math::ceil(seconds * GAME_SPEED));
+	const int frames = spring::SyncedFloatToInt(math::ceil(seconds * GAME_SPEED));
 
 	// 0 means inactive, which only frame 0 could produce
 	selfDTargetFrame = std::max(1, gs->frameNum + frames);
