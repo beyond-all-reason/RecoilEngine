@@ -645,6 +645,8 @@ void CPreGame::GameDataReceived(std::shared_ptr<const netcode::RawPacket> packet
 			LOG_L(L_WARNING, "[PreGame::%s] %s", __func__, ex.what());
 		}
 
+		archiveScanner->WriteCache(); // as in StartServer, in case the game crashes afterwards
+
 		sha512::dump_digest(gdMapChecksum, gdMapChecksumHex);
 		sha512::dump_digest(gdModChecksum, gdModChecksumHex);
 		sha512::dump_digest(asMapChecksum, asMapChecksumHex);
